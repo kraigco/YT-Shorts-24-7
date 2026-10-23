@@ -114,6 +114,32 @@ def test_next_action():
     assert next_action(job_with("rejected")) == "none"
 
 
+def test_callback_fits():
+    from bot import cb
+    longest = "2026-10-23-" + "a" * 40 + "-99"
+    for action in ("ok", "edit", "no", "regen", "prompt", "imgs_ok", "done"):
+        assert len(cb(action, longest, 8).encode()) <= 64
+
+
+def test_stale_buttons_ignored():
+    from bot import allowed
+    assert allowed("ok", "drafted") and not allowed("ok", "images_ok")
+    assert allowed("imgs_ok", "script_ok") and not allowed("imgs_ok", "rendered")
+    assert allowed("done", "rendered") and not allowed("done", "script_ok")
+    assert not allowed("no", "done") and not allowed("regen", "drafted")
+
+
+def test_pop_topic():
+    import tempfile
+    from bot import pop_topic
+    f = Path(tempfile.mkdtemp()) / "topics.txt"
+    f.write_text("First\n\n Second \n", encoding="utf-8")
+    assert pop_topic(f) == "First"
+    assert pop_topic(f) == "Second"
+    assert pop_topic(f) is None
+    assert pop_topic(f.with_name("missing.txt")) is None
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:
