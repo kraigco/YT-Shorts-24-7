@@ -1,14 +1,20 @@
 """Shorts pipeline steps. Each step reads and writes one job folder: jobs/<date>-<slug>/."""
 import json
+import math
 import os
 import re
+import shutil
+import subprocess
 import urllib.error
 import urllib.request
+import uuid
+import wave
 from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 JOBS = ROOT / "jobs"
+CREDIT = "Voice: Kyutai Pocket TTS (CC-BY-4.0)"
 STATUSES = ("drafted", "script_ok", "images_ok", "rendered", "done", "rejected")
 
 
@@ -118,3 +124,87 @@ def split_scenes(script: str) -> dict:
         return parse_scenes(gemini(SCENES_PROMPT.format(script=script), json_mode=True))
     except ValueError:
         return parse_scenes(gemini(SCENES_PROMPT.format(script=script), json_mode=True))
+
+
+def _scenes(job: Path) -> dict:
+    return json.loads((job / "scenes.json").read_text(encoding="utf-8"))
+
+
+def narration_text(job: Path) -> str:
+    return " ".join(s["narration"].strip() for s in _scenes(job)["scenes"])
+
+
+def scene_images(job: Path) -> list[Path]:
+    return sorted((job / "scenes").glob("[0-9][0-9].*"))
+
+
+_tts = None  # (model, voice_state), loaded once: both are slow to build
+
+
+def narrate(job: Path) -> Path:
+    global _tts
+    if _tts is None:
+        from pocket_tts import TTSModel
+        model = TTSModel.load_model()
+        _tts = (model, model.get_state_for_audio_prompt(str(ROOT / os.environ["VOICE_FILE"])))
+    model, voice = _tts
+    audio = model.generate_audio(voice, narration_text(job))
+    if audio.is_floating_point():
+        audio = (audio.clamp(-1, 1) * 32767).short()  # 16-bit PCM so stdlib wave can read it
+    import scipy.io.wavfile
+    out = job / "narration.wav"
+    scipy.io.wavfile.write(out, model.sample_rate, audio.numpy())
+    return out
+
+
+def wav_seconds(path: Path) -> float:
+    with wave.open(str(path)) as w:
+        return w.getnframes() / w.getframerate()
+
+
+def clip_duration(audio_seconds: float, scenes: int) -> int:
+    return max(1, math.ceil(audio_seconds / scenes))
+
+
+def build_render_args(job: Path, images: list[Path], clip_seconds: int, task_id: str, script: str) -> list[str]:
+    args = [str(ROOT / os.environ["MPT_EXE"]), "cli",
+            "--video-script", script,
+            "--video-terms", "story",  # skips MoneyPrinterTurbo's own LLM call
+            "--video-source", "local",
+            "--video-materials", ",".join(str(p) for p in images),
+            "--video-concat-mode", "sequential",
+            "--video-aspect", "portrait",
+            "--image-motion", "zoom",
+            "--video-clip-duration", str(clip_seconds),
+            "--custom-audio-file", str(job / "narration.wav"),
+            "--subtitle-enabled",
+            "--task-id", task_id]
+    bgm = os.environ.get("BGM_FILE", "").strip()
+    return args + (["--bgm-file", bgm] if bgm else ["--bgm-type", "none"])
+
+
+def render(job: Path) -> Path:
+    if not (job / "narration.wav").exists():
+        narrate(job)
+    images = scene_images(job)
+    seconds = clip_duration(wav_seconds(job / "narration.wav"), len(images))
+    mpt_home = ROOT / os.environ["MPT_HOME"]
+    proc = subprocess.run(
+        build_render_args(job, images, seconds, str(uuid.uuid4()), narration_text(job)),
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        env={**os.environ, "MPT_HOME": str(mpt_home), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
+    )
+    if proc.returncode != 0:
+        raise RuntimeError("\n".join(proc.stderr.splitlines()[-20:]))
+    result = json.loads(proc.stdout.strip().splitlines()[-1])["result"]
+    out = job / "video.mp4"
+    shutil.copyfile(mpt_home / result["videos"][0], out)
+    return out
+
+
+def caption(job: Path) -> str:
+    data = _scenes(job)
+    tags = " ".join("#" + t.strip().lstrip("#").replace(" ", "") for t in data["hashtags"])
+    text = f"{data['title'].strip()}\n\n{tags}\n\n{CREDIT}"
+    (job / "caption.txt").write_text(text, encoding="utf-8")
+    return text

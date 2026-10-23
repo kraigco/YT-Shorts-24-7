@@ -63,6 +63,34 @@ def test_is_quota():
     assert not is_quota(500, "internal error")
 
 
+def test_clip_duration():
+    assert clip_duration(50.2, 8) == 7
+    assert clip_duration(48.0, 8) == 6
+    assert clip_duration(0.5, 8) == 1
+
+
+def test_render_args_spaces():
+    job = Path(r"C:\Users\Gaming PC\jobs\2026-10-23-x")
+    imgs = [job / "scenes" / "01.png", job / "scenes" / "02.jpg"]
+    os.environ["MPT_EXE"] = r"C:\Users\Gaming PC\.mpt-venv\Scripts\mpt.exe"
+    os.environ["BGM_FILE"] = ""
+    a = build_render_args(job, imgs, 7, "tid", "Once, a keeper said \"no\".")
+    assert a[a.index("--video-script") + 1] == "Once, a keeper said \"no\"."
+    assert a[0] == os.environ["MPT_EXE"] and a[1] == "cli"
+    assert a[a.index("--video-materials") + 1] == ",".join(str(p) for p in imgs)
+    assert a[a.index("--custom-audio-file") + 1] == str(job / "narration.wav")
+    assert a[a.index("--video-clip-duration") + 1] == "7"
+    assert a[a.index("--bgm-type") + 1] == "none"
+
+
+def test_caption():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "scenes.json").write_text(json.dumps(GOOD))
+        c = caption(Path(d))
+        assert c.startswith("T\n\n#a #b") and c.endswith("Voice: Kyutai Pocket TTS (CC-BY-4.0)")
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:
