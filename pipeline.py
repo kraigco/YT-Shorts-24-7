@@ -162,19 +162,38 @@ def wav_seconds(path: Path) -> float:
         return w.getnframes() / w.getframerate()
 
 
-def clip_duration(audio_seconds: float, scenes: int) -> int:
-    return max(1, math.ceil(audio_seconds / scenes))
+TAIL_PAD = 0.5  # seconds added to the last scene; above mpt's 0.1 s margin, so it never loops clip 1
 
 
-def build_render_args(job: Path, images: list[Path], clip_seconds: int, task_id: str, script: str) -> list[str]:
+def scene_durations(texts: list[str], total: float) -> list[float]:
+    # ponytail: time split by character count; per-scene TTS timing if sync drifts noticeably
+    chars = [max(1, len(t)) for t in texts]
+    durations = [total * c / sum(chars) for c in chars]
+    durations[-1] += TAIL_PAD
+    return durations
+
+
+def image_clip(image: Path, seconds: float, out: Path) -> None:
+    """Slow zoom-in clip of exactly `seconds`, 1080x1920. mpt only takes whole-second image slots."""
+    frames = max(1, round(seconds * 30))
+    zoom = f"min(zoom+{0.1 / frames:.6f},1.1)"
+    out.parent.mkdir(exist_ok=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(image), "-vf",
+                    "scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,"
+                    f"zoompan=z='{zoom}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+                    ":s=1080x1920:fps=30",
+                    "-frames:v", str(frames), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                    "-pix_fmt", "yuv420p", str(out)], check=True)
+
+
+def build_render_args(job: Path, clips: list[Path], clip_seconds: int, task_id: str, script: str) -> list[str]:
     args = [str(ROOT / os.environ["MPT_EXE"]), "cli",
             "--video-script", script,
             "--video-terms", "story",  # skips MoneyPrinterTurbo's own LLM call
             "--video-source", "local",
-            "--video-materials", ",".join(str(p) for p in images),
+            "--video-materials", ",".join(str(p) for p in clips),
             "--video-concat-mode", "sequential",
-            "--video-aspect", "portrait",
-            "--image-motion", "zoom",
+            "--video-aspect", "9:16",
             "--video-clip-duration", str(clip_seconds),
             "--custom-audio-file", str(job / "narration.wav"),
             "--subtitle-enabled",
@@ -186,11 +205,16 @@ def build_render_args(job: Path, images: list[Path], clip_seconds: int, task_id:
 def render(job: Path) -> Path:
     if not (job / "narration.wav").exists():
         narrate(job)
-    images = scene_images(job)
-    seconds = clip_duration(wav_seconds(job / "narration.wav"), len(images))
+    texts = [s["narration"] for s in _scenes(job)["scenes"]]
+    durations = scene_durations(texts, wav_seconds(job / "narration.wav"))
+    clips = []
+    for image, seconds in zip(scene_images(job), durations):
+        clips.append(job / "clips" / f"{image.stem}.mp4")
+        image_clip(image, seconds, clips[-1])
     mpt_home = ROOT / os.environ["MPT_HOME"]
     proc = subprocess.run(
-        build_render_args(job, images, seconds, str(uuid.uuid4()), narration_text(job)),
+        # clip limit above the longest scene, so mpt never trims a scene clip
+        build_render_args(job, clips, math.ceil(max(durations)) + 1, str(uuid.uuid4()), narration_text(job)),
         capture_output=True, text=True, encoding="utf-8", errors="replace",
         env={**os.environ, "MPT_HOME": str(mpt_home), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
     )

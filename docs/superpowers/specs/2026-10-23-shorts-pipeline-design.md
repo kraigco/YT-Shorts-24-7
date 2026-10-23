@@ -42,7 +42,7 @@ Not used: ElevenLabs (paid), Upload-Post (paid), Supabase (no benefit while rend
 3. **Scenes.** On approval, Gemini splits the script into 6–8 scenes of similar length, each `{narration, image_prompt}`, plus a title and hashtags. Saved as `scenes.json`.
 4. **Images.** `tools/gen_images.py` generates one 720×1280 image per scene, prefixing every prompt with `style.txt` and sending `ref.png` as a character reference when it exists. The bot sends an album, then one message per scene with Regenerate / New prompt buttons, and one Approve all button. Regeneration reruns only the named scenes.
 5. **Narration.** PocketTTS reads the scenes' narration, joined, in the cloned voice and writes `narration.wav`.
-6. **Render.** The bot runs `mpt cli` with the narration as `--custom-audio-file`, the scene images in order as `--video-materials`, `--video-concat-mode sequential`, `--video-aspect portrait`, and `--video-clip-duration` = ceil(narration seconds ÷ scene count) so each image shows once. Subtitles come from Whisper. A track from `storage/bgm` is used as `--bgm-file`. The output is copied to `video.mp4`.
+6. **Render.** Each scene image becomes a slow-zoom clip (FFmpeg, CPU) lasting its share of the narration, split by narration length. The bot runs `mpt cli` (pinned to 1.3.9) with the narration as `--custom-audio-file`, the clips in order as `--video-materials`, `--video-concat-mode sequential` and `--video-aspect 9:16`. Subtitles come from Whisper. A track from `storage/bgm` is used as `--bgm-file`. The output is copied to `video.mp4`. MoneyPrinterTurbo's own image mode is not used because it only gives each image a whole-second slot, which cut off the last scene.
 7. **Final check.** The bot sends the video and the caption (title, hashtags, voice credit) plus a reminder to tick the AI disclosure boxes. The user posts manually and taps Done.
 
 ## Components
@@ -106,4 +106,4 @@ After that, one manual end-to-end run produces a single test Short.
 - Image-to-video animation (add when a free option exists).
 - Long-form compilations (add after 10+ approved Shorts).
 - Cloud hosting and Supabase.
-- Per-scene timing; images show for equal durations. Fall back to MoneyPrinterTurbo's `video_project` CLI if drift is noticeable.
+- Exact per-scene speech timing. Scene lengths are estimated from narration length; switch to per-scene narration if drift is noticeable.

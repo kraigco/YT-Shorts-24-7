@@ -63,12 +63,6 @@ def test_is_quota():
     assert not is_quota(500, "internal error")
 
 
-def test_clip_duration():
-    assert clip_duration(50.2, 8) == 7
-    assert clip_duration(48.0, 8) == 6
-    assert clip_duration(0.5, 8) == 1
-
-
 def test_render_args_spaces():
     job = Path(r"C:\Users\Gaming PC\jobs\2026-10-23-x")
     imgs = [job / "scenes" / "01.png", job / "scenes" / "02.jpg"]
@@ -81,6 +75,25 @@ def test_render_args_spaces():
     assert a[a.index("--custom-audio-file") + 1] == str(job / "narration.wav")
     assert a[a.index("--video-clip-duration") + 1] == "7"
     assert a[a.index("--bgm-type") + 1] == "none"
+    assert a[a.index("--video-aspect") + 1] == "9:16"  # mpt 1.3.9 rejects "portrait"
+
+
+def test_scene_durations():
+    d = scene_durations(["short one", "a much longer scene narration line"], 10.0)
+    assert abs(sum(d) - (10.0 + TAIL_PAD)) < 1e-9  # pad keeps mpt from looping clip 1 at the end
+    assert d[1] > d[0] > 0
+
+
+def test_image_clip():
+    import subprocess, tempfile
+    d = Path(tempfile.mkdtemp())
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:s=72x128",
+                    "-frames:v", "1", str(d / "01.png")], check=True)
+    image_clip(d / "01.png", 2.4, d / "01.mp4")
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
+                            "stream=width,height,duration", "-of", "csv=p=0", str(d / "01.mp4")],
+                           capture_output=True, text=True, check=True).stdout.strip().split(",")
+    assert probe[:2] == ["1080", "1920"] and abs(float(probe[2]) - 2.4) < 0.1, probe
 
 
 def test_caption():
