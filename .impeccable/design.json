@@ -1,0 +1,616 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-23T19:15:07+00:00",
+  "title": "Design System: Shorts Studio",
+  "extensions": {
+    "colorMeta": {
+      "fire": {
+        "role": "primary",
+        "displayName": "Fire Red",
+        "canonical": "#d0301c",
+        "tonalRamp": [
+          "#240000",
+          "#44110a",
+          "#8f0000",
+          "#b70a00",
+          "#e0412d",
+          "#ff6952",
+          "#ff8f75",
+          "#ffdbce"
+        ]
+      },
+      "fire-deep": {
+        "role": "primary",
+        "displayName": "Ember Shadow",
+        "canonical": "#6a1408",
+        "tonalRamp": [
+          "#240000",
+          "#44110a",
+          "#752013",
+          "#9a4233",
+          "#c06454",
+          "#e78775",
+          "#ffab98",
+          "#ffdbce"
+        ]
+      },
+      "fire-text": {
+        "role": "primary",
+        "displayName": "Brick Text",
+        "canonical": "#b02410",
+        "tonalRamp": [
+          "#240000",
+          "#44110a",
+          "#880000",
+          "#b02410",
+          "#d84d38",
+          "#ff725b",
+          "#ff987e",
+          "#ffdbce"
+        ]
+      },
+      "fire-pale": {
+        "role": "primary",
+        "displayName": "Coral Glint",
+        "canonical": "#f8c0b0",
+        "tonalRamp": [
+          "#200000",
+          "#40160a",
+          "#613427",
+          "#835345",
+          "#a77465",
+          "#cc9687",
+          "#f2baaa",
+          "#ffdfcf"
+        ]
+      },
+      "ember-wash": {
+        "role": "primary",
+        "displayName": "Ember Wash",
+        "canonical": "#ffe2d8",
+        "tonalRamp": [
+          "#170602",
+          "#341f18",
+          "#533c34",
+          "#735b52",
+          "#967c73",
+          "#b99e95",
+          "#dec2b8",
+          "#ffe7dd"
+        ]
+      },
+      "leaf": {
+        "role": "secondary",
+        "displayName": "Leaf Green",
+        "canonical": "#2f7a1f",
+        "tonalRamp": [
+          "#001200",
+          "#0a2e03",
+          "#005200",
+          "#287417",
+          "#4c973e",
+          "#6fbb61",
+          "#93e085",
+          "#d2fdca"
+        ]
+      },
+      "leaf-hover": {
+        "role": "secondary",
+        "displayName": "Leaf Hover",
+        "canonical": "#3a9028",
+        "tonalRamp": [
+          "#001200",
+          "#0a2e03",
+          "#005400",
+          "#1b7600",
+          "#439932",
+          "#67bd57",
+          "#8ce37b",
+          "#d2fdca"
+        ]
+      },
+      "leaf-deep": {
+        "role": "secondary",
+        "displayName": "Forest Shadow",
+        "canonical": "#1a4a10",
+        "tonalRamp": [
+          "#001200",
+          "#0a2e03",
+          "#1f4e15",
+          "#3f6f36",
+          "#609156",
+          "#82b578",
+          "#a5da9b",
+          "#d2fdca"
+        ]
+      },
+      "leaf-bar": {
+        "role": "secondary",
+        "displayName": "EXP Green",
+        "canonical": "#58c838",
+        "tonalRamp": [
+          "#001200",
+          "#0b2e02",
+          "#005700",
+          "#007900",
+          "#279d00",
+          "#52c230",
+          "#78e85b",
+          "#d3fcc9"
+        ]
+      },
+      "leaf-glint": {
+        "role": "secondary",
+        "displayName": "Leaf Glint",
+        "canonical": "#b8f088",
+        "tonalRamp": [
+          "#001000",
+          "#152c00",
+          "#215000",
+          "#407100",
+          "#61932a",
+          "#82b751",
+          "#a6dd75",
+          "#dbfbc3"
+        ]
+      },
+      "sun": {
+        "role": "tertiary",
+        "displayName": "Sun Yellow",
+        "canonical": "#f8c838",
+        "tonalRamp": [
+          "#180600",
+          "#342100",
+          "#633700",
+          "#855800",
+          "#a87a00",
+          "#cd9e00",
+          "#f2c330",
+          "#ffedb1"
+        ]
+      },
+      "sun-pale": {
+        "role": "tertiary",
+        "displayName": "Pale Sun",
+        "canonical": "#fff4c0",
+        "tonalRamp": [
+          "#130900",
+          "#2e2400",
+          "#4c4211",
+          "#6c6232",
+          "#8d8353",
+          "#b0a674",
+          "#d5ca97",
+          "#fbf0bc"
+        ]
+      },
+      "sky": {
+        "role": "neutral",
+        "displayName": "Sky Frame",
+        "canonical": "#6890c8",
+        "tonalRamp": [
+          "#00072c",
+          "#06244b",
+          "#1d4274",
+          "#3c6297",
+          "#5c84bb",
+          "#7ea7e1",
+          "#a1ccff",
+          "#cdf1ff"
+        ]
+      },
+      "frame": {
+        "role": "neutral",
+        "displayName": "Slate Frame",
+        "canonical": "#404858",
+        "tonalRamp": [
+          "#060b17",
+          "#1e2533",
+          "#3a4252",
+          "#596172",
+          "#7a8394",
+          "#9ca5b8",
+          "#c0c9dd",
+          "#e5efff"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Charcoal Ink",
+        "canonical": "#383838",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Soft Ink",
+        "canonical": "#585850",
+        "tonalRamp": [
+          "#0c0c06",
+          "#26261f",
+          "#43433b",
+          "#62625a",
+          "#83837a",
+          "#a6a69d",
+          "#cacac1",
+          "#efefe6"
+        ]
+      },
+      "ink-shadow": {
+        "role": "neutral",
+        "displayName": "Parchment Shadow",
+        "canonical": "#d8d0b8",
+        "tonalRamp": [
+          "#100a00",
+          "#2b2511",
+          "#48422d",
+          "#68614c",
+          "#89826c",
+          "#aca58e",
+          "#d1c9b1",
+          "#f6eed6"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel White",
+        "canonical": "#fcfcf8",
+        "tonalRamp": [
+          "#0b0b09",
+          "#252522",
+          "#42423f",
+          "#61615e",
+          "#82827f",
+          "#a5a5a1",
+          "#c9c9c5",
+          "#efefeb"
+        ]
+      },
+      "paper-white": {
+        "role": "neutral",
+        "displayName": "Paper White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Overworld Grass",
+        "canonical": "#b8e098",
+        "tonalRamp": [
+          "#001000",
+          "#152c00",
+          "#2c4d01",
+          "#4a6d29",
+          "#6b8f4b",
+          "#8db36d",
+          "#b0d890",
+          "#dbfbc3"
+        ]
+      },
+      "dither": {
+        "role": "neutral",
+        "displayName": "Grass Dither",
+        "canonical": "#a4d080",
+        "tonalRamp": [
+          "#001000",
+          "#152c00",
+          "#294e00",
+          "#476e1f",
+          "#689143",
+          "#8ab466",
+          "#add989",
+          "#dbfbc3"
+        ]
+      },
+      "track": {
+        "role": "neutral",
+        "displayName": "EXP Track",
+        "canonical": "#50584c",
+        "tonalRamp": [
+          "#070d05",
+          "#21281d",
+          "#3d4539",
+          "#5c6458",
+          "#7d8579",
+          "#9fa89b",
+          "#c3cdbf",
+          "#e8f2e4"
+        ]
+      },
+      "segment-empty": {
+        "role": "neutral",
+        "displayName": "Empty Segment",
+        "canonical": "#2c3328",
+        "tonalRamp": [
+          "#080d05",
+          "#21271d",
+          "#3d4539",
+          "#5c6458",
+          "#7d8578",
+          "#a0a89b",
+          "#c3ccbe",
+          "#e9f2e4"
+        ]
+      },
+      "segment-err": {
+        "role": "neutral",
+        "displayName": "Stop Red",
+        "canonical": "#e04030",
+        "tonalRamp": [
+          "#240000",
+          "#44110b",
+          "#8f0000",
+          "#b80800",
+          "#e14131",
+          "#ff6855",
+          "#ff8f78",
+          "#ffdbcf"
+        ]
+      },
+      "segment-off": {
+        "role": "neutral",
+        "displayName": "Rejected Grey",
+        "canonical": "#8a8478",
+        "tonalRamp": [
+          "#0f0a03",
+          "#29241a",
+          "#474137",
+          "#666155",
+          "#888276",
+          "#aba498",
+          "#cfc8bc",
+          "#f4eee0"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Job title on the nameplate."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Dialog headings and the title-bar wordmark."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Scene card headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default text; buttons and labels in 700."
+      },
+      "body-small": {
+        "displayName": "Body Small",
+        "purpose": "Hints, activity log, now column, scene narration."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Stage labels, table headers, ticks, tagline."
+      }
+    },
+    "shadows": [
+      {
+        "name": "glyph",
+        "value": "1px 1px 0 #d8d0b8",
+        "purpose": "Text shadow on all text over light surfaces."
+      },
+      {
+        "name": "glyph-on-fire",
+        "value": "1px 1px 0 #6a1408",
+        "purpose": "White text on Fire Red buttons."
+      },
+      {
+        "name": "glyph-on-leaf",
+        "value": "1px 1px 0 #1a4a10",
+        "purpose": "White text on Leaf Green buttons."
+      },
+      {
+        "name": "glyph-title",
+        "value": "2px 2px 0 #6a1408",
+        "purpose": "Title bar text."
+      },
+      {
+        "name": "title-ledge",
+        "value": "inset 0 -4px 0 #e8603c",
+        "purpose": "The lighter stripe above the title bar's 4px Ember Shadow bottom border."
+      }
+    ],
+    "motion": [
+      {
+        "name": "march",
+        "value": "0.8s steps(8) infinite; background-position 0 to 24px",
+        "purpose": "The working EXP segment, moving 3px per step so it travels and never flips."
+      },
+      {
+        "name": "blink",
+        "value": "1s steps(2) infinite; opacity 0 at 50%",
+        "purpose": "The ▼ after the last log line while the job is busy or waiting."
+      },
+      {
+        "name": "press",
+        "value": "translateY(1px), no transition",
+        "purpose": "Button :active state."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "animation: none",
+        "purpose": "Under prefers-reduced-motion: reduce, march and blink stop."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "stack-columns",
+        "value": "860px"
+      },
+      {
+        "name": "stack-table",
+        "value": "640px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Default Button",
+      "kind": "button",
+      "refersTo": "button-default",
+      "description": "Secondary actions: Save, Save topics, Regenerate.",
+      "html": "<button class=\"ds-btn\">Save topics</button>",
+      "css": ".ds-btn { font-family: 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; font-weight: 700; color: #383838; text-shadow: 1px 1px 0 #d8d0b8; background: #fcfcf8 no-repeat 10px 50% / 7px 10px; background-clip: padding-box; border: 2px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23404858' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\") 1 / 2px stretch; border-radius: 0; padding: 6px 22px; cursor: pointer; } .ds-btn:hover, .ds-btn:focus-visible { background-color: #fff4c0; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0d0c8' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23303030' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); } .ds-btn:focus-visible { outline: 3px solid #404858; outline-offset: 2px; } .ds-btn:active { transform: translateY(1px); }"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one fire-red action per menu: Start, Approve, Approve all images.",
+      "html": "<button class=\"ds-btn-primary\">Approve</button>",
+      "css": ".ds-btn-primary { font-family: 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; font-weight: 700; color: #383838; text-shadow: 1px 1px 0 #d8d0b8; background: #fcfcf8 no-repeat 10px 50% / 7px 10px; background-clip: padding-box; border: 2px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23404858' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\") 1 / 2px stretch; border-radius: 0; padding: 6px 22px; cursor: pointer; } .ds-btn-primary:hover, .ds-btn-primary:focus-visible { background-color: #fff4c0; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0d0c8' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23303030' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); } .ds-btn-primary:focus-visible { outline: 3px solid #404858; outline-offset: 2px; } .ds-btn-primary:active { transform: translateY(1px); } .ds-btn-primary { background-color: #d0301c; color: #fff; text-shadow: 1px 1px 0 #6a1408; border-image-source: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%236a1408' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\"); } .ds-btn-primary:hover, .ds-btn-primary:focus-visible { background-color: #b02410; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%236a1408' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23ffffff' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); }"
+    },
+    {
+      "name": "Go Button",
+      "kind": "button",
+      "refersTo": "button-go",
+      "description": "Moves a job forward again: Retry, Mark posted.",
+      "html": "<button class=\"ds-btn-go\">Mark posted</button>",
+      "css": ".ds-btn-go { font-family: 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; font-weight: 700; color: #383838; text-shadow: 1px 1px 0 #d8d0b8; background: #fcfcf8 no-repeat 10px 50% / 7px 10px; background-clip: padding-box; border: 2px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23404858' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\") 1 / 2px stretch; border-radius: 0; padding: 6px 22px; cursor: pointer; } .ds-btn-go:hover, .ds-btn-go:focus-visible { background-color: #fff4c0; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0d0c8' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23303030' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); } .ds-btn-go:focus-visible { outline: 3px solid #404858; outline-offset: 2px; } .ds-btn-go:active { transform: translateY(1px); } .ds-btn-go { background-color: #2f7a1f; color: #fff; text-shadow: 1px 1px 0 #1a4a10; border-image-source: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%231a4a10' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\"); } .ds-btn-go:hover, .ds-btn-go:focus-visible { background-color: #3a9028; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%236a1408' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23ffffff' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); }"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Reject: final and destructive, always pushed to the far end of the command menu.",
+      "html": "<button class=\"ds-btn-quiet\">Reject</button>",
+      "css": ".ds-btn-quiet { font-family: 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; font-weight: 700; color: #383838; text-shadow: 1px 1px 0 #d8d0b8; background: #fcfcf8 no-repeat 10px 50% / 7px 10px; background-clip: padding-box; border: 2px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23404858' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\") 1 / 2px stretch; border-radius: 0; padding: 6px 22px; cursor: pointer; } .ds-btn-quiet:hover, .ds-btn-quiet:focus-visible { background-color: #fff4c0; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0d0c8' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23303030' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); } .ds-btn-quiet:focus-visible { outline: 3px solid #404858; outline-offset: 2px; } .ds-btn-quiet:active { transform: translateY(1px); } .ds-btn-quiet { color: #b02410; border-image-source: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23b02410' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\"); } .ds-btn-quiet:hover, .ds-btn-quiet:focus-visible { background-color: #fff4c0; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0d0c8' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23303030' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input-text",
+      "description": "Notched white field with a sky-blue focus ring and no glyph shadow.",
+      "html": "<label class=\"ds-label\" for=\"ds-topic\">Topic</label><input id=\"ds-topic\" class=\"ds-input\" type=\"text\" placeholder=\"A legend, a mystery, a strange true story\">",
+      "css": ".ds-label { display: block; font-family: 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; font-weight: 700; color: #383838; margin-bottom: 6px; text-shadow: 1px 1px 0 #d8d0b8; } .ds-input { width: 100%; font-family: 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; color: #383838; background: #fff; background-clip: padding-box; border: 2px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23404858' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\") 1 / 2px stretch; border-radius: 0; padding: 8px 10px; caret-color: #d0301c; } .ds-input::placeholder { color: #6a655c; } .ds-input:focus { outline: 3px solid #6890c8; outline-offset: 0; }"
+    },
+    {
+      "name": "Dialog Box",
+      "kind": "card",
+      "refersTo": "dialog-box",
+      "description": "Nine-slice pixel frame that holds all content; the alert variant swaps in the red frame.",
+      "html": "<div class=\"ds-box\"><h2 class=\"ds-h2\">Progress</h2><pre class=\"ds-log\">03:10:21  Writing script with Gemini…\n<b>03:10:21  Script ready: review and approve it</b><span class=\"ds-more\"></span></pre></div><div class=\"ds-box ds-alert\">Failed: render exited with code 1</div>",
+      "css": ".ds-box { border-style: solid; border-width: 8px; border-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' shape-rendering='crispEdges'%3E%3Cpath fill='%23404858' d='M2 0h20v1H2zM1 1h1v1H1zM22 1h1v1h-1zM0 2h1v20H0zM23 2h1v20h-1zM1 22h1v1H1zM22 22h1v1h-1zM2 23h20v1H2z'/%3E%3Cpath fill='%236890c8' d='M2 1h20v1H2zM1 2h1v20H1zM22 2h1v20h-1zM2 22h20v1H2z'/%3E%3Crect x='2' y='2' width='20' height='20' fill='%23fcfcf8'/%3E%3C/svg%3E\") 4 fill / 8px stretch; padding: 14px 18px; margin: 0 0 20px; font-family: 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; line-height: 1.5; color: #383838; text-shadow: 1px 1px 0 #d8d0b8; } .ds-alert { border-image-source: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' shape-rendering='crispEdges'%3E%3Cpath fill='%236a1408' d='M2 0h20v1H2zM1 1h1v1H1zM22 1h1v1h-1zM0 2h1v20H0zM23 2h1v20h-1zM1 22h1v1H1zM22 22h1v1h-1zM2 23h20v1H2z'/%3E%3Cpath fill='%23d0301c' d='M2 1h20v1H2zM1 2h1v20H1zM22 2h1v20h-1zM2 22h20v1H2z'/%3E%3Crect x='2' y='2' width='20' height='20' fill='%23fffaf0'/%3E%3C/svg%3E\"); } .ds-h2 { font-size: 26px; font-weight: 700; line-height: 1.15; margin: 0 0 10px; } .ds-log { font: inherit; font-size: 16px; white-space: pre-wrap; margin: 0; font-variant-numeric: tabular-nums; } .ds-more { display: inline-block; width: 20px; height: 12px; margin-left: 6px; vertical-align: middle; background: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6' shape-rendering='crispEdges'%3E%3Cpath fill='%23f8b8a0' d='M1 1h9v1H1zM2 2h7v1H2zM3 3h5v1H3zM4 4h3v1H4zM5 5h1v1H5z'/%3E%3Cpath fill='%23e83820' d='M0 0h9v1H0zM1 1h7v1H1zM2 2h5v1H2zM3 3h3v1H3zM4 4h1v1H4z'/%3E%3C/svg%3E\") no-repeat center / 20px 12px; animation: ds-blink 1s steps(2) infinite; } @keyframes ds-blink { 50% { opacity: 0; } } @media (prefers-reduced-motion: reduce) { .ds-more { animation: none; } }"
+    },
+    {
+      "name": "EXP Bar",
+      "kind": "custom",
+      "refersTo": "exp-bar-big",
+      "description": "Signature six-segment pipeline bar with stage ticks and the done, now, work (marching), err and off states.",
+      "html": "<div class=\"ds-exp\" role=\"img\" aria-label=\"Stage 3 of 6: Images\"><i class=\"done\"></i><i class=\"done\"></i><i class=\"work\"></i><i></i><i></i><i></i></div><div class=\"ds-ticks\"><span>Script</span><span>Scenes</span><span class=\"cur\">Images</span><span>Render</span><span>Video</span><span>Posted</span></div><div class=\"ds-exp ds-gap\" role=\"img\" aria-label=\"Stage 4 of 6: Render, stopped\"><i class=\"done\"></i><i class=\"done\"></i><i class=\"done\"></i><i class=\"err\"></i><i></i><i></i></div><div class=\"ds-exp ds-gap off\" role=\"img\" aria-label=\"Rejected\"><i></i><i></i><i></i><i></i><i></i><i></i></div>",
+      "css": ".ds-exp { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; height: 22px; padding: 2px; background: #50584c; border: 2px solid #404858; border-radius: 0; min-width: 150px; } .ds-gap { margin-top: 12px; } .ds-exp i { display: block; background: #2c3328; } .ds-exp i.done { background: linear-gradient(#b8f088 0 30%, #58c838 30%); } .ds-exp i.now { background: linear-gradient(#fff4c0 0 30%, #f8c838 30%); } .ds-exp i.err { background: linear-gradient(#f8c0b0 0 30%, #e04030 30%); } .ds-exp i.work { background: repeating-linear-gradient(90deg, #f8c838 0 6px, #fff4c0 6px 12px); background-size: 24px 100%; animation: ds-march 0.8s steps(8) infinite; } .ds-exp.off i { background: #8a8478; } @keyframes ds-march { to { background-position: 24px 0; } } .ds-ticks { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; font-family: 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 15px; color: #585850; margin: 6px 0 0; padding: 0 4px; } .ds-ticks .cur { color: #383838; font-weight: 700; } @media (prefers-reduced-motion: reduce) { .ds-exp i.work { animation: none; } }"
+    },
+    {
+      "name": "Command Menu",
+      "kind": "custom",
+      "refersTo": "dialog-box",
+      "description": "The action-row dialog. The cursor rests on the default action, only one cursor shows at a time, and Reject sits at the far end.",
+      "html": "<div class=\"ds-menu\"><button class=\"ds-btn-primary\">Approve</button><button class=\"ds-btn\">Save</button><button class=\"ds-btn-quiet ds-far\">Reject</button></div>",
+      "css": ".ds-btn-primary { font-family: 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; font-weight: 700; color: #383838; text-shadow: 1px 1px 0 #d8d0b8; background: #fcfcf8 no-repeat 10px 50% / 7px 10px; background-clip: padding-box; border: 2px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23404858' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\") 1 / 2px stretch; border-radius: 0; padding: 6px 22px; cursor: pointer; } .ds-btn-primary:hover, .ds-btn-primary:focus-visible { background-color: #fff4c0; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0d0c8' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23303030' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); } .ds-btn-primary:focus-visible { outline: 3px solid #404858; outline-offset: 2px; } .ds-btn-primary:active { transform: translateY(1px); } .ds-btn-primary { background-color: #d0301c; color: #fff; text-shadow: 1px 1px 0 #6a1408; border-image-source: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%236a1408' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\"); } .ds-btn-primary:hover, .ds-btn-primary:focus-visible { background-color: #b02410; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%236a1408' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23ffffff' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); } .ds-btn { font-family: 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; font-weight: 700; color: #383838; text-shadow: 1px 1px 0 #d8d0b8; background: #fcfcf8 no-repeat 10px 50% / 7px 10px; background-clip: padding-box; border: 2px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23404858' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\") 1 / 2px stretch; border-radius: 0; padding: 6px 22px; cursor: pointer; } .ds-btn:hover, .ds-btn:focus-visible { background-color: #fff4c0; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0d0c8' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23303030' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); } .ds-btn:focus-visible { outline: 3px solid #404858; outline-offset: 2px; } .ds-btn:active { transform: translateY(1px); } .ds-btn-quiet { font-family: 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; font-weight: 700; color: #383838; text-shadow: 1px 1px 0 #d8d0b8; background: #fcfcf8 no-repeat 10px 50% / 7px 10px; background-clip: padding-box; border: 2px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23404858' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\") 1 / 2px stretch; border-radius: 0; padding: 6px 22px; cursor: pointer; } .ds-btn-quiet:hover, .ds-btn-quiet:focus-visible { background-color: #fff4c0; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0d0c8' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23303030' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); } .ds-btn-quiet:focus-visible { outline: 3px solid #404858; outline-offset: 2px; } .ds-btn-quiet:active { transform: translateY(1px); } .ds-btn-quiet { color: #b02410; border-image-source: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23b02410' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\"); } .ds-btn-quiet:hover, .ds-btn-quiet:focus-visible { background-color: #fff4c0; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0d0c8' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23303030' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); } .ds-menu { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; border-style: solid; border-width: 8px; border-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' shape-rendering='crispEdges'%3E%3Cpath fill='%23404858' d='M2 0h20v1H2zM1 1h1v1H1zM22 1h1v1h-1zM0 2h1v20H0zM23 2h1v20h-1zM1 22h1v1H1zM22 22h1v1h-1zM2 23h20v1H2z'/%3E%3Cpath fill='%236890c8' d='M2 1h20v1H2zM1 2h1v20H1zM22 2h1v20h-1zM2 22h20v1H2z'/%3E%3Crect x='2' y='2' width='20' height='20' fill='%23fcfcf8'/%3E%3C/svg%3E\") 4 fill / 8px stretch; padding: 14px 18px; } .ds-menu .ds-btn-primary { background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%236a1408' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23ffffff' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); } .ds-menu:has(button:hover, button:focus-visible) .ds-btn-primary:not(:hover, :focus-visible) { background-image: none; } .ds-far { margin-left: auto; }"
+    },
+    {
+      "name": "Status Text",
+      "kind": "chip",
+      "refersTo": "status-bad",
+      "description": "Three states: you (cursor, brick red), bad (brick red on an ember wash pill) and now (plain).",
+      "html": "<p class=\"ds-you\">Your turn: review the script</p><p class=\"ds-line\"><span class=\"ds-bad\">Failed: render exited with code 1</span></p><p class=\"ds-now\">Image 3/6 done</p>",
+      "css": ".ds-you, .ds-line, .ds-now { font-family: 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 16px; text-shadow: 1px 1px 0 #d8d0b8; margin: 0 0 8px; } .ds-now { color: #383838; } .ds-you { color: #b02410; font-weight: 700; } .ds-you::before { content: ''; display: inline-block; width: 7px; height: 10px; margin-right: 8px; background: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0d0c8' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23303030' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\") no-repeat center / 7px 10px; } .ds-bad { color: #b02410; font-weight: 700; background: #ffe2d8; padding: 1px 6px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }"
+    },
+    {
+      "name": "Title Bar",
+      "kind": "nav",
+      "refersTo": "title-bar",
+      "description": "Fire-red header with an ember ledge, the wordmark on the left and the tagline on the right.",
+      "html": "<header class=\"ds-bar\"><a href=\"#\">SHORTS STUDIO</a><small>Local dashboard, only this PC can open it</small></header>",
+      "css": ".ds-bar { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 20px 16px; background: #d0301c; border-bottom: 4px solid #6a1408; box-shadow: inset 0 -4px 0 #e8603c; color: #fff; text-shadow: 2px 2px 0 #6a1408; font-family: 'Pixelify Sans', 'Segoe UI', sans-serif; } .ds-bar a { color: #fff; text-decoration: none; font-size: 26px; font-weight: 700; letter-spacing: 0.04em; } .ds-bar a:hover { color: #fff4c0; } .ds-bar a:focus-visible { outline: 3px solid #404858; outline-offset: 2px; } .ds-bar small { font-size: 15px; opacity: 0.9; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Overworld Menu",
+    "overview": "The dashboard is a pipeline tool dressed as the start menu of a Game Boy Advance-era handheld RPG, the FireRed and LeafGreen era the user chose. It sits on dithered overworld grass. A fire-red title bar runs along the top, and every piece of content lives in a white dialog box with a notched pixel frame. Every job carries a six-segment EXP bar through Script, Scenes, Images, Render, Video and Posted. The game reference shapes the materials only: the copy stays plain and the controls say what they do.\n\nDensity is low and deliberate. One creator moves one or two jobs a day, so each screen answers three questions: what stage is this at, what is it doing now, and what do I press next. The job page stacks a nameplate, the EXP dialog, the command menu, the activity log and then the work area, which keeps the next action in the first viewport. There is no JavaScript. All motion is CSS stepped in whole pixels, and every asset (font, frames, cursors, ground tile) is served from the project itself.\n\nThe build uses no Pokémon trademarks, names, logos, sprites or game font files. The reference is the era's palette and menu grammar, drawn fresh in SVG.",
+    "keyCharacteristics": [
+      "A dithered grass ground (12px tile) behind everything; content lives only inside framed dialog boxes.",
+      "A nine-slice pixel frame: slate outer line, sky-blue inner line, notched corners, panel-white fill.",
+      "One self-hosted pixel face (Pixelify Sans, 400 and 700) with a 1px pale drop shadow on all text.",
+      "A pixel ▶ cursor marks the default, hovered or focused control, and only one shows at a time.",
+      "The six-segment EXP bar is the signature: green for done, yellow for now, marching yellow while working, red when stopped, grey when rejected.",
+      "Square corners everywhere, with the notch drawn in pixels instead of a radius."
+    ],
+    "rules": [
+      {
+        "name": "The Red Means Act Rule",
+        "body": "Fire red as a fill belongs to the title bar and the one primary action per menu. Red text means the creator has to act (\"Your turn…\") or that something broke. It never decorates.",
+        "section": "colors"
+      },
+      {
+        "name": "The Wash Means Broken Rule",
+        "body": "Flagged status (stalled, error, or an error note) always gets the Ember Wash pill. \"Your turn\" gets the ▶ cursor and no wash. A failure must never look like a job that is simply waiting.",
+        "section": "colors"
+      },
+      {
+        "name": "The Green Is Earned Rule",
+        "body": "Leaf green shows completed stages, and the go actions that move a job forward again. It is never used for decoration.",
+        "section": "colors"
+      },
+      {
+        "name": "The Pale Shadow Rule",
+        "body": "Text on light surfaces carries `1px 1px 0` Parchment Shadow. Text on red or green fills carries its deep shade (Ember Shadow, Forest Shadow), and the title bar uses a 2px offset. Text fields and selections drop the shadow so typing stays crisp.",
+        "section": "typography"
+      },
+      {
+        "name": "The Six-Step Ramp Rule",
+        "body": "Sizes come from 36, 26, 21, 18, 16 and 15. Do not add sizes in between.",
+        "section": "typography"
+      },
+      {
+        "name": "The Pixel Depth Rule",
+        "body": "Depth is drawn with whole-pixel offsets and frame lines. Blur radius is always 0.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Notch Not Radius Rule",
+        "body": "Never use `border-radius` to soften a corner. Draw the notch in the frame asset.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "**Do** put every piece of content inside a framed dialog box on the grass ground. Use the alert frame only for errors.",
+      "**Do** show at most one primary or go action per command menu, keep the ▶ resting on it, and push Reject to the far end.",
+      "**Do** show every job's stage as the six-segment EXP bar, using the done/now/work/err/off states exactly as defined.",
+      "**Do** step all motion with `steps()` (march: 0.8s steps(8); blink: 1s steps(2)) and turn it off under `prefers-reduced-motion: reduce`.",
+      "**Do** draw new ornaments as `crispEdges` SVG from the palette and serve them from `/static/`.",
+      "**Do** keep the pale 1px glyph shadow on text and the deep-shade shadow on red and green fills."
+    ],
+    "donts": [
+      "**Don't** add JavaScript; the CSP blocks it. Use forms, `:has()`, and meta refresh.",
+      "**Don't** load fonts, images or styles from external hosts.",
+      "**Don't** use Pokémon trademarks, names, logos, character sprites or game font files. The FireRed/LeafGreen era is a palette and menu grammar to draw from, not assets to copy.",
+      "**Don't** round corners with `border-radius` or soften depth with blurred shadows.",
+      "**Don't** show a failure in plain red text without the Ember Wash pill, or a waiting job with the wash.",
+      "**Don't** use smooth easing or tweened animation; the world moves in pixel steps."
+    ]
+  }
+}
