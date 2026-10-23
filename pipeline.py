@@ -208,3 +208,14 @@ def caption(job: Path) -> str:
     text = f"{data['title'].strip()}\n\n{tags}\n\n{CREDIT}"
     (job / "caption.txt").write_text(text, encoding="utf-8")
     return text
+
+
+def next_action(job: Path) -> str:
+    status = get_status(job)
+    if status == "script_ok":
+        if not (job / "scenes.json").exists():
+            return "make_scenes"
+        if len(scene_images(job)) < len(_scenes(job)["scenes"]):
+            return "make_images"
+        return "await_images"
+    return {"drafted": "await_script", "images_ok": "render", "rendered": "await_post"}.get(status, "none")

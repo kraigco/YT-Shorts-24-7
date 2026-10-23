@@ -91,6 +91,29 @@ def test_caption():
         assert c.startswith("T\n\n#a #b") and c.endswith("Voice: Kyutai Pocket TTS (CC-BY-4.0)")
 
 
+def test_next_action():
+    import tempfile
+
+    def job_with(status, scenes=False, images=0):
+        job = Path(tempfile.mkdtemp())
+        set_status(job, status)
+        if scenes:
+            (job / "scenes.json").write_text(json.dumps(GOOD))
+        (job / "scenes").mkdir()
+        for n in range(1, images + 1):
+            (job / "scenes" / f"{n:02d}.png").write_bytes(b"x")
+        return job
+
+    assert next_action(job_with("drafted")) == "await_script"
+    assert next_action(job_with("script_ok")) == "make_scenes"
+    assert next_action(job_with("script_ok", scenes=True, images=3)) == "make_images"
+    assert next_action(job_with("script_ok", scenes=True, images=6)) == "await_images"
+    assert next_action(job_with("images_ok", scenes=True, images=6)) == "render"
+    assert next_action(job_with("rendered")) == "await_post"
+    assert next_action(job_with("done")) == "none"
+    assert next_action(job_with("rejected")) == "none"
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:
