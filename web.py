@@ -53,10 +53,10 @@ CSS = """
              font-weight: 400 700; font-display: swap; }
 :root {
   --ink: #383838; --ink-soft: #585850; --ink-shadow: #d8d0b8;
-  --ground: #b8e098; --dither: #a4d080; --panel: #fcfcf8; --fire-text: #b02410; --frame: #404858; --sky: #6890c8; --sky-pale: #c8e0f8;
+  --ground: #b8e098; --dither: #a4d080; --panel: #fcfcf8; --fire-text: #b02410; --frame: #404858; --sky: #6890c8;
   --fire: #d0301c; --fire-deep: #6a1408; --fire-pale: #f8c0b0;
   --leaf: #2f7a1f; --leaf-bar: #58c838; --leaf-glint: #b8f088; --track: #50584c;
-  --sun: #f8c838; --sun-pale: #fff4c0; --sun-deep: #8a6000;
+  --sun: #f8c838; --sun-pale: #fff4c0;
 }
 * { box-sizing: border-box; }
 html { min-height: 100%; background: var(--ground) url(/static/grass.svg) 0 0 / 12px 12px; }
@@ -80,8 +80,7 @@ p { margin: 0 0 12px; }
 .box { border-style: solid; border-width: 8px; border-image: url(/static/frame.svg) 4 fill / 8px stretch;
        padding: 14px 18px; margin: 0 0 20px; min-width: 0; }
 .alert { border-image-source: url(/static/frame-alert.svg); }
-.home { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 20px; align-items: start; }
-@media (max-width: 860px) { .home { grid-template-columns: minmax(0, 1fr); } h1 { font-size: 29px; } }
+@media (max-width: 860px) { h1 { font-size: 29px; } }
 .hint { color: var(--ink-soft); font-size: 16px; }
 label { display: block; font-weight: 700; margin-bottom: 6px; }
 input[type=text], textarea, select { width: 100%; font: inherit; color: var(--ink); background: #fff; text-shadow: none;
@@ -113,12 +112,6 @@ button.quiet { color: var(--fire-text); border-image-source: url(/static/btn-qui
 .menu:has(button:hover, button:focus-visible) :is(button.primary, button.go):not(:hover, :focus-visible) {
   background-image: none; }  /* one cursor at a time */
 .menu .actions form:has(> button.quiet) { margin-left: auto; }  /* Reject is final: keep it away from the default */
-table { border-collapse: collapse; width: 100%; }
-th { text-align: left; font-size: 15px; color: var(--ink-soft); padding: 4px 8px 8px; border-bottom: 2px solid var(--frame); }
-td { padding: 10px 8px; border-bottom: 2px dotted #d8d0b8; vertical-align: top; }
-tr:last-child td { border-bottom: 0; }
-tbody tr:hover { background: var(--sun-pale); }
-td.name a { font-weight: 700; word-break: break-word; }
 .stage { font-size: 15px; font-weight: 700; margin-top: 4px; }
 .now { font-size: 16px; }
 .you { color: var(--fire-text); font-weight: 700; }
@@ -143,9 +136,7 @@ td.name a { font-weight: 700; word-break: break-word; }
 .log { font: inherit; font-size: 16px; white-space: pre-wrap; margin: 0; font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) {
   .wrap { padding: 18px 12px 40px; } .box { padding: 10px 12px; } .bar a { font-size: 22px; }
-  table, tbody, tr, td { display: block; } thead { display: none; }
-  tr { padding: 12px 0; border-bottom: 2px dotted #d8d0b8; } tr:last-child { border-bottom: 0; }
-  td { padding: 4px 0; border: 0; } .exp { min-width: 0; }
+  .exp { min-width: 0; }
   .ticks { font-size: 12px; } .ticks span { overflow: hidden; text-overflow: clip; }
 }
 .log .last { font-weight: 700; }
@@ -174,7 +165,7 @@ video { display: block; max-width: 100%; max-height: 72vh; margin: 0 auto 12px; 
 .del form { margin-top: 6px; } .del p { margin: 0 0 8px; font-size: 15px; }
 ::-webkit-scrollbar { width: 14px; height: 14px; }
 ::-webkit-scrollbar-track { background: var(--dither); }
-::-webkit-scrollbar-thumb { background: var(--sky); border: 3px solid var(--dither); border-radius: 3px; }
+::-webkit-scrollbar-thumb { background: var(--sky); border: 3px solid var(--dither); }
 /* Home: the PC box. Peach wallpaper, a slate data panel, pills, a box plank and a grass box of job icons. */
 html:has(.pc) { background: #f5d3c9 url(/static/wall.svg) 0 0 / 16px 16px; }
 .pc { display: grid; grid-template-columns: 320px minmax(0, 1fr); grid-template-areas: "data pills" "data box";
