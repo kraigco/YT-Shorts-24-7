@@ -53,7 +53,7 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
 
 6. **Character reference (optional).** Put an image of your recurring character, under 512×512, at `ref.png`. Every scene image will follow it.
 
-7. **Check everything.** Run `.venv\Scripts\python test_pipeline.py`. It should print `OK 14 tests`.
+7. **Check everything.** Run `.venv\Scripts\python test_pipeline.py`. It should print `OK 22 tests`.
 
 ## Daily use
 
