@@ -42,7 +42,7 @@ Replace the Telegram bot with a local web dashboard for the same pipeline. The u
 
 ## Testing
 
-Plain-assert tests in `test_pipeline.py`:
+Plain-assert tests in `test_runner.py` and `test_web.py`, alongside the existing `test_pipeline.py`:
 - **Runner:** allowed actions, the busy guard, reject during render, regenerate quota note, daily survives a bad job, `pop_topic`, `daily_due`.
 - **Web:** run against a real server on an ephemeral port. Covers escaping, a cross-site POST returning 403, a bad `Host` returning 403, path traversal returning 404, and a video Range request returning 206.
 
