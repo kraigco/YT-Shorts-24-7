@@ -80,23 +80,31 @@ Script:
 
 
 def gemini(prompt: str, json_mode: bool = False) -> str:
-    model = os.environ.get("GEMINI_MODEL") or "gemini-flash-latest"
+    """Tries GEMINI_MODEL, then GEMINI_FALLBACK_MODEL when the first is overloaded, slow or out of quota."""
+    models = dict.fromkeys([os.environ.get("GEMINI_MODEL") or "gemini-flash-latest",
+                            os.environ.get("GEMINI_FALLBACK_MODEL") or "gemini-flash-lite-latest"])
     body = {"contents": [{"parts": [{"text": prompt}]}]}
     if json_mode:
         body["generationConfig"] = {"responseMimeType": "application/json"}
-    req = urllib.request.Request(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            data = json.load(resp)
-    except urllib.error.HTTPError as e:
-        if e.code == 429:
-            raise QuotaError("Gemini free-tier quota hit") from e
-        raise RuntimeError(f"Gemini HTTP {e.code}: {e.read()[:500]!r}") from e
-    return data["candidates"][0]["content"]["parts"][0]["text"]
+    errors = []
+    for model in models:
+        req = urllib.request.Request(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                return json.load(resp)["candidates"][0]["content"]["parts"][0]["text"]
+        except urllib.error.HTTPError as e:
+            if e.code != 429 and e.code < 500:
+                raise RuntimeError(f"Gemini HTTP {e.code} ({model}): {e.read()[:500]!r}") from e
+            errors.append((model, e.code))
+        except (TimeoutError, urllib.error.URLError) as e:  # overloaded models can hang instead of failing
+            errors.append((model, str(e)))
+    if all(code == 429 for _, code in errors):
+        raise QuotaError("Gemini free-tier quota hit")
+    raise RuntimeError(f"Gemini unavailable, tried: {errors}")
 
 
 def write_script(topic: str) -> str:
@@ -214,15 +222,21 @@ def build_render_args(job: Path, clips: list[Path], clip_seconds: int, task_id: 
     return args + (["--bgm-file", bgm] if bgm else ["--bgm-type", "none"])
 
 
-def render(job: Path) -> Path:
+def render(job: Path, on_step=None) -> Path:
+    """on_step(text) reports progress for the dashboard."""
+    say = on_step or (lambda text: None)
     if not (job / "narration.wav").exists():
+        say("Narrating with your voice (CPU)…")
         narrate(job)
     texts = [s["narration"] for s in _scenes(job)["scenes"]]
     durations = scene_durations(texts, wav_seconds(job / "narration.wav"))
+    say(f"Narration ready: {sum(durations) - TAIL_PAD:.1f} s")
     clips = []
     for image, seconds in zip(scene_images(job), durations):
         clips.append(job / "clips" / f"{image.stem}.mp4")
+        say(f"Making zoom clip {len(clips)}/{len(durations)}…")
         image_clip(image, seconds, clips[-1])
+    say("Rendering with MoneyPrinterTurbo (subtitles + music), a few minutes…")
     mpt_home = ROOT / os.environ["MPT_HOME"]
     proc = subprocess.run(
         # clip limit above the longest scene, so mpt never trims a scene clip

@@ -64,6 +64,19 @@ def read_note(job: Path) -> str:
         return ""
 
 
+def log(job: Path, text: str) -> None:
+    """One timestamped progress line for the dashboard."""
+    with open(job / "log.txt", "a", encoding="utf-8") as f:
+        f.write(f"{datetime.now():%H:%M:%S}  {text}\n")
+
+
+def read_log(job: Path, lines: int = 15) -> list[str]:
+    try:
+        return (job / "log.txt").read_text(encoding="utf-8").splitlines()[-lines:]
+    except OSError:
+        return []
+
+
 def _save_scenes(job: Path, data: dict) -> None:
     (job / "scenes.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
@@ -78,24 +91,33 @@ def advance(job: Path) -> None:
             action = p.next_action(job)
             if action == "await_script":
                 if not (job / "script.txt").exists():
+                    log(job, "Writing script with Gemini…")
                     script = p.write_script((job / "topic.txt").read_text(encoding="utf-8"))
                     (job / "script.txt").write_text(script, encoding="utf-8")
+                    log(job, "Script ready: review and approve it")
                 return
             if action == "make_scenes":
+                log(job, "Splitting the script into scenes with Gemini…")
                 _save_scenes(job, p.split_scenes((job / "script.txt").read_text(encoding="utf-8")))
+                log(job, f"{len(p._scenes(job)['scenes'])} scenes ready")
             elif action == "make_images":
-                gen_images(job / "scenes.json")
+                log(job, "Generating scene images with Cloudflare…")
+                gen_images(job / "scenes.json", on_image=lambda done, total, n: log(job, f"Image {done}/{total} done"))
+                log(job, "Images ready: review and approve them")
             elif action == "render":
-                p.render(job)
+                p.render(job, on_step=lambda text: log(job, text))
                 if p.get_status(job) != "images_ok":  # rejected while rendering
                     return
                 p.set_status(job, "rendered")
+                log(job, "Video ready")
             else:
                 return
     except p.QuotaError as e:
         note(job, f"{e}. Retrying on the next daily run.")
+        log(job, f"Stopped: {e}")
     except Exception as e:  # status is unchanged, so a retry resumes from the failed step
         note(job, f"Failed: {e}")
+        log(job, f"Failed: {e}")
     finally:
         _release(job)
 
@@ -110,7 +132,9 @@ def regen_scene(job: Path, n: int, prompt: str | None = None) -> None:
             data = p._scenes(job)
             data["scenes"][n - 1]["image_prompt"] = prompt.strip()
             _save_scenes(job, data)
+        log(job, f"Regenerating scene {n}…")
         gen_images(job / "scenes.json", {n})
+        log(job, f"Scene {n} done")
     except p.QuotaError as e:
         note(job, f"Scene {n}: {e}. Quota resets at 00:00 UTC.")
     except Exception as e:

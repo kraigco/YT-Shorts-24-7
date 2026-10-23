@@ -309,6 +309,20 @@ def test_second_launch_opens_running_dashboard():
         os.environ.update(env)
 
 
+def test_progress_log_shown():
+    with dashboard() as (call, started, port):
+        job = new_job("busy")
+        runner.log(job, "Image 3/8 done <b>")
+        runner.BUSY.add(job.name)
+        try:
+            page = call("GET", f"/job/{job.name}")[1].decode()
+            home = call("GET", "/")[1].decode()
+        finally:
+            runner.BUSY.discard(job.name)
+        assert "Image 3/8 done &lt;b&gt;" in page and "<b>" not in page.split("Image 3/8")[1][:20]
+        assert "Image 3/8 done" in home
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:

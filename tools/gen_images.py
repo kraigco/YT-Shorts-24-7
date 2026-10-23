@@ -53,21 +53,24 @@ def generate(prompt: str, ref: Path | None) -> bytes:
     return base64.b64decode(resp.json()["result"]["image"])
 
 
-def run(scenes_json: Path, only: set[int] | None = None) -> list[Path]:
+def run(scenes_json: Path, only: set[int] | None = None, on_image=None) -> list[Path]:
+    """on_image(done, total, scene_number) is called after each saved image."""
     scenes = json.loads(scenes_json.read_text(encoding="utf-8"))["scenes"]
     out_dir = scenes_json.parent / "scenes"
     out_dir.mkdir(exist_ok=True)
     existing = {int(p.stem) for p in out_dir.glob("[0-9][0-9].*")}
     style = (ROOT / "style.txt").read_text(encoding="utf-8").strip()
     ref = ROOT / "ref.png"
-    written = []
-    for n in todo(len(scenes), existing, only):
+    written, numbers = [], todo(len(scenes), existing, only)
+    for n in numbers:
         data = generate(f"{style} {scenes[n - 1]['image_prompt']}", ref if ref.exists() else None)
         for old in out_dir.glob(f"{n:02d}.*"):
             old.unlink()
         path = out_dir / f"{n:02d}{image_ext(data)}"
         path.write_bytes(data)  # saved one by one, so a quota error keeps earlier images
         written.append(path)
+        if on_image:
+            on_image(len(written), len(numbers), n)
     return written
 
 

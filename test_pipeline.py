@@ -158,6 +158,52 @@ def test_chiptune():
     assert not (render(seed=2, bpm=120, sections=1) == a).all()
 
 
+def _fake_gemini(behaviors):
+    """urlopen stand-in: behaviors maps model name -> exception or reply text; records models tried."""
+    import io, urllib.error
+    tried = []
+    def urlopen(req, timeout=None):
+        model = req.full_url.split("/models/")[1].split(":")[0]
+        tried.append(model)
+        b = behaviors[model]
+        if isinstance(b, BaseException):
+            raise b
+        return io.BytesIO(json.dumps({"candidates": [{"content": {"parts": [{"text": b}]}}]}).encode())
+    return urlopen, tried
+
+
+def test_gemini_falls_back_when_overloaded():
+    import urllib.error, pipeline
+    os.environ.update(GEMINI_API_KEY="k", GEMINI_MODEL="main", GEMINI_FALLBACK_MODEL="lite")
+    busy = urllib.error.HTTPError("u", 503, "high demand", {}, None)
+    orig = pipeline.urllib.request.urlopen
+    try:
+        for failure in (busy, TimeoutError("The read operation timed out")):
+            pipeline.urllib.request.urlopen, tried = _fake_gemini({"main": failure, "lite": "hello"})
+            assert gemini("hi") == "hello" and tried == ["main", "lite"]
+        quota = urllib.error.HTTPError("u", 429, "quota", {}, None)
+        pipeline.urllib.request.urlopen, tried = _fake_gemini({"main": quota, "lite": quota})
+        try: gemini("hi"); assert False
+        except QuotaError: pass
+    finally:
+        pipeline.urllib.request.urlopen = orig
+        for k in ("GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_FALLBACK_MODEL"):
+            os.environ.pop(k, None)
+
+
+def test_gen_images_reports_each_image():
+    import tempfile, tools.gen_images as g
+    d = Path(tempfile.mkdtemp())
+    (d / "scenes.json").write_text(json.dumps({**GOOD, "scenes": GOOD["scenes"][:2]}))
+    orig, g.generate = g.generate, lambda prompt, ref: bytes([0x89]) + b"PNG fake"
+    calls = []
+    try:
+        g.run(d / "scenes.json", on_image=lambda done, total, n: calls.append((done, total, n)))
+    finally:
+        g.generate = orig
+    assert calls == [(1, 2, 1), (2, 2, 2)]
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:

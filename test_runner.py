@@ -47,9 +47,9 @@ def test_reject_during_render_wins():
     rejected, ok = tmp_job("images_ok"), tmp_job("images_ok")
     orig = runner.p.render
     try:
-        runner.p.render = lambda j: set_status(j, "rejected")  # user rejects mid-render
+        runner.p.render = lambda j, **kw: set_status(j, "rejected")  # user rejects mid-render
         runner.advance(rejected)
-        runner.p.render = lambda j: None
+        runner.p.render = lambda j, **kw: None
         runner.advance(ok)
     finally:
         runner.p.render = orig
@@ -76,7 +76,7 @@ def test_regen_new_prompt():
     job = tmp_job("script_ok")
     (job / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
     calls = []
-    orig, runner.gen_images = runner.gen_images, lambda path, only=None: calls.append((path, only))
+    orig, runner.gen_images = runner.gen_images, lambda path, only=None, **kw: calls.append((path, only))
     try:
         runner.regen_scene(job, 2, "a red lighthouse")
         runner.regen_scene(job, 3, "   ")
@@ -187,6 +187,30 @@ def test_scheduler_marks_day_before_daily():
         if orig[2] is None: os.environ.pop("DAILY_TIME", None)
         else: os.environ["DAILY_TIME"] = orig[2]
     assert seen == [f"{date.today():%Y-%m-%d}"]
+
+
+def test_log_keeps_recent_lines():
+    import tempfile
+    job = Path(tempfile.mkdtemp())
+    assert runner.read_log(job) == []
+    for i in range(20):
+        runner.log(job, f"step {i}")
+    lines = runner.read_log(job)
+    assert len(lines) == 15 and lines[-1].endswith("step 19") and lines[0].endswith("step 5")
+
+
+def test_advance_logs_progress():
+    import tempfile
+    job = Path(tempfile.mkdtemp())
+    set_status(job, "drafted")
+    (job / "topic.txt").write_text("t", encoding="utf-8")
+    orig, runner.p.write_script = runner.p.write_script, lambda topic: "Once."
+    try:
+        runner.advance(job)
+    finally:
+        runner.p.write_script = orig
+    text = " | ".join(runner.read_log(job))
+    assert "Writing script" in text and "Script ready" in text
 
 
 if __name__ == "__main__":

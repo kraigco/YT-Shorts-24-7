@@ -10,6 +10,7 @@ import mimetypes
 import os
 import re
 import threading
+import time
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -45,6 +46,7 @@ form.inline { display: inline; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
 .grid img { width: 100%; border-radius: 6px; }
 video { max-width: 100%; max-height: 80vh; }
+.log { background: #f4f4f4; padding: 10px; white-space: pre-wrap; font-size: 0.9em; }
 """
 
 
@@ -84,6 +86,12 @@ def video(job: Path) -> str:
     return f'<p><video controls src="/files/{job.name}/video.mp4"></video></p>' if (job / "video.mp4").exists() else ""
 
 
+def current_step(job: Path) -> str:
+    """Latest progress line without its timestamp, e.g. 'Image 3/8 done'."""
+    lines = runner.read_log(job, 1)
+    return lines[0].split("  ", 1)[-1] if lines else ""
+
+
 def fingerprint(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -95,7 +103,7 @@ def home(unsaved: str | None = None) -> str:
     jobs = runner.jobs()[::-1]
     rows = "".join(
         f'<tr><td><a href="/job/{esc(j.name)}">{esc(j.name)}</a></td><td>{esc(p.get_status(j))}</td>'
-        f"<td>{esc(next_step(j))}</td><td>{'working…' if runner.is_busy(j) else ''}</td>"
+        f"<td>{esc(next_step(j))}</td><td>{esc(current_step(j) or 'working…') if runner.is_busy(j) else ''}</td>"
         f"<td>{esc(runner.read_note(j))}</td></tr>" for j in jobs)
     return page(
         "<h1>Shorts Dashboard</h1>"
@@ -131,8 +139,13 @@ def job_page(job: Path) -> str:
            f"next step: {esc(next_step(job))}</p>"]
     if note:
         out.append(f'<div class="note">{esc(note)}</div>')
-    if runner.is_busy(job):
-        out.append(f'<p class="busy">{"Rendering…" if status == "images_ok" else "Working…"}</p>')
+    busy, lines = runner.is_busy(job), runner.read_log(job)
+    if busy:
+        since = int(time.time() - (job / "log.txt").stat().st_mtime) if lines else 0
+        out.append(f'<p class="busy">Working: {esc(current_step(job) or "starting…")} ({since} s)</p>')
+    if lines:
+        out.append(f'<h2>Progress</h2><pre class="log">{esc(chr(10).join(lines))}</pre>')
+    if busy:
         return page("".join(out), refresh=5)
     mark = len(out)
     try:
