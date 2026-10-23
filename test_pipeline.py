@@ -149,6 +149,15 @@ def test_split_scenes_rejects_rewritten_script():
         pipeline.gemini = orig
 
 
+def test_chiptune():
+    from tools.chiptune import SR, render
+    a = render(seed=1, bpm=120, sections=1)
+    assert abs(len(a) / SR - 8 * 4 * 60 / 120) < 0.01  # 8 bars of 4 beats
+    assert 0.3 < abs(a).max() <= 1.0  # audible, no clipping
+    assert (render(seed=1, bpm=120, sections=1) == a).all()  # same seed, same tune
+    assert not (render(seed=2, bpm=120, sections=1) == a).all()
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:
