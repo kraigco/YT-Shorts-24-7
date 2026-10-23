@@ -1,1128 +1,552 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-23T22:23:38+00:00",
+  "generatedAt": "2026-10-23T23:09:40+00:00",
   "title": "Design System: Shorts Studio",
   "extensions": {
     "colorMeta": {
-      "wall-peach": {
-        "role": "neutral",
-        "displayName": "Wall Peach",
-        "canonical": "#f5d3c9",
-        "tonalRamp": [
-          "#190502",
-          "#381f18",
-          "#593d36",
-          "#7b5e56",
-          "#a08178",
-          "#c6a69c",
-          "#eac8bf",
-          "#ffe6dc"
-        ]
-      },
-      "wall-glint": {
-        "role": "neutral",
-        "displayName": "Wall Glint",
-        "canonical": "#fbe6de",
-        "tonalRamp": [
-          "#140804",
-          "#31221d",
-          "#51413a",
-          "#73625b",
-          "#97847d",
-          "#bda9a2",
-          "#e1ccc4",
-          "#fee9e1"
-        ]
-      },
-      "slate-panel": {
-        "role": "primary",
-        "displayName": "Slate Panel",
-        "canonical": "#6a7290",
-        "tonalRamp": [
-          "#06081f",
-          "#1f253e",
-          "#3c435f",
-          "#5d6582",
-          "#7f88a7",
-          "#a4adcd",
-          "#c6d0f1",
-          "#e4edff"
-        ]
-      },
-      "slate-edge": {
-        "role": "primary",
-        "displayName": "Slate Edge",
-        "canonical": "#3a3e4e",
-        "tonalRamp": [
-          "#080a17",
-          "#222634",
-          "#404454",
-          "#616577",
-          "#84889b",
-          "#a8adc0",
-          "#cbd0e4",
-          "#e8eeff"
-        ]
-      },
-      "slate-light": {
-        "role": "primary",
-        "displayName": "Slate Light",
-        "canonical": "#a4acc4",
-        "tonalRamp": [
-          "#060a1a",
-          "#202538",
-          "#3e4459",
-          "#5e657b",
-          "#81889f",
-          "#a5adc5",
-          "#c8d0e9",
-          "#e5eeff"
-        ]
-      },
-      "slate-shadow": {
-        "role": "primary",
-        "displayName": "Slate Shadow",
-        "canonical": "#2c3040",
-        "tonalRamp": [
-          "#070a17",
-          "#222535",
-          "#404455",
-          "#606577",
-          "#83889b",
-          "#a8adc1",
-          "#cbd0e5",
-          "#e8eeff"
-        ]
-      },
-      "strip-blue": {
-        "role": "primary",
-        "displayName": "Strip Blue",
-        "canonical": "#96a0c0",
-        "tonalRamp": [
-          "#05091f",
-          "#1e253e",
-          "#3c445f",
-          "#5c6582",
-          "#7e88a7",
-          "#a3adcd",
-          "#c5d0f2",
-          "#e3edff"
-        ]
-      },
-      "title-gold": {
-        "role": "primary",
-        "displayName": "Title Gold",
-        "canonical": "#f8e068",
-        "tonalRamp": [
-          "#1b0400",
-          "#3a2200",
-          "#5a4200",
-          "#7c6400",
-          "#a08900",
-          "#c6ae2e",
-          "#dbd2a5",
-          "#f9f0c2"
-        ]
-      },
-      "turn-gold": {
-        "role": "tertiary",
-        "displayName": "Turn Gold",
-        "canonical": "#ffe070",
-        "tonalRamp": [
-          "#1d0200",
-          "#3c2000",
-          "#5d4000",
-          "#806200",
-          "#a48600",
-          "#caac36",
-          "#ded1a5",
-          "#fbefc1"
-        ]
-      },
-      "delete-blush": {
-        "role": "tertiary",
-        "displayName": "Delete Blush",
-        "canonical": "#ffd2c4",
-        "tonalRamp": [
-          "#1d0200",
-          "#3d1c12",
-          "#5e3b2f",
-          "#825b4f",
-          "#a77e71",
-          "#cda395",
-          "#f2c5b8",
-          "#ffe3d5"
-        ]
-      },
-      "portrait-sky": {
-        "role": "neutral",
-        "displayName": "Portrait Sky",
-        "canonical": "#c8e0f8",
-        "tonalRamp": [
-          "#000c1c",
-          "#15283a",
-          "#33475b",
-          "#53697d",
-          "#768ca2",
-          "#9ab1c8",
-          "#bcd4ec",
-          "#d9f2ff"
-        ]
-      },
-      "pill-green": {
-        "role": "secondary",
-        "displayName": "Pill Green",
-        "canonical": "#2f7f28",
-        "tonalRamp": [
-          "#001500",
-          "#003500",
-          "#005600",
-          "#297922",
-          "#4f9e48",
-          "#75c56d",
-          "#bbdcb7",
-          "#d9f9d4"
-        ]
-      },
-      "pill-green-deep": {
-        "role": "secondary",
-        "displayName": "Pill Green Deep",
-        "canonical": "#1a4a14",
-        "tonalRamp": [
-          "#001300",
-          "#003100",
-          "#22511c",
-          "#44743d",
-          "#669860",
-          "#8bbe83",
-          "#bcdbb7",
-          "#d9f9d4"
-        ]
-      },
-      "pill-sun": {
-        "role": "secondary",
-        "displayName": "Pill Sun",
-        "canonical": "#8e6804",
-        "tonalRamp": [
-          "#1f0000",
-          "#3f1d00",
-          "#613d00",
-          "#845f00",
-          "#a9822e",
-          "#d0a756",
-          "#e4cea5",
-          "#ffecc1"
-        ]
-      },
-      "pill-sun-deep": {
-        "role": "secondary",
-        "displayName": "Pill Sun Deep",
-        "canonical": "#4a3604",
-        "tonalRamp": [
-          "#180600",
-          "#362300",
-          "#564213",
-          "#786336",
-          "#9d8659",
-          "#c2ab7c",
-          "#e4cea5",
-          "#ffecc1"
-        ]
-      },
-      "pill-blue": {
-        "role": "secondary",
-        "displayName": "Pill Blue",
-        "canonical": "#2a62b0",
-        "tonalRamp": [
-          "#000043",
-          "#001e67",
-          "#03418c",
-          "#2d65b3",
-          "#5089db",
-          "#74afff",
-          "#b9d3f9",
-          "#d6f1ff"
-        ]
-      },
-      "pill-blue-deep": {
-        "role": "secondary",
-        "displayName": "Pill Blue Deep",
-        "canonical": "#183c70",
-        "tonalRamp": [
-          "#000333",
-          "#002355",
-          "#204479",
-          "#41669e",
-          "#638ac5",
-          "#87b0ed",
-          "#b9d3f9",
-          "#d6f1ff"
-        ]
-      },
-      "plank-cream": {
-        "role": "neutral",
-        "displayName": "Plank Cream",
-        "canonical": "#f4e6a8",
-        "tonalRamp": [
-          "#150800",
-          "#322500",
-          "#514400",
-          "#73662b",
-          "#97894e",
-          "#bcaf72",
-          "#dcd2a5",
-          "#faefc2"
-        ]
-      },
-      "plank-olive": {
-        "role": "neutral",
-        "displayName": "Plank Olive",
-        "canonical": "#6e6028",
-        "tonalRamp": [
-          "#150800",
-          "#322500",
-          "#524405",
-          "#74662e",
-          "#978951",
-          "#bdae75",
-          "#ddd1a5",
-          "#fbefc2"
-        ]
-      },
-      "bush-green": {
-        "role": "neutral",
-        "displayName": "Bush Green",
-        "canonical": "#b4e48c",
-        "tonalRamp": [
-          "#001200",
-          "#093100",
-          "#2a5100",
-          "#4a741b",
-          "#6c9943",
-          "#90be68",
-          "#c3dab1",
-          "#e0f8ce"
-        ]
-      },
-      "box-grass": {
-        "role": "neutral",
-        "displayName": "Box Grass",
-        "canonical": "#8ccf5c",
-        "tonalRamp": [
-          "#001400",
-          "#003300",
-          "#165500",
-          "#3a7800",
-          "#5d9d25",
-          "#81c450",
-          "#c1dab3",
-          "#def8cf"
-        ]
-      },
-      "box-grass-dot": {
-        "role": "neutral",
-        "displayName": "Box Grass Dot",
-        "canonical": "#68a842",
-        "tonalRamp": [
-          "#001400",
-          "#003300",
-          "#155500",
-          "#3a7800",
-          "#5d9d36",
-          "#81c35d",
-          "#c0dbb3",
-          "#ddf8d0"
-        ]
-      },
-      "boxframe-cream": {
-        "role": "neutral",
-        "displayName": "Boxframe Cream",
-        "canonical": "#f2eab8",
-        "tonalRamp": [
-          "#120a00",
-          "#2e2600",
-          "#4d4617",
-          "#6f6739",
-          "#928a5c",
-          "#b7af7f",
-          "#dad3a6",
-          "#f7f0c2"
-        ]
-      },
-      "boxframe-olive": {
-        "role": "neutral",
-        "displayName": "Boxframe Olive",
-        "canonical": "#7c6c2c",
-        "tonalRamp": [
-          "#160700",
-          "#342400",
-          "#534400",
-          "#756525",
-          "#99894a",
-          "#bfae6e",
-          "#ddd1a5",
-          "#fbefc2"
-        ]
-      },
-      "box-ink": {
-        "role": "neutral",
-        "displayName": "Box Ink",
-        "canonical": "#1f4a14",
-        "tonalRamp": [
-          "#001200",
-          "#033000",
-          "#26511b",
-          "#47733d",
-          "#6a975f",
-          "#8ebd83",
-          "#bddbb6",
-          "#daf9d3"
-        ]
-      },
-      "list-row": {
-        "role": "neutral",
-        "displayName": "List Row",
-        "canonical": "#f6fbec",
-        "tonalRamp": [
-          "#0a0d04",
-          "#25281d",
-          "#43473b",
-          "#64685b",
-          "#878b7e",
-          "#acb0a2",
-          "#ced3c5",
-          "#ecf1e2"
-        ]
-      },
-      "list-row-edge": {
-        "role": "neutral",
-        "displayName": "List Row Edge",
-        "canonical": "#5a9a3a",
-        "tonalRamp": [
-          "#001400",
-          "#003300",
-          "#145500",
-          "#397810",
-          "#5c9d3d",
-          "#81c363",
-          "#bfdbb4",
-          "#dcf9d1"
-        ]
-      },
-      "fire": {
-        "role": "primary",
-        "displayName": "Fire Red",
-        "canonical": "#d0301c",
-        "tonalRamp": [
-          "#3f0000",
-          "#690000",
-          "#930000",
-          "#be1701",
-          "#e94a34",
-          "#ff735a",
-          "#f6c3b9",
-          "#ffe0d6"
-        ]
-      },
-      "fire-deep": {
-        "role": "primary",
-        "displayName": "Ember Shadow",
-        "canonical": "#6a1408",
-        "tonalRamp": [
-          "#2e0000",
-          "#530000",
-          "#792317",
-          "#a04738",
-          "#c86b5a",
-          "#f1907e",
-          "#f6c3b9",
-          "#ffe1d6"
-        ]
-      },
-      "fire-text": {
-        "role": "primary",
-        "displayName": "Brick Text",
-        "canonical": "#b02410",
-        "tonalRamp": [
-          "#3a0000",
-          "#630000",
-          "#8c0000",
-          "#b62b17",
-          "#e0553f",
-          "#ff7c64",
-          "#f6c3b9",
-          "#ffe1d6"
-        ]
-      },
-      "fire-pale": {
-        "role": "primary",
-        "displayName": "Coral Glint",
-        "canonical": "#f8c0b0",
-        "tonalRamp": [
-          "#200000",
-          "#42180c",
-          "#64372a",
-          "#88584a",
-          "#ae7b6c",
-          "#d59f90",
-          "#f5c4b6",
-          "#ffe1d3"
-        ]
-      },
-      "ember-wash": {
-        "role": "primary",
-        "displayName": "Ember Wash",
-        "canonical": "#ffe2d8",
-        "tonalRamp": [
-          "#170602",
-          "#352119",
-          "#563f37",
-          "#786057",
-          "#9d837a",
-          "#c2a79e",
-          "#e6cac0",
-          "#ffe7dd"
-        ]
-      },
-      "leaf": {
-        "role": "secondary",
-        "displayName": "Leaf Green",
-        "canonical": "#2f7a1f",
-        "tonalRamp": [
-          "#001500",
-          "#003400",
-          "#005600",
-          "#2e791e",
-          "#539e45",
-          "#78c46a",
-          "#bcdbb6",
-          "#daf9d3"
-        ]
-      },
-      "leaf-hover": {
-        "role": "secondary",
-        "displayName": "Leaf Hover",
-        "canonical": "#3a9028",
-        "tonalRamp": [
-          "#001500",
-          "#003500",
-          "#005700",
-          "#227b08",
-          "#4aa03a",
-          "#70c660",
-          "#bcdbb6",
-          "#daf9d3"
-        ]
-      },
-      "leaf-deep": {
-        "role": "secondary",
-        "displayName": "Forest Shadow",
-        "canonical": "#1a4a10",
-        "tonalRamp": [
-          "#001300",
-          "#003100",
-          "#225218",
-          "#44743b",
-          "#66985d",
-          "#8bbe81",
-          "#bcdbb6",
-          "#daf9d3"
-        ]
-      },
-      "leaf-bar": {
-        "role": "secondary",
-        "displayName": "EXP Green",
-        "canonical": "#58c838",
-        "tonalRamp": [
-          "#001700",
-          "#003800",
-          "#005a00",
-          "#007f00",
-          "#30a400",
-          "#5ccb3c",
-          "#bddbb6",
-          "#daf9d3"
-        ]
-      },
-      "leaf-glint": {
-        "role": "secondary",
-        "displayName": "Leaf Glint",
-        "canonical": "#b8f088",
-        "tonalRamp": [
-          "#001300",
-          "#023200",
-          "#245300",
-          "#457600",
-          "#679b32",
-          "#8bc15a",
-          "#c3dab1",
-          "#e0f8ce"
-        ]
-      },
-      "sun": {
-        "role": "tertiary",
-        "displayName": "Sun Yellow",
-        "canonical": "#f8c838",
-        "tonalRamp": [
-          "#230000",
-          "#441900",
-          "#663b00",
-          "#8a5d00",
-          "#af8100",
-          "#d6a700",
-          "#e1d0a5",
-          "#ffedc1"
-        ]
-      },
-      "sun-pale": {
-        "role": "tertiary",
-        "displayName": "Pale Sun",
-        "canonical": "#fff4c0",
-        "tonalRamp": [
-          "#130900",
-          "#302600",
-          "#4f4514",
-          "#716637",
-          "#948a59",
-          "#b9af7d",
-          "#dbd2a5",
-          "#f9f0c2"
-        ]
-      },
-      "sky": {
-        "role": "neutral",
-        "displayName": "Sky Frame",
-        "canonical": "#6890c8",
-        "tonalRamp": [
-          "#000432",
-          "#002454",
-          "#204577",
-          "#41679c",
-          "#638bc2",
-          "#87b0ea",
-          "#b8d3f9",
-          "#d5f1ff"
-        ]
-      },
-      "frame": {
-        "role": "neutral",
-        "displayName": "Slate Frame",
-        "canonical": "#404858",
-        "tonalRamp": [
-          "#060b17",
-          "#1f2635",
-          "#3d4555",
-          "#5e6677",
-          "#80899b",
-          "#a5aec1",
-          "#c7d1e5",
-          "#e5efff"
-        ]
-      },
-      "ink": {
-        "role": "neutral",
-        "displayName": "Charcoal Ink",
-        "canonical": "#383838",
-        "tonalRamp": [
-          "#0b0b0b",
-          "#262626",
-          "#454545",
-          "#666666",
-          "#898989",
-          "#aeaeae",
-          "#d1d1d1",
-          "#eeeeee"
-        ]
-      },
-      "ink-soft": {
-        "role": "neutral",
-        "displayName": "Soft Ink",
-        "canonical": "#585850",
-        "tonalRamp": [
-          "#0c0c06",
-          "#272720",
-          "#46463e",
-          "#67675e",
-          "#8a8a81",
-          "#afafa6",
-          "#d2d2c8",
-          "#efefe6"
-        ]
-      },
-      "ink-shadow": {
-        "role": "neutral",
-        "displayName": "Parchment Shadow",
-        "canonical": "#d8d0b8",
-        "tonalRamp": [
-          "#100a00",
-          "#2c2613",
-          "#4b4530",
-          "#6d6650",
-          "#908972",
-          "#b5ae96",
-          "#d9d1b9",
-          "#f6eed6"
-        ]
-      },
-      "panel": {
-        "role": "neutral",
-        "displayName": "Panel White",
-        "canonical": "#fcfcf8",
-        "tonalRamp": [
-          "#0b0b09",
-          "#272724",
-          "#454542",
-          "#666663",
-          "#898986",
-          "#aeaeaa",
-          "#d1d1cd",
-          "#efefeb"
-        ]
-      },
-      "paper-white": {
-        "role": "neutral",
-        "displayName": "Paper White",
-        "canonical": "#ffffff",
-        "tonalRamp": [
-          "#0b0b0b",
-          "#262626",
-          "#454545",
-          "#666666",
-          "#898989",
-          "#aeaeae",
-          "#d1d1d1",
-          "#eeeeee"
-        ]
-      },
       "ground": {
         "role": "neutral",
-        "displayName": "Overworld Grass",
-        "canonical": "#b8e098",
+        "displayName": "Night Teal",
+        "canonical": "#0d1719",
         "tonalRamp": [
-          "#001100",
-          "#102f00",
-          "#2f5005",
-          "#4f722e",
-          "#719652",
-          "#95bc76",
-          "#c3dab1",
-          "#e0f8ce"
+          "#040d0f",
+          "#1c2628",
+          "#374244",
+          "#546062",
+          "#738082",
+          "#94a1a4",
+          "#bac7ca",
+          "#e4f1f4"
         ]
       },
-      "dither": {
+      "rail": {
         "role": "neutral",
-        "displayName": "Grass Dither",
-        "canonical": "#a4d080",
+        "displayName": "Deep Rail",
+        "canonical": "#0a1315",
         "tonalRamp": [
-          "#001200",
-          "#0c3000",
-          "#2c5100",
-          "#4c7325",
-          "#6e984a",
-          "#92bd6e",
-          "#c3dab1",
-          "#e0f8ce"
+          "#050d0f",
+          "#1c2628",
+          "#384244",
+          "#556062",
+          "#748082",
+          "#95a1a4",
+          "#bac7c9",
+          "#e4f1f4"
         ]
       },
-      "track": {
+      "surface": {
         "role": "neutral",
-        "displayName": "EXP Track",
-        "canonical": "#50584c",
+        "displayName": "Panel Teal",
+        "canonical": "#132225",
         "tonalRamp": [
-          "#070d05",
-          "#22291e",
-          "#40483c",
-          "#61695d",
-          "#848c7f",
-          "#a8b1a4",
-          "#cbd4c6",
-          "#e8f2e4"
+          "#020d10",
+          "#18272a",
+          "#334346",
+          "#506164",
+          "#6f8185",
+          "#90a2a6",
+          "#b5c8cc",
+          "#dff3f7"
         ]
       },
-      "segment-empty": {
+      "raised": {
         "role": "neutral",
-        "displayName": "Empty Segment",
-        "canonical": "#2c3328",
+        "displayName": "Card Teal",
+        "canonical": "#182b2f",
         "tonalRamp": [
-          "#080d05",
-          "#22291e",
-          "#40483c",
-          "#61695d",
-          "#848c7f",
-          "#a8b1a4",
-          "#cbd4c6",
-          "#e9f2e4"
+          "#000e11",
+          "#14272b",
+          "#304448",
+          "#4d6266",
+          "#6c8286",
+          "#8da3a8",
+          "#b2c9ce",
+          "#dcf4f9"
         ]
       },
-      "segment-err": {
+      "hover": {
         "role": "neutral",
-        "displayName": "Stop Red",
-        "canonical": "#e04030",
+        "displayName": "Hover Teal",
+        "canonical": "#1f363b",
         "tonalRamp": [
-          "#3f0000",
-          "#690000",
-          "#930000",
-          "#be160a",
-          "#e94938",
-          "#ff725e",
-          "#f6c3ba",
-          "#ffe0d7"
+          "#000e13",
+          "#11282d",
+          "#2d4449",
+          "#4a6268",
+          "#698288",
+          "#8aa4aa",
+          "#afcad0",
+          "#d9f4fb"
         ]
       },
-      "segment-off": {
+      "line": {
         "role": "neutral",
-        "displayName": "Rejected Grey",
-        "canonical": "#8a8478",
+        "displayName": "Hairline",
+        "canonical": "#24393d",
         "tonalRamp": [
-          "#0f0a03",
-          "#2b261c",
-          "#4a443a",
-          "#6b655a",
-          "#8e887c",
-          "#b4ada1",
-          "#d7d0c3",
-          "#f4eee0"
+          "#000e12",
+          "#13282c",
+          "#2f4448",
+          "#4c6266",
+          "#6b8287",
+          "#8ca3a8",
+          "#b1c9ce",
+          "#daf4f9"
+        ]
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "Firm Line",
+        "canonical": "#34504f",
+        "tonalRamp": [
+          "#000f0f",
+          "#0d2928",
+          "#2a4645",
+          "#476463",
+          "#668483",
+          "#87a5a4",
+          "#accbca",
+          "#d6f6f5"
+        ]
+      },
+      "line-hover": {
+        "role": "neutral",
+        "displayName": "Line Hover",
+        "canonical": "#46686a",
+        "tonalRamp": [
+          "#001012",
+          "#062a2c",
+          "#254648",
+          "#436567",
+          "#628587",
+          "#82a6a8",
+          "#a7ccce",
+          "#d1f7f9"
+        ]
+      },
+      "done": {
+        "role": "neutral",
+        "displayName": "Spent Teal",
+        "canonical": "#5f8580",
+        "tonalRamp": [
+          "#00100e",
+          "#032b27",
+          "#224743",
+          "#416661",
+          "#608681",
+          "#81a8a2",
+          "#a6cec8",
+          "#cff9f3"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Pale Mist",
+        "canonical": "#e9efe9",
+        "tonalRamp": [
+          "#090c09",
+          "#212521",
+          "#3c413c",
+          "#5a5f5a",
+          "#7a7f7a",
+          "#9ba09b",
+          "#c0c6c0",
+          "#eaf0ea"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Sage",
+        "canonical": "#a3b5b0",
+        "tonalRamp": [
+          "#030e0b",
+          "#192724",
+          "#34443f",
+          "#51625d",
+          "#71827d",
+          "#91a39e",
+          "#b7c9c4",
+          "#e0f3ee"
+        ]
+      },
+      "faint": {
+        "role": "neutral",
+        "displayName": "Faint Sage",
+        "canonical": "#8fa39e",
+        "tonalRamp": [
+          "#010e0b",
+          "#172824",
+          "#324440",
+          "#50625e",
+          "#6f827d",
+          "#8fa49e",
+          "#b5c9c4",
+          "#dff4ef"
+        ]
+      },
+      "amber": {
+        "role": "primary",
+        "displayName": "Lantern Amber",
+        "canonical": "#f2a43a",
+        "tonalRamp": [
+          "#180600",
+          "#3e1800",
+          "#682d00",
+          "#904900",
+          "#b36a00",
+          "#d88b12",
+          "#ffb24a",
+          "#ffe093"
+        ]
+      },
+      "amber-hi": {
+        "role": "primary",
+        "displayName": "Amber Glow",
+        "canonical": "#ffbe5c",
+        "tonalRamp": [
+          "#170700",
+          "#3c1a00",
+          "#653000",
+          "#894e00",
+          "#ab6f00",
+          "#cf9126",
+          "#f7b754",
+          "#ffe390"
+        ]
+      },
+      "amber-ink": {
+        "role": "primary",
+        "displayName": "Amber Ink",
+        "canonical": "#241503",
+        "tonalRamp": [
+          "#150800",
+          "#30200d",
+          "#4d3c28",
+          "#6c5a45",
+          "#8d7a64",
+          "#af9b84",
+          "#d5c0a9",
+          "#ffebd2"
+        ]
+      },
+      "amber-soft": {
+        "role": "primary",
+        "displayName": "Amber Wash",
+        "canonical": "rgba(242, 164, 58, 0.13)",
+        "tonalRamp": [
+          "#180600",
+          "#3e1800",
+          "#682d00",
+          "#904900",
+          "#b36a00",
+          "#d88b12",
+          "#ffb24a",
+          "#ffe093"
+        ]
+      },
+      "cyan": {
+        "role": "secondary",
+        "displayName": "Running Cyan",
+        "canonical": "#5fd0cc",
+        "tonalRamp": [
+          "#001111",
+          "#00302f",
+          "#004f4e",
+          "#006f6d",
+          "#00908d",
+          "#3db3af",
+          "#69d9d5",
+          "#96ffff"
+        ]
+      },
+      "cyan-dim": {
+        "role": "secondary",
+        "displayName": "Deep Cyan",
+        "canonical": "#2c6967",
+        "tonalRamp": [
+          "#001111",
+          "#002d2c",
+          "#024a48",
+          "#2c6967",
+          "#4d8987",
+          "#6faba9",
+          "#94d2cf",
+          "#befdf9"
+        ]
+      },
+      "green": {
+        "role": "secondary",
+        "displayName": "Posted Green",
+        "canonical": "#7fcf9b",
+        "tonalRamp": [
+          "#001103",
+          "#00300d",
+          "#004f23",
+          "#196f41",
+          "#409060",
+          "#63b280",
+          "#89d9a5",
+          "#b3ffce"
+        ]
+      },
+      "red": {
+        "role": "secondary",
+        "displayName": "Stop Coral",
+        "canonical": "#f07a68",
+        "tonalRamp": [
+          "#1c0201",
+          "#460a05",
+          "#75180e",
+          "#a13224",
+          "#c65444",
+          "#ec7765",
+          "#ff9d89",
+          "#ffd0be"
+        ]
+      },
+      "red-soft": {
+        "role": "secondary",
+        "displayName": "Coral Wash",
+        "canonical": "rgba(240, 122, 104, 0.12)",
+        "tonalRamp": [
+          "#1c0201",
+          "#460a05",
+          "#75180e",
+          "#a13224",
+          "#c65444",
+          "#ec7765",
+          "#ff9d89",
+          "#ffd0be"
+        ]
+      },
+      "lantern-cream": {
+        "role": "neutral",
+        "displayName": "Lantern Cream",
+        "canonical": "#f4e6c8",
+        "tonalRamp": [
+          "#130900",
+          "#2d2209",
+          "#4a3e25",
+          "#685c42",
+          "#897c61",
+          "#aa9d81",
+          "#d0c3a6",
+          "#fbedcf"
         ]
       }
     },
     "typographyMeta": {
-      "display": {
-        "displayName": "Display",
-        "purpose": "Job title on the job page nameplate."
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "Shorts Studio in the header only; Georgia Bold caps, the channel banner's own lettering (composited from C:\\Windows\\Fonts\\georgiab.ttf on 2026-10-24)."
       },
       "headline": {
         "displayName": "Headline",
-        "purpose": "Dialog headings and the title-bar wordmark."
+        "purpose": "Job page title; 24px under 640px."
       },
-      "box-title": {
-        "displayName": "Box Title",
-        "purpose": "Uppercase outlined titles: the panel strip and the plank's box name."
+      "status": {
+        "displayName": "Status",
+        "purpose": "The job's status line in its state colour."
       },
       "title": {
         "displayName": "Title",
-        "purpose": "Picked job name in the panel; scene and clip card headings."
+        "purpose": "Panel headings."
+      },
+      "lane": {
+        "displayName": "Lane",
+        "purpose": "Board lane headings and the New story label."
+      },
+      "card-title": {
+        "displayName": "Card title",
+        "purpose": "Job, scene and clip card headings."
       },
       "body": {
         "displayName": "Body",
-        "purpose": "Default text; buttons and labels in 700."
+        "purpose": "Default text and fields."
       },
-      "pill": {
-        "displayName": "Pill",
-        "purpose": "Uppercase pill labels."
-      },
-      "body-small": {
-        "displayName": "Body Small",
-        "purpose": "Hints, kind line, activity log, tip name."
+      "script": {
+        "displayName": "Script",
+        "purpose": "Script editor at a 72ch measure."
       },
       "label": {
         "displayName": "Label",
-        "purpose": "Stage line, tip status, EXP ticks, Delete."
+        "purpose": "Field labels, summaries, back link."
+      },
+      "meta": {
+        "displayName": "Meta",
+        "purpose": "Card meta, counts, step names, queue numbers; tabular numerals."
+      },
+      "log": {
+        "displayName": "Log",
+        "purpose": "The timestamped activity log only."
       }
     },
-    "fonts": [
-      {
-        "family": "Pixel Clear",
-        "faces": [
-          {
-            "src": "/static/vt323.ttf",
-            "weight": "400 500",
-            "sizeAdjust": "130%",
-            "unicodeRange": "U+30-39, U+43, U+63"
-          },
-          {
-            "src": "/static/jersey10.ttf",
-            "weight": "600 700",
-            "sizeAdjust": "115%",
-            "unicodeRange": "U+30-39, U+43"
-          },
-          {
-            "src": "/static/jersey10.ttf",
-            "weight": "600 700",
-            "unicodeRange": "U+63"
-          }
-        ],
-        "purpose": "Unambiguous digits and C/c; every other glyph falls through to Pixelify Sans (/static/pixelify-sans.woff2, 400-700). Body sets font-synthesis-weight: none."
-      }
-    ],
     "shadows": [
       {
-        "name": "glyph",
-        "value": "1px 1px 0 #d8d0b8",
-        "purpose": "Text on light surfaces."
-      },
-      {
-        "name": "glyph-slate",
-        "value": "2px 2px 0 #2c3040",
-        "purpose": "All data panel text."
-      },
-      {
-        "name": "glyph-pill",
-        "value": "2px 2px 0 #1a4a14 | #4a3604 | #183c70",
-        "purpose": "Pill labels, in the pill's deep shade."
-      },
-      {
-        "name": "glyph-on-fire",
-        "value": "1px 1px 0 #6a1408",
-        "purpose": "White text on Fire Red buttons."
-      },
-      {
-        "name": "glyph-on-leaf",
-        "value": "1px 1px 0 #1a4a10",
-        "purpose": "White text on Leaf Green buttons."
-      },
-      {
-        "name": "glyph-title",
-        "value": "2px 2px 0 #6a1408",
-        "purpose": "Title bar text."
-      },
-      {
-        "name": "outline",
-        "value": "eight hard 2px offsets (x, y and diagonals), blur 0",
-        "purpose": "Box titles only: gold on ink (strip), ink on white (plank)."
-      },
-      {
-        "name": "tip-ring",
-        "value": "border: 2px solid #404858; box-shadow: inset 0 0 0 2px #6890c8",
-        "purpose": "The tile tip bubble."
-      },
-      {
-        "name": "title-ledge",
-        "value": "inset 0 -4px 0 #e8603c",
-        "purpose": "Above the title bar's 4px Ember Shadow bottom border."
+        "name": "focus-ring",
+        "value": "0 0 0 3px rgba(242, 164, 58, 0.13)",
+        "purpose": "Input focus only, with an amber border. Not elevation; the system has no drop shadows."
       }
     ],
     "motion": [
       {
-        "name": "bob",
-        "value": "0.8s steps(2) infinite; translateY(3px) at 50%",
-        "purpose": "The hand pointer over the picked tile."
+        "name": "state-transition",
+        "value": "0.15s on background-color, border-color, color, transform",
+        "purpose": "Button, card and chevron state changes; removed under prefers-reduced-motion."
       },
       {
-        "name": "nudge",
-        "value": "1s steps(2) infinite; translateX(±3px) at 50%",
-        "purpose": "The box arrows, each nudging outward."
-      },
-      {
-        "name": "march",
-        "value": "0.8s steps(8) infinite; background-position 0 to 24px",
-        "purpose": "The working EXP segment."
-      },
-      {
-        "name": "blink",
-        "value": "1s steps(2) infinite; opacity 0 at 50%",
-        "purpose": "The ▼ after the last log line."
-      },
-      {
-        "name": "lift",
-        "value": "translateY(-3px), no transition",
-        "purpose": "Tile icon on hover or focus."
+        "name": "sweep",
+        "value": "background-position 100% 0 to 0 0, 1.6s linear infinite",
+        "purpose": "The running segment of the stage track; off under prefers-reduced-motion."
       },
       {
         "name": "press",
-        "value": "pill translateY(2px) + brightness(0.92); button translateY(1px)",
-        "purpose": "Active state; a pill stays pressed while its sheet is open."
-      },
-      {
-        "name": "reduced-motion",
-        "value": "animation: none",
-        "purpose": "bob, nudge, march and blink stop under prefers-reduced-motion: reduce."
+        "value": "translateY(1px)",
+        "purpose": "Button :active."
       }
     ],
     "breakpoints": [
       {
-        "name": "panel-narrow",
-        "value": "1060px"
+        "name": "rail-narrow",
+        "value": "1360px"
       },
       {
-        "name": "stack-columns",
-        "value": "860px"
+        "name": "rail-under",
+        "value": "1180px"
       },
       {
-        "name": "pc-list",
+        "name": "single-lane",
+        "value": "900px"
+      },
+      {
+        "name": "stack-panels",
         "value": "720px"
       },
       {
-        "name": "compact",
+        "name": "phone",
         "value": "640px"
       }
     ]
   },
   "components": [
     {
-      "name": "Pill (green)",
+      "name": "Button",
       "kind": "button",
-      "refersTo": "pill-green",
-      "description": "New story: opens its sheet in the data panel.",
-      "html": "<a class=\"ds-pill-green\" href=\"#\">New story</a>",
-      "css": ".ds-pill-green { display: inline-block; font-family: 'Pixel Clear', 'Pixelify Sans', 'Segoe UI', sans-serif; border: 8px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 12 12\" width=\"12\" height=\"12\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"3\" y=\"0\" width=\"6\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"1\" y=\"1\" width=\"2\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"3\" y=\"1\" width=\"6\" height=\"1\" fill=\"%238cd870\"/%3E%3Crect x=\"9\" y=\"1\" width=\"2\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"1\" y=\"2\" width=\"1\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"2\" y=\"2\" width=\"8\" height=\"1\" fill=\"%238cd870\"/%3E%3Crect x=\"10\" y=\"2\" width=\"1\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"0\" y=\"3\" width=\"1\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"1\" y=\"3\" width=\"1\" height=\"1\" fill=\"%238cd870\"/%3E%3Crect x=\"2\" y=\"3\" width=\"8\" height=\"1\" fill=\"%232f7f28\"/%3E%3Crect x=\"10\" y=\"3\" width=\"1\" height=\"1\" fill=\"%2324661e\"/%3E%3Crect x=\"11\" y=\"3\" width=\"1\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"0\" y=\"4\" width=\"1\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"1\" y=\"4\" width=\"1\" height=\"1\" fill=\"%238cd870\"/%3E%3Crect x=\"2\" y=\"4\" width=\"8\" height=\"1\" fill=\"%232f7f28\"/%3E%3Crect x=\"10\" y=\"4\" width=\"1\" height=\"1\" fill=\"%2324661e\"/%3E%3Crect x=\"11\" y=\"4\" width=\"1\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"0\" y=\"5\" width=\"1\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"1\" y=\"5\" width=\"1\" height=\"1\" fill=\"%238cd870\"/%3E%3Crect x=\"2\" y=\"5\" width=\"8\" height=\"1\" fill=\"%232f7f28\"/%3E%3Crect x=\"10\" y=\"5\" width=\"1\" height=\"1\" fill=\"%2324661e\"/%3E%3Crect x=\"11\" y=\"5\" width=\"1\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"0\" y=\"6\" width=\"1\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"1\" y=\"6\" width=\"1\" height=\"1\" fill=\"%238cd870\"/%3E%3Crect x=\"2\" y=\"6\" width=\"8\" height=\"1\" fill=\"%232f7f28\"/%3E%3Crect x=\"10\" y=\"6\" width=\"1\" height=\"1\" fill=\"%2324661e\"/%3E%3Crect x=\"11\" y=\"6\" width=\"1\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"0\" y=\"7\" width=\"1\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"1\" y=\"7\" width=\"1\" height=\"1\" fill=\"%238cd870\"/%3E%3Crect x=\"2\" y=\"7\" width=\"8\" height=\"1\" fill=\"%232f7f28\"/%3E%3Crect x=\"10\" y=\"7\" width=\"1\" height=\"1\" fill=\"%2324661e\"/%3E%3Crect x=\"11\" y=\"7\" width=\"1\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"0\" y=\"8\" width=\"1\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"1\" y=\"8\" width=\"1\" height=\"1\" fill=\"%238cd870\"/%3E%3Crect x=\"2\" y=\"8\" width=\"8\" height=\"1\" fill=\"%232f7f28\"/%3E%3Crect x=\"10\" y=\"8\" width=\"1\" height=\"1\" fill=\"%2324661e\"/%3E%3Crect x=\"11\" y=\"8\" width=\"1\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"1\" y=\"9\" width=\"1\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"2\" y=\"9\" width=\"8\" height=\"1\" fill=\"%2324661e\"/%3E%3Crect x=\"10\" y=\"9\" width=\"1\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"1\" y=\"10\" width=\"2\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"3\" y=\"10\" width=\"6\" height=\"1\" fill=\"%2324661e\"/%3E%3Crect x=\"9\" y=\"10\" width=\"2\" height=\"1\" fill=\"%231a4a14\"/%3E%3Crect x=\"3\" y=\"11\" width=\"6\" height=\"1\" fill=\"%231a4a14\"/%3E%3C/svg%3E\") 4 fill / 8px stretch; padding: 0 16px; font-size: 18px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; text-decoration: none; color: #fff; text-shadow: 2px 2px 0 #1a4a14; } .ds-pill-green:hover, .ds-pill-green:focus-visible { filter: brightness(1.12); } .ds-pill-green:focus-visible { outline: 3px solid #404858; outline-offset: 2px; } .ds-pill-green:active { transform: translateY(2px); filter: brightness(0.92); }"
-    },
-    {
-      "name": "Pill (sun)",
-      "kind": "button",
-      "refersTo": "pill-sun",
-      "description": "Daily topics: opens the topics sheet.",
-      "html": "<a class=\"ds-pill-sun\" href=\"#\">Daily topics</a>",
-      "css": ".ds-pill-sun { display: inline-block; font-family: 'Pixel Clear', 'Pixelify Sans', 'Segoe UI', sans-serif; border: 8px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 12 12\" width=\"12\" height=\"12\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"3\" y=\"0\" width=\"6\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"1\" y=\"1\" width=\"2\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"3\" y=\"1\" width=\"6\" height=\"1\" fill=\"%23f8d860\"/%3E%3Crect x=\"9\" y=\"1\" width=\"2\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"1\" y=\"2\" width=\"1\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"2\" y=\"2\" width=\"8\" height=\"1\" fill=\"%23f8d860\"/%3E%3Crect x=\"10\" y=\"2\" width=\"1\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"0\" y=\"3\" width=\"1\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"1\" y=\"3\" width=\"1\" height=\"1\" fill=\"%23f8d860\"/%3E%3Crect x=\"2\" y=\"3\" width=\"8\" height=\"1\" fill=\"%238e6804\"/%3E%3Crect x=\"10\" y=\"3\" width=\"1\" height=\"1\" fill=\"%23735404\"/%3E%3Crect x=\"11\" y=\"3\" width=\"1\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"0\" y=\"4\" width=\"1\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"1\" y=\"4\" width=\"1\" height=\"1\" fill=\"%23f8d860\"/%3E%3Crect x=\"2\" y=\"4\" width=\"8\" height=\"1\" fill=\"%238e6804\"/%3E%3Crect x=\"10\" y=\"4\" width=\"1\" height=\"1\" fill=\"%23735404\"/%3E%3Crect x=\"11\" y=\"4\" width=\"1\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"0\" y=\"5\" width=\"1\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"1\" y=\"5\" width=\"1\" height=\"1\" fill=\"%23f8d860\"/%3E%3Crect x=\"2\" y=\"5\" width=\"8\" height=\"1\" fill=\"%238e6804\"/%3E%3Crect x=\"10\" y=\"5\" width=\"1\" height=\"1\" fill=\"%23735404\"/%3E%3Crect x=\"11\" y=\"5\" width=\"1\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"0\" y=\"6\" width=\"1\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"1\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23f8d860\"/%3E%3Crect x=\"2\" y=\"6\" width=\"8\" height=\"1\" fill=\"%238e6804\"/%3E%3Crect x=\"10\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23735404\"/%3E%3Crect x=\"11\" y=\"6\" width=\"1\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"0\" y=\"7\" width=\"1\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"1\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23f8d860\"/%3E%3Crect x=\"2\" y=\"7\" width=\"8\" height=\"1\" fill=\"%238e6804\"/%3E%3Crect x=\"10\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23735404\"/%3E%3Crect x=\"11\" y=\"7\" width=\"1\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"0\" y=\"8\" width=\"1\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"1\" y=\"8\" width=\"1\" height=\"1\" fill=\"%23f8d860\"/%3E%3Crect x=\"2\" y=\"8\" width=\"8\" height=\"1\" fill=\"%238e6804\"/%3E%3Crect x=\"10\" y=\"8\" width=\"1\" height=\"1\" fill=\"%23735404\"/%3E%3Crect x=\"11\" y=\"8\" width=\"1\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"1\" y=\"9\" width=\"1\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"2\" y=\"9\" width=\"8\" height=\"1\" fill=\"%23735404\"/%3E%3Crect x=\"10\" y=\"9\" width=\"1\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"1\" y=\"10\" width=\"2\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"3\" y=\"10\" width=\"6\" height=\"1\" fill=\"%23735404\"/%3E%3Crect x=\"9\" y=\"10\" width=\"2\" height=\"1\" fill=\"%234a3604\"/%3E%3Crect x=\"3\" y=\"11\" width=\"6\" height=\"1\" fill=\"%234a3604\"/%3E%3C/svg%3E\") 4 fill / 8px stretch; padding: 0 16px; font-size: 18px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; text-decoration: none; color: #fff; text-shadow: 2px 2px 0 #4a3604; } .ds-pill-sun:hover, .ds-pill-sun:focus-visible { filter: brightness(1.12); } .ds-pill-sun:focus-visible { outline: 3px solid #404858; outline-offset: 2px; } .ds-pill-sun:active { transform: translateY(2px); filter: brightness(0.92); }"
-    },
-    {
-      "name": "Pill (blue)",
-      "kind": "button",
-      "refersTo": "pill-blue",
-      "description": "New clips: opens the clip sheet.",
-      "html": "<a class=\"ds-pill-blue\" href=\"#\">New clips</a>",
-      "css": ".ds-pill-blue { display: inline-block; font-family: 'Pixel Clear', 'Pixelify Sans', 'Segoe UI', sans-serif; border: 8px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 12 12\" width=\"12\" height=\"12\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"3\" y=\"0\" width=\"6\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"1\" y=\"1\" width=\"2\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"3\" y=\"1\" width=\"6\" height=\"1\" fill=\"%2398c8f8\"/%3E%3Crect x=\"9\" y=\"1\" width=\"2\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"1\" y=\"2\" width=\"1\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"2\" y=\"2\" width=\"8\" height=\"1\" fill=\"%2398c8f8\"/%3E%3Crect x=\"10\" y=\"2\" width=\"1\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"0\" y=\"3\" width=\"1\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"1\" y=\"3\" width=\"1\" height=\"1\" fill=\"%2398c8f8\"/%3E%3Crect x=\"2\" y=\"3\" width=\"8\" height=\"1\" fill=\"%232a62b0\"/%3E%3Crect x=\"10\" y=\"3\" width=\"1\" height=\"1\" fill=\"%23214f90\"/%3E%3Crect x=\"11\" y=\"3\" width=\"1\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"0\" y=\"4\" width=\"1\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"1\" y=\"4\" width=\"1\" height=\"1\" fill=\"%2398c8f8\"/%3E%3Crect x=\"2\" y=\"4\" width=\"8\" height=\"1\" fill=\"%232a62b0\"/%3E%3Crect x=\"10\" y=\"4\" width=\"1\" height=\"1\" fill=\"%23214f90\"/%3E%3Crect x=\"11\" y=\"4\" width=\"1\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"0\" y=\"5\" width=\"1\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"1\" y=\"5\" width=\"1\" height=\"1\" fill=\"%2398c8f8\"/%3E%3Crect x=\"2\" y=\"5\" width=\"8\" height=\"1\" fill=\"%232a62b0\"/%3E%3Crect x=\"10\" y=\"5\" width=\"1\" height=\"1\" fill=\"%23214f90\"/%3E%3Crect x=\"11\" y=\"5\" width=\"1\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"0\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"1\" y=\"6\" width=\"1\" height=\"1\" fill=\"%2398c8f8\"/%3E%3Crect x=\"2\" y=\"6\" width=\"8\" height=\"1\" fill=\"%232a62b0\"/%3E%3Crect x=\"10\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23214f90\"/%3E%3Crect x=\"11\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"0\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"1\" y=\"7\" width=\"1\" height=\"1\" fill=\"%2398c8f8\"/%3E%3Crect x=\"2\" y=\"7\" width=\"8\" height=\"1\" fill=\"%232a62b0\"/%3E%3Crect x=\"10\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23214f90\"/%3E%3Crect x=\"11\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"0\" y=\"8\" width=\"1\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"1\" y=\"8\" width=\"1\" height=\"1\" fill=\"%2398c8f8\"/%3E%3Crect x=\"2\" y=\"8\" width=\"8\" height=\"1\" fill=\"%232a62b0\"/%3E%3Crect x=\"10\" y=\"8\" width=\"1\" height=\"1\" fill=\"%23214f90\"/%3E%3Crect x=\"11\" y=\"8\" width=\"1\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"1\" y=\"9\" width=\"1\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"2\" y=\"9\" width=\"8\" height=\"1\" fill=\"%23214f90\"/%3E%3Crect x=\"10\" y=\"9\" width=\"1\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"1\" y=\"10\" width=\"2\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"3\" y=\"10\" width=\"6\" height=\"1\" fill=\"%23214f90\"/%3E%3Crect x=\"9\" y=\"10\" width=\"2\" height=\"1\" fill=\"%23183c70\"/%3E%3Crect x=\"3\" y=\"11\" width=\"6\" height=\"1\" fill=\"%23183c70\"/%3E%3C/svg%3E\") 4 fill / 8px stretch; padding: 0 16px; font-size: 18px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; text-decoration: none; color: #fff; text-shadow: 2px 2px 0 #183c70; } .ds-pill-blue:hover, .ds-pill-blue:focus-visible { filter: brightness(1.12); } .ds-pill-blue:focus-visible { outline: 3px solid #404858; outline-offset: 2px; } .ds-pill-blue:active { transform: translateY(2px); filter: brightness(0.92); }"
-    },
-    {
-      "name": "Box Bar",
-      "kind": "nav",
-      "refersTo": "box-plank",
-      "description": "44px stepping arrows either side of the plank; the box name is an outlined title with its count.",
-      "html": "<div class=\"ds-boxbar\"><a class=\"ds-arrow ds-l\" href=\"#\" aria-label=\"Previous box: Rejected\"></a><div class=\"ds-plank\"><a class=\"ds-boxname\" href=\"#\">All jobs <small>7</small></a></div><a class=\"ds-arrow\" href=\"#\" aria-label=\"Next box: Your turn\"></a></div>",
-      "css": ".ds-boxbar { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 10px; font-family: 'Pixel Clear', 'Pixelify Sans', 'Segoe UI', sans-serif; } .ds-arrow { display: block; height: 44px; background: url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 9 14\" width=\"9\" height=\"14\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"0\" y=\"0\" width=\"2\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"0\" y=\"1\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"1\" y=\"1\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"2\" y=\"1\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"0\" y=\"2\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"1\" y=\"2\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"3\" y=\"2\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"0\" y=\"3\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"1\" y=\"3\" width=\"3\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"4\" y=\"3\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"0\" y=\"4\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"1\" y=\"4\" width=\"4\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"5\" y=\"4\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"0\" y=\"5\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"1\" y=\"5\" width=\"5\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"6\" y=\"5\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"0\" y=\"6\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"1\" y=\"6\" width=\"6\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"7\" y=\"6\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"0\" y=\"7\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"1\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23d8dce8\"/%3E%3Crect x=\"2\" y=\"7\" width=\"5\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"7\" y=\"7\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"0\" y=\"8\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"1\" y=\"8\" width=\"1\" height=\"1\" fill=\"%23d8dce8\"/%3E%3Crect x=\"2\" y=\"8\" width=\"4\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"6\" y=\"8\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"0\" y=\"9\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"1\" y=\"9\" width=\"1\" height=\"1\" fill=\"%23d8dce8\"/%3E%3Crect x=\"2\" y=\"9\" width=\"3\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"5\" y=\"9\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"0\" y=\"10\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"1\" y=\"10\" width=\"1\" height=\"1\" fill=\"%23d8dce8\"/%3E%3Crect x=\"2\" y=\"10\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"4\" y=\"10\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"0\" y=\"11\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"1\" y=\"11\" width=\"1\" height=\"1\" fill=\"%23d8dce8\"/%3E%3Crect x=\"2\" y=\"11\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"3\" y=\"11\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"0\" y=\"12\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"1\" y=\"12\" width=\"1\" height=\"1\" fill=\"%23d8dce8\"/%3E%3Crect x=\"2\" y=\"12\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"0\" y=\"13\" width=\"2\" height=\"1\" fill=\"%234a5060\"/%3E%3C/svg%3E\") no-repeat center / 18px 28px; animation: ds-nudge 1s steps(2) infinite; } .ds-arrow.ds-l { background-image: url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 9 14\" width=\"9\" height=\"14\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"7\" y=\"0\" width=\"2\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"6\" y=\"1\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"7\" y=\"1\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"8\" y=\"1\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"5\" y=\"2\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"6\" y=\"2\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"8\" y=\"2\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"4\" y=\"3\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"5\" y=\"3\" width=\"3\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"8\" y=\"3\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"3\" y=\"4\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"4\" y=\"4\" width=\"4\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"8\" y=\"4\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"2\" y=\"5\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"3\" y=\"5\" width=\"5\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"8\" y=\"5\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"1\" y=\"6\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"2\" y=\"6\" width=\"6\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"8\" y=\"6\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"1\" y=\"7\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"2\" y=\"7\" width=\"5\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"7\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23d8dce8\"/%3E%3Crect x=\"8\" y=\"7\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"2\" y=\"8\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"3\" y=\"8\" width=\"4\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"7\" y=\"8\" width=\"1\" height=\"1\" fill=\"%23d8dce8\"/%3E%3Crect x=\"8\" y=\"8\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"3\" y=\"9\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"4\" y=\"9\" width=\"3\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"7\" y=\"9\" width=\"1\" height=\"1\" fill=\"%23d8dce8\"/%3E%3Crect x=\"8\" y=\"9\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"4\" y=\"10\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"5\" y=\"10\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"7\" y=\"10\" width=\"1\" height=\"1\" fill=\"%23d8dce8\"/%3E%3Crect x=\"8\" y=\"10\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"5\" y=\"11\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"6\" y=\"11\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"7\" y=\"11\" width=\"1\" height=\"1\" fill=\"%23d8dce8\"/%3E%3Crect x=\"8\" y=\"11\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"6\" y=\"12\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"7\" y=\"12\" width=\"1\" height=\"1\" fill=\"%23d8dce8\"/%3E%3Crect x=\"8\" y=\"12\" width=\"1\" height=\"1\" fill=\"%234a5060\"/%3E%3Crect x=\"7\" y=\"13\" width=\"2\" height=\"1\" fill=\"%234a5060\"/%3E%3C/svg%3E\"); animation-name: ds-nudge-back; } .ds-arrow:focus-visible { outline: 3px solid #404858; outline-offset: 2px; } @keyframes ds-nudge { 50% { transform: translateX(3px); } } @keyframes ds-nudge-back { 50% { transform: translateX(-3px); } } .ds-plank { height: 66px; display: grid; place-items: center; border: 8px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 12 12\" width=\"12\" height=\"12\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"2\" y=\"0\" width=\"8\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"1\" y=\"1\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"2\" y=\"1\" width=\"8\" height=\"1\" fill=\"%23f4e6a8\"/%3E%3Crect x=\"10\" y=\"1\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"0\" y=\"2\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"1\" y=\"2\" width=\"10\" height=\"1\" fill=\"%23f4e6a8\"/%3E%3Crect x=\"11\" y=\"2\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"0\" y=\"3\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"1\" y=\"3\" width=\"2\" height=\"1\" fill=\"%23f4e6a8\"/%3E%3Crect x=\"3\" y=\"3\" width=\"6\" height=\"1\" fill=\"%23d0bd6c\"/%3E%3Crect x=\"9\" y=\"3\" width=\"2\" height=\"1\" fill=\"%23f4e6a8\"/%3E%3Crect x=\"11\" y=\"3\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"0\" y=\"4\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"1\" y=\"4\" width=\"2\" height=\"1\" fill=\"%23f4e6a8\"/%3E%3Crect x=\"3\" y=\"4\" width=\"1\" height=\"1\" fill=\"%23d0bd6c\"/%3E%3Crect x=\"8\" y=\"4\" width=\"1\" height=\"1\" fill=\"%23d0bd6c\"/%3E%3Crect x=\"9\" y=\"4\" width=\"2\" height=\"1\" fill=\"%23f4e6a8\"/%3E%3Crect x=\"11\" y=\"4\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"0\" y=\"5\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"1\" y=\"5\" width=\"2\" height=\"1\" fill=\"%23f4e6a8\"/%3E%3Crect x=\"3\" y=\"5\" width=\"1\" height=\"1\" fill=\"%23d0bd6c\"/%3E%3Crect x=\"8\" y=\"5\" width=\"1\" height=\"1\" fill=\"%23d0bd6c\"/%3E%3Crect x=\"9\" y=\"5\" width=\"2\" height=\"1\" fill=\"%23f4e6a8\"/%3E%3Crect x=\"11\" y=\"5\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"0\" y=\"6\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"1\" y=\"6\" width=\"2\" height=\"1\" fill=\"%23f4e6a8\"/%3E%3Crect x=\"3\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23d0bd6c\"/%3E%3Crect x=\"8\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23d0bd6c\"/%3E%3Crect x=\"9\" y=\"6\" width=\"2\" height=\"1\" fill=\"%23f4e6a8\"/%3E%3Crect x=\"11\" y=\"6\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"0\" y=\"7\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"1\" y=\"7\" width=\"2\" height=\"1\" fill=\"%23f4e6a8\"/%3E%3Crect x=\"3\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23d0bd6c\"/%3E%3Crect x=\"8\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23d0bd6c\"/%3E%3Crect x=\"9\" y=\"7\" width=\"2\" height=\"1\" fill=\"%23f4e6a8\"/%3E%3Crect x=\"11\" y=\"7\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"0\" y=\"8\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"1\" y=\"8\" width=\"2\" height=\"1\" fill=\"%23f4e6a8\"/%3E%3Crect x=\"3\" y=\"8\" width=\"6\" height=\"1\" fill=\"%23d0bd6c\"/%3E%3Crect x=\"9\" y=\"8\" width=\"2\" height=\"1\" fill=\"%23f4e6a8\"/%3E%3Crect x=\"11\" y=\"8\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"0\" y=\"9\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"1\" y=\"9\" width=\"10\" height=\"1\" fill=\"%23f4e6a8\"/%3E%3Crect x=\"11\" y=\"9\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"1\" y=\"10\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"2\" y=\"10\" width=\"8\" height=\"1\" fill=\"%23f4e6a8\"/%3E%3Crect x=\"10\" y=\"10\" width=\"1\" height=\"1\" fill=\"%236e6028\"/%3E%3Crect x=\"2\" y=\"11\" width=\"8\" height=\"1\" fill=\"%236e6028\"/%3E%3C/svg%3E\") 4 / 8px; background: #b4e48c url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 16\" width=\"8\" height=\"16\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"0\" y=\"0\" width=\"8\" height=\"1\" fill=\"%23b4e48c\"/%3E%3Crect x=\"0\" y=\"1\" width=\"8\" height=\"1\" fill=\"%23b4e48c\"/%3E%3Crect x=\"0\" y=\"2\" width=\"8\" height=\"1\" fill=\"%23b4e48c\"/%3E%3Crect x=\"0\" y=\"3\" width=\"8\" height=\"1\" fill=\"%23b4e48c\"/%3E%3Crect x=\"0\" y=\"4\" width=\"8\" height=\"1\" fill=\"%23b4e48c\"/%3E%3Crect x=\"0\" y=\"5\" width=\"8\" height=\"1\" fill=\"%23b4e48c\"/%3E%3Crect x=\"0\" y=\"6\" width=\"8\" height=\"1\" fill=\"%23b4e48c\"/%3E%3Crect x=\"0\" y=\"7\" width=\"8\" height=\"1\" fill=\"%23b4e48c\"/%3E%3Crect x=\"0\" y=\"8\" width=\"2\" height=\"1\" fill=\"%23b4e48c\"/%3E%3Crect x=\"2\" y=\"8\" width=\"3\" height=\"1\" fill=\"%232a6420\"/%3E%3Crect x=\"5\" y=\"8\" width=\"3\" height=\"1\" fill=\"%23b4e48c\"/%3E%3Crect x=\"0\" y=\"9\" width=\"1\" height=\"1\" fill=\"%23b4e48c\"/%3E%3Crect x=\"1\" y=\"9\" width=\"1\" height=\"1\" fill=\"%232a6420\"/%3E%3Crect x=\"2\" y=\"9\" width=\"2\" height=\"1\" fill=\"%238cd65a\"/%3E%3Crect x=\"4\" y=\"9\" width=\"1\" height=\"1\" fill=\"%235aae3e\"/%3E%3Crect x=\"5\" y=\"9\" width=\"1\" height=\"1\" fill=\"%232a6420\"/%3E%3Crect x=\"6\" y=\"9\" width=\"2\" height=\"1\" fill=\"%23b4e48c\"/%3E%3Crect x=\"0\" y=\"10\" width=\"1\" height=\"1\" fill=\"%232a6420\"/%3E%3Crect x=\"1\" y=\"10\" width=\"2\" height=\"1\" fill=\"%238cd65a\"/%3E%3Crect x=\"3\" y=\"10\" width=\"3\" height=\"1\" fill=\"%235aae3e\"/%3E%3Crect x=\"6\" y=\"10\" width=\"1\" height=\"1\" fill=\"%232a6420\"/%3E%3Crect x=\"7\" y=\"10\" width=\"1\" height=\"1\" fill=\"%23b4e48c\"/%3E%3Crect x=\"0\" y=\"11\" width=\"1\" height=\"1\" fill=\"%232a6420\"/%3E%3Crect x=\"1\" y=\"11\" width=\"1\" height=\"1\" fill=\"%238cd65a\"/%3E%3Crect x=\"2\" y=\"11\" width=\"5\" height=\"1\" fill=\"%235aae3e\"/%3E%3Crect x=\"7\" y=\"11\" width=\"1\" height=\"1\" fill=\"%232a6420\"/%3E%3Crect x=\"0\" y=\"12\" width=\"4\" height=\"1\" fill=\"%235aae3e\"/%3E%3Crect x=\"4\" y=\"12\" width=\"1\" height=\"1\" fill=\"%233d8a2e\"/%3E%3Crect x=\"5\" y=\"12\" width=\"3\" height=\"1\" fill=\"%235aae3e\"/%3E%3Crect x=\"0\" y=\"13\" width=\"2\" height=\"1\" fill=\"%235aae3e\"/%3E%3Crect x=\"2\" y=\"13\" width=\"1\" height=\"1\" fill=\"%233d8a2e\"/%3E%3Crect x=\"3\" y=\"13\" width=\"3\" height=\"1\" fill=\"%235aae3e\"/%3E%3Crect x=\"6\" y=\"13\" width=\"1\" height=\"1\" fill=\"%233d8a2e\"/%3E%3Crect x=\"7\" y=\"13\" width=\"1\" height=\"1\" fill=\"%235aae3e\"/%3E%3Crect x=\"0\" y=\"14\" width=\"1\" height=\"1\" fill=\"%233d8a2e\"/%3E%3Crect x=\"1\" y=\"14\" width=\"2\" height=\"1\" fill=\"%235aae3e\"/%3E%3Crect x=\"3\" y=\"14\" width=\"2\" height=\"1\" fill=\"%233d8a2e\"/%3E%3Crect x=\"5\" y=\"14\" width=\"2\" height=\"1\" fill=\"%235aae3e\"/%3E%3Crect x=\"7\" y=\"14\" width=\"1\" height=\"1\" fill=\"%233d8a2e\"/%3E%3Crect x=\"0\" y=\"15\" width=\"8\" height=\"1\" fill=\"%233d8a2e\"/%3E%3C/svg%3E\") repeat-x left bottom / 16px 32px; background-clip: padding-box; } .ds-boxname { font-size: 26px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #303030; text-decoration: none; text-shadow: 2px 0 #fff, -2px 0 #fff, 0 2px #fff, 0 -2px #fff, 2px 2px 0 #fff, -2px -2px 0 #fff, 2px -2px 0 #fff, -2px 2px 0 #fff; } .ds-boxname small { font-size: 18px; margin-left: 6px; } @media (prefers-reduced-motion: reduce) { .ds-arrow { animation: none; } }"
-    },
-    {
-      "name": "Box Body and Tiles",
-      "kind": "custom",
-      "refersTo": "box-body",
-      "description": "Grass box of tinted job icons with mini EXP bars; the picked tile gets the slot frame and the bobbing hand; badges flag your turn or failure; the tip appears below on hover or focus.",
-      "html": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"0\" height=\"0\" style=\"position:absolute\" shape-rendering=\"crispEdges\" aria-hidden=\"true\"><symbol id=\"i-story\" viewBox=\"0 0 16 16\"><rect x=\"2\" y=\"1\" width=\"12\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"2\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"2\" width=\"12\" height=\"1\" style=\"fill:var(--b)\"/><rect x=\"14\" y=\"2\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"3\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"3\" width=\"12\" height=\"1\" style=\"fill:var(--a)\"/><rect x=\"14\" y=\"3\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"4\" width=\"12\" height=\"1\" fill=\"#282828\"/><rect x=\"3\" y=\"5\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"4\" y=\"5\" width=\"8\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"12\" y=\"5\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"3\" y=\"6\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"4\" y=\"6\" width=\"1\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"5\" y=\"6\" width=\"6\" height=\"1\" fill=\"#8a7a58\"/><rect x=\"11\" y=\"6\" width=\"1\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"12\" y=\"6\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"3\" y=\"7\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"4\" y=\"7\" width=\"8\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"12\" y=\"7\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"3\" y=\"8\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"4\" y=\"8\" width=\"1\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"5\" y=\"8\" width=\"4\" height=\"1\" fill=\"#8a7a58\"/><rect x=\"9\" y=\"8\" width=\"3\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"12\" y=\"8\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"3\" y=\"9\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"4\" y=\"9\" width=\"6\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"10\" y=\"9\" width=\"1\" height=\"1\" fill=\"#e2d2a4\"/><rect x=\"11\" y=\"9\" width=\"1\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"12\" y=\"9\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"3\" y=\"10\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"4\" y=\"10\" width=\"1\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"5\" y=\"10\" width=\"5\" height=\"1\" fill=\"#8a7a58\"/><rect x=\"10\" y=\"10\" width=\"1\" height=\"1\" fill=\"#e2d2a4\"/><rect x=\"11\" y=\"10\" width=\"1\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"12\" y=\"10\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"11\" width=\"12\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"12\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"12\" width=\"12\" height=\"1\" style=\"fill:var(--b)\"/><rect x=\"14\" y=\"12\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"13\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"13\" width=\"12\" height=\"1\" style=\"fill:var(--a)\"/><rect x=\"14\" y=\"13\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"14\" width=\"12\" height=\"1\" fill=\"#282828\"/></symbol><symbol id=\"i-clip\" viewBox=\"0 0 16 16\"><rect x=\"1\" y=\"2\" width=\"14\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"3\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"3\" width=\"2\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"4\" y=\"3\" width=\"2\" height=\"1\" style=\"fill:var(--a)\"/><rect x=\"6\" y=\"3\" width=\"2\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"8\" y=\"3\" width=\"2\" height=\"1\" style=\"fill:var(--a)\"/><rect x=\"10\" y=\"3\" width=\"2\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"12\" y=\"3\" width=\"2\" height=\"1\" style=\"fill:var(--a)\"/><rect x=\"14\" y=\"3\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"4\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"4\" width=\"2\" height=\"1\" style=\"fill:var(--a)\"/><rect x=\"4\" y=\"4\" width=\"2\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"6\" y=\"4\" width=\"2\" height=\"1\" style=\"fill:var(--a)\"/><rect x=\"8\" y=\"4\" width=\"2\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"10\" y=\"4\" width=\"2\" height=\"1\" style=\"fill:var(--a)\"/><rect x=\"12\" y=\"4\" width=\"2\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"14\" y=\"4\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"5\" width=\"14\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"6\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"6\" width=\"12\" height=\"1\" style=\"fill:var(--b)\"/><rect x=\"14\" y=\"6\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"7\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"7\" width=\"5\" height=\"1\" fill=\"#303848\"/><rect x=\"7\" y=\"7\" width=\"1\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"8\" y=\"7\" width=\"6\" height=\"1\" fill=\"#303848\"/><rect x=\"14\" y=\"7\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"8\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"8\" width=\"5\" height=\"1\" fill=\"#303848\"/><rect x=\"7\" y=\"8\" width=\"2\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"9\" y=\"8\" width=\"5\" height=\"1\" fill=\"#303848\"/><rect x=\"14\" y=\"8\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"9\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"9\" width=\"5\" height=\"1\" fill=\"#303848\"/><rect x=\"7\" y=\"9\" width=\"3\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"10\" y=\"9\" width=\"4\" height=\"1\" fill=\"#303848\"/><rect x=\"14\" y=\"9\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"10\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"10\" width=\"5\" height=\"1\" fill=\"#303848\"/><rect x=\"7\" y=\"10\" width=\"2\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"9\" y=\"10\" width=\"5\" height=\"1\" fill=\"#303848\"/><rect x=\"14\" y=\"10\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"11\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"11\" width=\"5\" height=\"1\" fill=\"#303848\"/><rect x=\"7\" y=\"11\" width=\"1\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"8\" y=\"11\" width=\"6\" height=\"1\" fill=\"#303848\"/><rect x=\"14\" y=\"11\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"12\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"12\" width=\"12\" height=\"1\" fill=\"#303848\"/><rect x=\"14\" y=\"12\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"13\" width=\"14\" height=\"1\" fill=\"#282828\"/></symbol></svg><div class=\"ds-boxbody\"><ul class=\"ds-tiles\"><li class=\"ds-tile ds-sel\"><a class=\"ds-pick\" href=\"#\" aria-current=\"true\"><svg class=\"ds-ico\" viewBox=\"0 0 16 16\" style=\"--a:#d0301c;--b:#f8a088\" aria-hidden=\"true\"><use href=\"#i-story\"/></svg><i class=\"ds-mark\"></i><span class=\"ds-tip\"><b>The lost colony</b><span>Your turn: review the script</span></span><div class=\"ds-exp\" role=\"img\" aria-label=\"Stage 1 of 6: Script\"><i class=\"now\"></i><i></i><i></i><i></i><i></i><i></i></div></a></li><li class=\"ds-tile\"><a class=\"ds-pick\" href=\"#\"><svg class=\"ds-ico\" viewBox=\"0 0 16 16\" style=\"--a:#2f64b8;--b:#98c4f4\" aria-hidden=\"true\"><use href=\"#i-clip\"/></svg><i class=\"ds-mark ds-bad\"></i><span class=\"ds-tip\"><b>Podcast clips</b><span>Stopped. Open it and press Retry.</span></span><div class=\"ds-exp\" role=\"img\" aria-label=\"Stage 4 of 6: Cut\"><i class=\"done\"></i><i class=\"done\"></i><i class=\"done\"></i><i class=\"err\"></i><i></i><i></i></div></a></li><li class=\"ds-tile\"><a class=\"ds-pick\" href=\"#\"><svg class=\"ds-ico\" viewBox=\"0 0 16 16\" style=\"--a:#17807a;--b:#7cd8c8\" aria-hidden=\"true\"><use href=\"#i-story\"/></svg><span class=\"ds-tip\"><b>The bell witch</b><span>Posted</span></span><div class=\"ds-exp\" role=\"img\" aria-label=\"Posted\"><i class=\"done\"></i><i class=\"done\"></i><i class=\"done\"></i><i class=\"done\"></i><i class=\"done\"></i><i class=\"done\"></i></div></a></li></ul></div>",
-      "css": ".ds-boxbody { padding: 18px 10px 14px; border: 12px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 12 12\" width=\"12\" height=\"12\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"2\" y=\"0\" width=\"8\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"1\" y=\"1\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"2\" y=\"1\" width=\"8\" height=\"1\" fill=\"%23f2eab8\"/%3E%3Crect x=\"10\" y=\"1\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"0\" y=\"2\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"1\" y=\"2\" width=\"10\" height=\"1\" fill=\"%23f2eab8\"/%3E%3Crect x=\"11\" y=\"2\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"0\" y=\"3\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"1\" y=\"3\" width=\"2\" height=\"1\" fill=\"%23f2eab8\"/%3E%3Crect x=\"3\" y=\"3\" width=\"6\" height=\"1\" fill=\"%23c8b664\"/%3E%3Crect x=\"9\" y=\"3\" width=\"2\" height=\"1\" fill=\"%23f2eab8\"/%3E%3Crect x=\"11\" y=\"3\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"0\" y=\"4\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"1\" y=\"4\" width=\"2\" height=\"1\" fill=\"%23f2eab8\"/%3E%3Crect x=\"3\" y=\"4\" width=\"1\" height=\"1\" fill=\"%23c8b664\"/%3E%3Crect x=\"8\" y=\"4\" width=\"1\" height=\"1\" fill=\"%23c8b664\"/%3E%3Crect x=\"9\" y=\"4\" width=\"2\" height=\"1\" fill=\"%23f2eab8\"/%3E%3Crect x=\"11\" y=\"4\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"0\" y=\"5\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"1\" y=\"5\" width=\"2\" height=\"1\" fill=\"%23f2eab8\"/%3E%3Crect x=\"3\" y=\"5\" width=\"1\" height=\"1\" fill=\"%23c8b664\"/%3E%3Crect x=\"8\" y=\"5\" width=\"1\" height=\"1\" fill=\"%23c8b664\"/%3E%3Crect x=\"9\" y=\"5\" width=\"2\" height=\"1\" fill=\"%23f2eab8\"/%3E%3Crect x=\"11\" y=\"5\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"0\" y=\"6\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"1\" y=\"6\" width=\"2\" height=\"1\" fill=\"%23f2eab8\"/%3E%3Crect x=\"3\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23c8b664\"/%3E%3Crect x=\"8\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23c8b664\"/%3E%3Crect x=\"9\" y=\"6\" width=\"2\" height=\"1\" fill=\"%23f2eab8\"/%3E%3Crect x=\"11\" y=\"6\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"0\" y=\"7\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"1\" y=\"7\" width=\"2\" height=\"1\" fill=\"%23f2eab8\"/%3E%3Crect x=\"3\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23c8b664\"/%3E%3Crect x=\"8\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23c8b664\"/%3E%3Crect x=\"9\" y=\"7\" width=\"2\" height=\"1\" fill=\"%23f2eab8\"/%3E%3Crect x=\"11\" y=\"7\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"0\" y=\"8\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"1\" y=\"8\" width=\"2\" height=\"1\" fill=\"%23f2eab8\"/%3E%3Crect x=\"3\" y=\"8\" width=\"6\" height=\"1\" fill=\"%23c8b664\"/%3E%3Crect x=\"9\" y=\"8\" width=\"2\" height=\"1\" fill=\"%23f2eab8\"/%3E%3Crect x=\"11\" y=\"8\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"0\" y=\"9\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"1\" y=\"9\" width=\"10\" height=\"1\" fill=\"%23f2eab8\"/%3E%3Crect x=\"11\" y=\"9\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"1\" y=\"10\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"2\" y=\"10\" width=\"8\" height=\"1\" fill=\"%23f2eab8\"/%3E%3Crect x=\"10\" y=\"10\" width=\"1\" height=\"1\" fill=\"%237c6c2c\"/%3E%3Crect x=\"2\" y=\"11\" width=\"8\" height=\"1\" fill=\"%237c6c2c\"/%3E%3C/svg%3E\") 4 / 12px; background: #8ccf5c url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"0\" y=\"0\" width=\"16\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"0\" y=\"1\" width=\"16\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"0\" y=\"2\" width=\"12\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"12\" y=\"2\" width=\"1\" height=\"1\" fill=\"%2368a842\"/%3E%3Crect x=\"13\" y=\"2\" width=\"1\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"14\" y=\"2\" width=\"1\" height=\"1\" fill=\"%2368a842\"/%3E%3Crect x=\"15\" y=\"2\" width=\"1\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"0\" y=\"3\" width=\"2\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"2\" y=\"3\" width=\"1\" height=\"1\" fill=\"%2368a842\"/%3E%3Crect x=\"3\" y=\"3\" width=\"1\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"4\" y=\"3\" width=\"1\" height=\"1\" fill=\"%2368a842\"/%3E%3Crect x=\"5\" y=\"3\" width=\"8\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"13\" y=\"3\" width=\"1\" height=\"1\" fill=\"%2368a842\"/%3E%3Crect x=\"14\" y=\"3\" width=\"2\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"0\" y=\"4\" width=\"3\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"3\" y=\"4\" width=\"1\" height=\"1\" fill=\"%2368a842\"/%3E%3Crect x=\"4\" y=\"4\" width=\"12\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"0\" y=\"5\" width=\"16\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"0\" y=\"6\" width=\"13\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"13\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23b0e688\"/%3E%3Crect x=\"14\" y=\"6\" width=\"2\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"0\" y=\"7\" width=\"16\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"0\" y=\"8\" width=\"16\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"0\" y=\"9\" width=\"5\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"5\" y=\"9\" width=\"1\" height=\"1\" fill=\"%2368a842\"/%3E%3Crect x=\"6\" y=\"9\" width=\"1\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"7\" y=\"9\" width=\"1\" height=\"1\" fill=\"%2368a842\"/%3E%3Crect x=\"8\" y=\"9\" width=\"8\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"0\" y=\"10\" width=\"6\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"6\" y=\"10\" width=\"1\" height=\"1\" fill=\"%2368a842\"/%3E%3Crect x=\"7\" y=\"10\" width=\"9\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"0\" y=\"11\" width=\"10\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"10\" y=\"11\" width=\"1\" height=\"1\" fill=\"%2368a842\"/%3E%3Crect x=\"11\" y=\"11\" width=\"1\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"12\" y=\"11\" width=\"1\" height=\"1\" fill=\"%2368a842\"/%3E%3Crect x=\"13\" y=\"11\" width=\"3\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"0\" y=\"12\" width=\"1\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"1\" y=\"12\" width=\"1\" height=\"1\" fill=\"%23b0e688\"/%3E%3Crect x=\"2\" y=\"12\" width=\"9\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"11\" y=\"12\" width=\"1\" height=\"1\" fill=\"%2368a842\"/%3E%3Crect x=\"12\" y=\"12\" width=\"4\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"0\" y=\"13\" width=\"16\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"0\" y=\"14\" width=\"6\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"6\" y=\"14\" width=\"1\" height=\"1\" fill=\"%23b0e688\"/%3E%3Crect x=\"7\" y=\"14\" width=\"9\" height=\"1\" fill=\"%238ccf5c\"/%3E%3Crect x=\"0\" y=\"15\" width=\"16\" height=\"1\" fill=\"%238ccf5c\"/%3E%3C/svg%3E\") 0 0 / 32px 32px; background-clip: padding-box; font-family: 'Pixel Clear', 'Pixelify Sans', 'Segoe UI', sans-serif; } .ds-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px 4px; } .ds-pick { position: relative; display: grid; justify-items: center; gap: 6px; padding: 16px 4px 6px; color: #383838; text-decoration: none; border: 4px solid transparent; } .ds-sel .ds-pick { border-image: url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\" width=\"8\" height=\"8\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"1\" y=\"0\" width=\"6\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"0\" y=\"1\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"1\" y=\"1\" width=\"6\" height=\"1\" fill=\"rgba%28255%2C255%2C255%2C0.32%29\"/%3E%3Crect x=\"7\" y=\"1\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"0\" y=\"2\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"1\" y=\"2\" width=\"6\" height=\"1\" fill=\"rgba%28255%2C255%2C255%2C0.32%29\"/%3E%3Crect x=\"7\" y=\"2\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"0\" y=\"3\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"1\" y=\"3\" width=\"6\" height=\"1\" fill=\"rgba%28255%2C255%2C255%2C0.32%29\"/%3E%3Crect x=\"7\" y=\"3\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"0\" y=\"4\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"1\" y=\"4\" width=\"6\" height=\"1\" fill=\"rgba%28255%2C255%2C255%2C0.32%29\"/%3E%3Crect x=\"7\" y=\"4\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"0\" y=\"5\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"1\" y=\"5\" width=\"6\" height=\"1\" fill=\"rgba%28255%2C255%2C255%2C0.32%29\"/%3E%3Crect x=\"7\" y=\"5\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"0\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"1\" y=\"6\" width=\"6\" height=\"1\" fill=\"rgba%28255%2C255%2C255%2C0.32%29\"/%3E%3Crect x=\"7\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"1\" y=\"7\" width=\"6\" height=\"1\" fill=\"%23ffffff\"/%3E%3C/svg%3E\") 2 fill / 4px; } .ds-ico { width: 64px; height: 64px; } .ds-pick:hover .ds-ico, .ds-pick:focus-visible .ds-ico { transform: translateY(-3px); } .ds-pick:focus-visible { outline: 3px solid #fff; outline-offset: -3px; } .ds-sel .ds-pick::before { content: ''; position: absolute; z-index: 1; top: -24px; left: calc(50% - 16px); width: 32px; height: 34px; background: url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 17\" width=\"16\" height=\"17\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"4\" y=\"0\" width=\"8\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"3\" y=\"1\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"4\" y=\"1\" width=\"8\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"12\" y=\"1\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"3\" y=\"2\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"4\" y=\"2\" width=\"8\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"12\" y=\"2\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"2\" y=\"3\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"3\" y=\"3\" width=\"10\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"13\" y=\"3\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"2\" y=\"4\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"3\" y=\"4\" width=\"10\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"13\" y=\"4\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"1\" y=\"5\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"2\" y=\"5\" width=\"12\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"14\" y=\"5\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"1\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"2\" y=\"6\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"4\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"5\" y=\"6\" width=\"9\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"14\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"0\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"1\" y=\"7\" width=\"3\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"4\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"5\" y=\"7\" width=\"9\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"14\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"0\" y=\"8\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"1\" y=\"8\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"3\" y=\"8\" width=\"2\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"5\" y=\"8\" width=\"9\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"14\" y=\"8\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"1\" y=\"9\" width=\"2\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"4\" y=\"9\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"5\" y=\"9\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"7\" y=\"9\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"8\" y=\"9\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"10\" y=\"9\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"11\" y=\"9\" width=\"3\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"14\" y=\"9\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"4\" y=\"10\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"5\" y=\"10\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"7\" y=\"10\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"8\" y=\"10\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"10\" y=\"10\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"11\" y=\"10\" width=\"1\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"12\" y=\"10\" width=\"2\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"4\" y=\"11\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"5\" y=\"11\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"7\" y=\"11\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"8\" y=\"11\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"10\" y=\"11\" width=\"2\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"4\" y=\"12\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"5\" y=\"12\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"7\" y=\"12\" width=\"3\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"4\" y=\"13\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"5\" y=\"13\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"7\" y=\"13\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"4\" y=\"14\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"5\" y=\"14\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"7\" y=\"14\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"4\" y=\"15\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"5\" y=\"15\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"7\" y=\"15\" width=\"1\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"5\" y=\"16\" width=\"2\" height=\"1\" fill=\"%23383838\"/%3E%3C/svg%3E\") no-repeat center / 32px 34px; animation: ds-bob 0.8s steps(2) infinite; } @keyframes ds-bob { 50% { transform: translateY(3px); } } .ds-mark { position: absolute; top: 12px; left: calc(50% + 20px); width: 16px; height: 18px; background: url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 9\" width=\"8\" height=\"9\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"1\" y=\"0\" width=\"6\" height=\"1\" fill=\"%236e5204\"/%3E%3Crect x=\"0\" y=\"1\" width=\"1\" height=\"1\" fill=\"%236e5204\"/%3E%3Crect x=\"1\" y=\"1\" width=\"6\" height=\"1\" fill=\"%23f8d040\"/%3E%3Crect x=\"7\" y=\"1\" width=\"1\" height=\"1\" fill=\"%236e5204\"/%3E%3Crect x=\"0\" y=\"2\" width=\"1\" height=\"1\" fill=\"%236e5204\"/%3E%3Crect x=\"1\" y=\"2\" width=\"2\" height=\"1\" fill=\"%23f8d040\"/%3E%3Crect x=\"3\" y=\"2\" width=\"2\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"5\" y=\"2\" width=\"2\" height=\"1\" fill=\"%23f8d040\"/%3E%3Crect x=\"7\" y=\"2\" width=\"1\" height=\"1\" fill=\"%236e5204\"/%3E%3Crect x=\"0\" y=\"3\" width=\"1\" height=\"1\" fill=\"%236e5204\"/%3E%3Crect x=\"1\" y=\"3\" width=\"2\" height=\"1\" fill=\"%23f8d040\"/%3E%3Crect x=\"3\" y=\"3\" width=\"2\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"5\" y=\"3\" width=\"2\" height=\"1\" fill=\"%23f8d040\"/%3E%3Crect x=\"7\" y=\"3\" width=\"1\" height=\"1\" fill=\"%236e5204\"/%3E%3Crect x=\"0\" y=\"4\" width=\"1\" height=\"1\" fill=\"%236e5204\"/%3E%3Crect x=\"1\" y=\"4\" width=\"2\" height=\"1\" fill=\"%23f8d040\"/%3E%3Crect x=\"3\" y=\"4\" width=\"2\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"5\" y=\"4\" width=\"2\" height=\"1\" fill=\"%23f8d040\"/%3E%3Crect x=\"7\" y=\"4\" width=\"1\" height=\"1\" fill=\"%236e5204\"/%3E%3Crect x=\"0\" y=\"5\" width=\"1\" height=\"1\" fill=\"%236e5204\"/%3E%3Crect x=\"1\" y=\"5\" width=\"6\" height=\"1\" fill=\"%23f8d040\"/%3E%3Crect x=\"7\" y=\"5\" width=\"1\" height=\"1\" fill=\"%236e5204\"/%3E%3Crect x=\"0\" y=\"6\" width=\"1\" height=\"1\" fill=\"%236e5204\"/%3E%3Crect x=\"1\" y=\"6\" width=\"2\" height=\"1\" fill=\"%23f8d040\"/%3E%3Crect x=\"3\" y=\"6\" width=\"2\" height=\"1\" fill=\"%23383838\"/%3E%3Crect x=\"5\" y=\"6\" width=\"2\" height=\"1\" fill=\"%23f8d040\"/%3E%3Crect x=\"7\" y=\"6\" width=\"1\" height=\"1\" fill=\"%236e5204\"/%3E%3Crect x=\"0\" y=\"7\" width=\"1\" height=\"1\" fill=\"%236e5204\"/%3E%3Crect x=\"1\" y=\"7\" width=\"6\" height=\"1\" fill=\"%23f8d040\"/%3E%3Crect x=\"7\" y=\"7\" width=\"1\" height=\"1\" fill=\"%236e5204\"/%3E%3Crect x=\"1\" y=\"8\" width=\"6\" height=\"1\" fill=\"%236e5204\"/%3E%3C/svg%3E\") no-repeat center / 16px 18px; } .ds-mark.ds-bad { background-image: url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 9\" width=\"8\" height=\"9\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"1\" y=\"0\" width=\"6\" height=\"1\" fill=\"%236a1408\"/%3E%3Crect x=\"0\" y=\"1\" width=\"1\" height=\"1\" fill=\"%236a1408\"/%3E%3Crect x=\"1\" y=\"1\" width=\"6\" height=\"1\" fill=\"%23e04030\"/%3E%3Crect x=\"7\" y=\"1\" width=\"1\" height=\"1\" fill=\"%236a1408\"/%3E%3Crect x=\"0\" y=\"2\" width=\"1\" height=\"1\" fill=\"%236a1408\"/%3E%3Crect x=\"1\" y=\"2\" width=\"2\" height=\"1\" fill=\"%23e04030\"/%3E%3Crect x=\"3\" y=\"2\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"5\" y=\"2\" width=\"2\" height=\"1\" fill=\"%23e04030\"/%3E%3Crect x=\"7\" y=\"2\" width=\"1\" height=\"1\" fill=\"%236a1408\"/%3E%3Crect x=\"0\" y=\"3\" width=\"1\" height=\"1\" fill=\"%236a1408\"/%3E%3Crect x=\"1\" y=\"3\" width=\"2\" height=\"1\" fill=\"%23e04030\"/%3E%3Crect x=\"3\" y=\"3\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"5\" y=\"3\" width=\"2\" height=\"1\" fill=\"%23e04030\"/%3E%3Crect x=\"7\" y=\"3\" width=\"1\" height=\"1\" fill=\"%236a1408\"/%3E%3Crect x=\"0\" y=\"4\" width=\"1\" height=\"1\" fill=\"%236a1408\"/%3E%3Crect x=\"1\" y=\"4\" width=\"2\" height=\"1\" fill=\"%23e04030\"/%3E%3Crect x=\"3\" y=\"4\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"5\" y=\"4\" width=\"2\" height=\"1\" fill=\"%23e04030\"/%3E%3Crect x=\"7\" y=\"4\" width=\"1\" height=\"1\" fill=\"%236a1408\"/%3E%3Crect x=\"0\" y=\"5\" width=\"1\" height=\"1\" fill=\"%236a1408\"/%3E%3Crect x=\"1\" y=\"5\" width=\"6\" height=\"1\" fill=\"%23e04030\"/%3E%3Crect x=\"7\" y=\"5\" width=\"1\" height=\"1\" fill=\"%236a1408\"/%3E%3Crect x=\"0\" y=\"6\" width=\"1\" height=\"1\" fill=\"%236a1408\"/%3E%3Crect x=\"1\" y=\"6\" width=\"2\" height=\"1\" fill=\"%23e04030\"/%3E%3Crect x=\"3\" y=\"6\" width=\"2\" height=\"1\" fill=\"%23ffffff\"/%3E%3Crect x=\"5\" y=\"6\" width=\"2\" height=\"1\" fill=\"%23e04030\"/%3E%3Crect x=\"7\" y=\"6\" width=\"1\" height=\"1\" fill=\"%236a1408\"/%3E%3Crect x=\"0\" y=\"7\" width=\"1\" height=\"1\" fill=\"%236a1408\"/%3E%3Crect x=\"1\" y=\"7\" width=\"6\" height=\"1\" fill=\"%23e04030\"/%3E%3Crect x=\"7\" y=\"7\" width=\"1\" height=\"1\" fill=\"%236a1408\"/%3E%3Crect x=\"1\" y=\"8\" width=\"6\" height=\"1\" fill=\"%236a1408\"/%3E%3C/svg%3E\"); } .ds-tip { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .ds-pick:is(:hover, :focus-visible) .ds-tip { z-index: 2; top: calc(100% - 4px); left: 50%; transform: translateX(-50%); display: grid; gap: 2px; width: max-content; max-width: 240px; height: auto; overflow: visible; clip-path: none; white-space: normal; padding: 5px 10px; text-align: center; background: #fcfcf8; border: 2px solid #404858; box-shadow: inset 0 0 0 2px #6890c8; font-size: 15px; text-shadow: 1px 1px 0 #d8d0b8; } .ds-tip b { font-size: 16px; } .ds-exp { display: grid; grid-template-columns: repeat(6, 1fr); background: #50584c; border: 1px solid #404858; width: 66px; height: 9px; padding: 1px; gap: 1px; } .ds-exp i { display: block; background: #2c3328; } .ds-exp i.done { background: linear-gradient(#b8f088 0 30%, #58c838 30%); } .ds-exp i.now { background: linear-gradient(#fff4c0 0 30%, #f8c838 30%); } .ds-exp i.err { background: linear-gradient(#f8c0b0 0 30%, #e04030 30%); } @media (prefers-reduced-motion: reduce) { .ds-sel .ds-pick::before { animation: none; } }"
-    },
-    {
-      "name": "Data Panel",
-      "kind": "card",
-      "refersTo": "data-panel",
-      "description": "Slate panel with the wavy title strip, checkered portrait, name, kind, stage, EXP bar, status and Open. Sheets replace the card when a pill is pressed.",
-      "html": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"0\" height=\"0\" style=\"position:absolute\" shape-rendering=\"crispEdges\" aria-hidden=\"true\"><symbol id=\"i-story\" viewBox=\"0 0 16 16\"><rect x=\"2\" y=\"1\" width=\"12\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"2\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"2\" width=\"12\" height=\"1\" style=\"fill:var(--b)\"/><rect x=\"14\" y=\"2\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"3\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"3\" width=\"12\" height=\"1\" style=\"fill:var(--a)\"/><rect x=\"14\" y=\"3\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"4\" width=\"12\" height=\"1\" fill=\"#282828\"/><rect x=\"3\" y=\"5\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"4\" y=\"5\" width=\"8\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"12\" y=\"5\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"3\" y=\"6\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"4\" y=\"6\" width=\"1\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"5\" y=\"6\" width=\"6\" height=\"1\" fill=\"#8a7a58\"/><rect x=\"11\" y=\"6\" width=\"1\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"12\" y=\"6\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"3\" y=\"7\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"4\" y=\"7\" width=\"8\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"12\" y=\"7\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"3\" y=\"8\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"4\" y=\"8\" width=\"1\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"5\" y=\"8\" width=\"4\" height=\"1\" fill=\"#8a7a58\"/><rect x=\"9\" y=\"8\" width=\"3\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"12\" y=\"8\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"3\" y=\"9\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"4\" y=\"9\" width=\"6\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"10\" y=\"9\" width=\"1\" height=\"1\" fill=\"#e2d2a4\"/><rect x=\"11\" y=\"9\" width=\"1\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"12\" y=\"9\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"3\" y=\"10\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"4\" y=\"10\" width=\"1\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"5\" y=\"10\" width=\"5\" height=\"1\" fill=\"#8a7a58\"/><rect x=\"10\" y=\"10\" width=\"1\" height=\"1\" fill=\"#e2d2a4\"/><rect x=\"11\" y=\"10\" width=\"1\" height=\"1\" fill=\"#f8f0d4\"/><rect x=\"12\" y=\"10\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"11\" width=\"12\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"12\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"12\" width=\"12\" height=\"1\" style=\"fill:var(--b)\"/><rect x=\"14\" y=\"12\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"13\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"13\" width=\"12\" height=\"1\" style=\"fill:var(--a)\"/><rect x=\"14\" y=\"13\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"14\" width=\"12\" height=\"1\" fill=\"#282828\"/></symbol><symbol id=\"i-clip\" viewBox=\"0 0 16 16\"><rect x=\"1\" y=\"2\" width=\"14\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"3\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"3\" width=\"2\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"4\" y=\"3\" width=\"2\" height=\"1\" style=\"fill:var(--a)\"/><rect x=\"6\" y=\"3\" width=\"2\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"8\" y=\"3\" width=\"2\" height=\"1\" style=\"fill:var(--a)\"/><rect x=\"10\" y=\"3\" width=\"2\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"12\" y=\"3\" width=\"2\" height=\"1\" style=\"fill:var(--a)\"/><rect x=\"14\" y=\"3\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"4\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"4\" width=\"2\" height=\"1\" style=\"fill:var(--a)\"/><rect x=\"4\" y=\"4\" width=\"2\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"6\" y=\"4\" width=\"2\" height=\"1\" style=\"fill:var(--a)\"/><rect x=\"8\" y=\"4\" width=\"2\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"10\" y=\"4\" width=\"2\" height=\"1\" style=\"fill:var(--a)\"/><rect x=\"12\" y=\"4\" width=\"2\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"14\" y=\"4\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"5\" width=\"14\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"6\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"6\" width=\"12\" height=\"1\" style=\"fill:var(--b)\"/><rect x=\"14\" y=\"6\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"7\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"7\" width=\"5\" height=\"1\" fill=\"#303848\"/><rect x=\"7\" y=\"7\" width=\"1\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"8\" y=\"7\" width=\"6\" height=\"1\" fill=\"#303848\"/><rect x=\"14\" y=\"7\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"8\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"8\" width=\"5\" height=\"1\" fill=\"#303848\"/><rect x=\"7\" y=\"8\" width=\"2\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"9\" y=\"8\" width=\"5\" height=\"1\" fill=\"#303848\"/><rect x=\"14\" y=\"8\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"9\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"9\" width=\"5\" height=\"1\" fill=\"#303848\"/><rect x=\"7\" y=\"9\" width=\"3\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"10\" y=\"9\" width=\"4\" height=\"1\" fill=\"#303848\"/><rect x=\"14\" y=\"9\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"10\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"10\" width=\"5\" height=\"1\" fill=\"#303848\"/><rect x=\"7\" y=\"10\" width=\"2\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"9\" y=\"10\" width=\"5\" height=\"1\" fill=\"#303848\"/><rect x=\"14\" y=\"10\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"11\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"11\" width=\"5\" height=\"1\" fill=\"#303848\"/><rect x=\"7\" y=\"11\" width=\"1\" height=\"1\" fill=\"#f8f8f8\"/><rect x=\"8\" y=\"11\" width=\"6\" height=\"1\" fill=\"#303848\"/><rect x=\"14\" y=\"11\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"12\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"2\" y=\"12\" width=\"12\" height=\"1\" fill=\"#303848\"/><rect x=\"14\" y=\"12\" width=\"1\" height=\"1\" fill=\"#282828\"/><rect x=\"1\" y=\"13\" width=\"14\" height=\"1\" fill=\"#282828\"/></symbol></svg><section class=\"ds-data\"><div class=\"ds-strip\"><h2>Job data</h2></div><div class=\"ds-portrait\"><svg class=\"ds-big\" viewBox=\"0 0 16 16\" style=\"--a:#7a3ea8;--b:#cba2f0\" aria-hidden=\"true\"><use href=\"#i-story\"/></svg></div><div class=\"ds-info\"><h3><a href=\"#\">The lost colony</a></h3><p class=\"ds-kind\">/Story · 2026-10-24</p><p class=\"ds-lv\">Stage 3 of 6 · Images</p><div class=\"ds-exp\" role=\"img\" aria-label=\"Stage 3 of 6: Images\"><i class=\"done\"></i><i class=\"done\"></i><i class=\"now\"></i><i></i><i></i><i></i></div><p class=\"ds-you\">Your turn: review the images</p><a class=\"ds-go\" href=\"#\">Open</a></div></section>",
-      "css": ".ds-data { width: 320px; border: 8px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 12 12\" width=\"12\" height=\"12\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"2\" y=\"0\" width=\"8\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"1\" y=\"1\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"2\" y=\"1\" width=\"8\" height=\"1\" fill=\"%23a4acc4\"/%3E%3Crect x=\"10\" y=\"1\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"0\" y=\"2\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"1\" y=\"2\" width=\"2\" height=\"1\" fill=\"%23a4acc4\"/%3E%3Crect x=\"3\" y=\"2\" width=\"7\" height=\"1\" fill=\"%236a7290\"/%3E%3Crect x=\"10\" y=\"2\" width=\"1\" height=\"1\" fill=\"%234e5570\"/%3E%3Crect x=\"11\" y=\"2\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"0\" y=\"3\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"1\" y=\"3\" width=\"1\" height=\"1\" fill=\"%23a4acc4\"/%3E%3Crect x=\"2\" y=\"3\" width=\"8\" height=\"1\" fill=\"%236a7290\"/%3E%3Crect x=\"10\" y=\"3\" width=\"1\" height=\"1\" fill=\"%234e5570\"/%3E%3Crect x=\"11\" y=\"3\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"0\" y=\"4\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"1\" y=\"4\" width=\"1\" height=\"1\" fill=\"%23a4acc4\"/%3E%3Crect x=\"2\" y=\"4\" width=\"8\" height=\"1\" fill=\"%236a7290\"/%3E%3Crect x=\"10\" y=\"4\" width=\"1\" height=\"1\" fill=\"%234e5570\"/%3E%3Crect x=\"11\" y=\"4\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"0\" y=\"5\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"1\" y=\"5\" width=\"1\" height=\"1\" fill=\"%23a4acc4\"/%3E%3Crect x=\"2\" y=\"5\" width=\"8\" height=\"1\" fill=\"%236a7290\"/%3E%3Crect x=\"10\" y=\"5\" width=\"1\" height=\"1\" fill=\"%234e5570\"/%3E%3Crect x=\"11\" y=\"5\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"0\" y=\"6\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"1\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23a4acc4\"/%3E%3Crect x=\"2\" y=\"6\" width=\"8\" height=\"1\" fill=\"%236a7290\"/%3E%3Crect x=\"10\" y=\"6\" width=\"1\" height=\"1\" fill=\"%234e5570\"/%3E%3Crect x=\"11\" y=\"6\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"0\" y=\"7\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"1\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23a4acc4\"/%3E%3Crect x=\"2\" y=\"7\" width=\"8\" height=\"1\" fill=\"%236a7290\"/%3E%3Crect x=\"10\" y=\"7\" width=\"1\" height=\"1\" fill=\"%234e5570\"/%3E%3Crect x=\"11\" y=\"7\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"0\" y=\"8\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"1\" y=\"8\" width=\"1\" height=\"1\" fill=\"%23a4acc4\"/%3E%3Crect x=\"2\" y=\"8\" width=\"8\" height=\"1\" fill=\"%236a7290\"/%3E%3Crect x=\"10\" y=\"8\" width=\"1\" height=\"1\" fill=\"%234e5570\"/%3E%3Crect x=\"11\" y=\"8\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"0\" y=\"9\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"1\" y=\"9\" width=\"1\" height=\"1\" fill=\"%23a4acc4\"/%3E%3Crect x=\"2\" y=\"9\" width=\"7\" height=\"1\" fill=\"%236a7290\"/%3E%3Crect x=\"9\" y=\"9\" width=\"2\" height=\"1\" fill=\"%234e5570\"/%3E%3Crect x=\"11\" y=\"9\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"1\" y=\"10\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"2\" y=\"10\" width=\"8\" height=\"1\" fill=\"%234e5570\"/%3E%3Crect x=\"10\" y=\"10\" width=\"1\" height=\"1\" fill=\"%233a3e4e\"/%3E%3Crect x=\"2\" y=\"11\" width=\"8\" height=\"1\" fill=\"%233a3e4e\"/%3E%3C/svg%3E\") 4 fill / 8px stretch; color: #fff; text-shadow: 2px 2px 0 #2c3040; padding-bottom: 16px; font-family: 'Pixel Clear', 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; line-height: 1.5; } .ds-strip { height: 40px; display: flex; align-items: center; justify-content: center; margin: 0 0 14px; background: url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 20\" width=\"8\" height=\"20\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"0\" y=\"0\" width=\"8\" height=\"1\" fill=\"%23383c4c\"/%3E%3Crect x=\"0\" y=\"1\" width=\"8\" height=\"1\" fill=\"%23c4cce4\"/%3E%3Crect x=\"0\" y=\"2\" width=\"8\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"0\" y=\"3\" width=\"1\" height=\"1\" fill=\"%23aab4d4\"/%3E%3Crect x=\"1\" y=\"3\" width=\"6\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"7\" y=\"3\" width=\"1\" height=\"1\" fill=\"%23aab4d4\"/%3E%3Crect x=\"0\" y=\"4\" width=\"1\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"1\" y=\"4\" width=\"2\" height=\"1\" fill=\"%23aab4d4\"/%3E%3Crect x=\"3\" y=\"4\" width=\"2\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"5\" y=\"4\" width=\"2\" height=\"1\" fill=\"%23aab4d4\"/%3E%3Crect x=\"7\" y=\"4\" width=\"1\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"0\" y=\"5\" width=\"3\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"3\" y=\"5\" width=\"2\" height=\"1\" fill=\"%23aab4d4\"/%3E%3Crect x=\"5\" y=\"5\" width=\"3\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"0\" y=\"6\" width=\"8\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"0\" y=\"7\" width=\"8\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"0\" y=\"8\" width=\"8\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"0\" y=\"9\" width=\"8\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"0\" y=\"10\" width=\"8\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"0\" y=\"11\" width=\"8\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"0\" y=\"12\" width=\"8\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"0\" y=\"13\" width=\"8\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"0\" y=\"14\" width=\"1\" height=\"1\" fill=\"%23aab4d4\"/%3E%3Crect x=\"1\" y=\"14\" width=\"6\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"7\" y=\"14\" width=\"1\" height=\"1\" fill=\"%23aab4d4\"/%3E%3Crect x=\"0\" y=\"15\" width=\"1\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"1\" y=\"15\" width=\"2\" height=\"1\" fill=\"%23aab4d4\"/%3E%3Crect x=\"3\" y=\"15\" width=\"2\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"5\" y=\"15\" width=\"2\" height=\"1\" fill=\"%23aab4d4\"/%3E%3Crect x=\"7\" y=\"15\" width=\"1\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"0\" y=\"16\" width=\"3\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"3\" y=\"16\" width=\"2\" height=\"1\" fill=\"%23aab4d4\"/%3E%3Crect x=\"5\" y=\"16\" width=\"3\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"0\" y=\"17\" width=\"8\" height=\"1\" fill=\"%2396a0c0\"/%3E%3Crect x=\"0\" y=\"18\" width=\"8\" height=\"1\" fill=\"%236e7898\"/%3E%3Crect x=\"0\" y=\"19\" width=\"8\" height=\"1\" fill=\"%23383c4c\"/%3E%3C/svg%3E\") repeat-x 0 0 / 16px 40px; } .ds-strip h2 { margin: 0; font-size: 26px; line-height: 1.15; letter-spacing: 0.08em; text-transform: uppercase; color: #f8e068; text-shadow: 2px 0 #383838, -2px 0 #383838, 0 2px #383838, 0 -2px #383838, 2px 2px 0 #383838, -2px -2px 0 #383838, 2px -2px 0 #383838, -2px 2px 0 #383838; } .ds-portrait { width: 200px; height: 200px; margin: 0 auto 14px; display: grid; place-items: center; border: 6px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 12 12\" width=\"12\" height=\"12\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"2\" y=\"0\" width=\"8\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"1\" y=\"1\" width=\"2\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"3\" y=\"1\" width=\"6\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"9\" y=\"1\" width=\"2\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"0\" y=\"2\" width=\"2\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"2\" y=\"2\" width=\"1\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"9\" y=\"2\" width=\"1\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"10\" y=\"2\" width=\"2\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"0\" y=\"3\" width=\"1\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"1\" y=\"3\" width=\"1\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"10\" y=\"3\" width=\"1\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"11\" y=\"3\" width=\"1\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"0\" y=\"4\" width=\"1\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"1\" y=\"4\" width=\"1\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"10\" y=\"4\" width=\"1\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"11\" y=\"4\" width=\"1\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"0\" y=\"5\" width=\"1\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"1\" y=\"5\" width=\"1\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"10\" y=\"5\" width=\"1\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"11\" y=\"5\" width=\"1\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"0\" y=\"6\" width=\"1\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"1\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"10\" y=\"6\" width=\"1\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"11\" y=\"6\" width=\"1\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"0\" y=\"7\" width=\"1\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"1\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"10\" y=\"7\" width=\"1\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"11\" y=\"7\" width=\"1\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"0\" y=\"8\" width=\"1\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"1\" y=\"8\" width=\"1\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"10\" y=\"8\" width=\"1\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"11\" y=\"8\" width=\"1\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"0\" y=\"9\" width=\"2\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"2\" y=\"9\" width=\"1\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"9\" y=\"9\" width=\"1\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"10\" y=\"9\" width=\"2\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"1\" y=\"10\" width=\"2\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"3\" y=\"10\" width=\"6\" height=\"1\" fill=\"%23f0f4fc\"/%3E%3Crect x=\"9\" y=\"10\" width=\"2\" height=\"1\" fill=\"%234a5272\"/%3E%3Crect x=\"2\" y=\"11\" width=\"8\" height=\"1\" fill=\"%234a5272\"/%3E%3C/svg%3E\") 3 / 6px; background: #c8e0f8 url(\"data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\" width=\"8\" height=\"8\" shape-rendering=\"crispEdges\"%3E%3Crect x=\"0\" y=\"0\" width=\"4\" height=\"1\" fill=\"%23d2e6fa\"/%3E%3Crect x=\"4\" y=\"0\" width=\"4\" height=\"1\" fill=\"%23b8d6f4\"/%3E%3Crect x=\"0\" y=\"1\" width=\"4\" height=\"1\" fill=\"%23d2e6fa\"/%3E%3Crect x=\"4\" y=\"1\" width=\"4\" height=\"1\" fill=\"%23b8d6f4\"/%3E%3Crect x=\"0\" y=\"2\" width=\"4\" height=\"1\" fill=\"%23d2e6fa\"/%3E%3Crect x=\"4\" y=\"2\" width=\"4\" height=\"1\" fill=\"%23b8d6f4\"/%3E%3Crect x=\"0\" y=\"3\" width=\"4\" height=\"1\" fill=\"%23d2e6fa\"/%3E%3Crect x=\"4\" y=\"3\" width=\"4\" height=\"1\" fill=\"%23b8d6f4\"/%3E%3Crect x=\"0\" y=\"4\" width=\"4\" height=\"1\" fill=\"%23b8d6f4\"/%3E%3Crect x=\"4\" y=\"4\" width=\"4\" height=\"1\" fill=\"%23d2e6fa\"/%3E%3Crect x=\"0\" y=\"5\" width=\"4\" height=\"1\" fill=\"%23b8d6f4\"/%3E%3Crect x=\"4\" y=\"5\" width=\"4\" height=\"1\" fill=\"%23d2e6fa\"/%3E%3Crect x=\"0\" y=\"6\" width=\"4\" height=\"1\" fill=\"%23b8d6f4\"/%3E%3Crect x=\"4\" y=\"6\" width=\"4\" height=\"1\" fill=\"%23d2e6fa\"/%3E%3Crect x=\"0\" y=\"7\" width=\"4\" height=\"1\" fill=\"%23b8d6f4\"/%3E%3Crect x=\"4\" y=\"7\" width=\"4\" height=\"1\" fill=\"%23d2e6fa\"/%3E%3C/svg%3E\") 0 0 / 16px 16px; background-clip: padding-box; } .ds-big { width: 160px; height: 160px; } .ds-info { padding: 0 16px; } .ds-info h3 { font-size: 21px; line-height: 1.15; margin: 0 0 4px; } .ds-info h3 a { color: #fff; } .ds-info h3 a:hover { color: #ffe9a0; } .ds-kind { font-size: 16px; margin: 0 0 10px; } .ds-lv { font-size: 15px; font-weight: 700; margin: 0 0 6px; } .ds-exp { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; height: 14px; padding: 2px; background: #50584c; border: 2px solid #404858; margin: 0 0 10px; } .ds-exp i { display: block; background: #2c3328; } .ds-exp i.done { background: linear-gradient(#b8f088 0 30%, #58c838 30%); } .ds-exp i.now { background: linear-gradient(#fff4c0 0 30%, #f8c838 30%); } .ds-exp i.err { background: linear-gradient(#f8c0b0 0 30%, #e04030 30%); } .ds-you { color: #ffe070; font-weight: 700; margin: 0 0 12px; } .ds-go { display: inline-block; font-weight: 700; text-decoration: none; color: #fff; text-shadow: 1px 1px 0 #1a4a10; background: #2f7a1f; border: 2px solid #1a4a10; padding: 6px 22px; } .ds-go:hover, .ds-go:focus-visible { background: #3a9028; } .ds-go:focus-visible { outline: 3px solid #404858; outline-offset: 2px; }"
-    },
-    {
-      "name": "Default Button",
-      "kind": "button",
-      "refersTo": "button-default",
-      "description": "Secondary actions: Save topics, Suggest 5 topics, Regenerate, Save.",
-      "html": "<button class=\"ds-btn\">Save topics</button>",
-      "css": ".ds-btn { font-family: 'Pixel Clear', 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; font-weight: 700; color: #383838; text-shadow: 1px 1px 0 #d8d0b8; background: #fcfcf8 no-repeat 10px 50% / 7px 10px; background-clip: padding-box; border: 2px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23404858' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\") 1 / 2px stretch; border-radius: 0; padding: 6px 22px; cursor: pointer; } .ds-btn:hover, .ds-btn:focus-visible { background-color: #fff4c0; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0d0c8' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23303030' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); } .ds-btn:focus-visible { outline: 3px solid #404858; outline-offset: 2px; } .ds-btn:active { transform: translateY(1px); }"
+      "refersTo": "button",
+      "description": "Default action: Save edits, Regenerate, Suggest, Cancel.",
+      "html": "<button class=\"ds-btn\">Save edits</button>",
+      "css": ":root{--bg:#0d1719;--rail:#0a1315;--surface:#132225;--raised:#182b2f;--hover:#1f363b;--line:#24393d;--line-strong:#34504f;--done:#5f8580;--text:#e9efe9;--muted:#a3b5b0;--faint:#8fa39e;--amber:#f2a43a;--amber-hi:#ffbe5c;--amber-ink:#241503;--amber-soft:rgba(242,164,58,.13);--cyan:#5fd0cc;--cyan-dim:#2c6967;--green:#7fcf9b;--red:#f07a68;--red-soft:rgba(240,122,104,.12)} .ds-btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 16px;font-family:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;font-size:15px;font-weight:600;line-height:1;color:var(--text);background:var(--raised);border:1px solid var(--line-strong);border-radius:8px;cursor:pointer;transition:background-color .15s,border-color .15s,color .15s} .ds-btn:hover{background:var(--hover);border-color:#46686a} .ds-btn:active{transform:translateY(1px)} .ds-btn:focus-visible{outline:2px solid var(--amber);outline-offset:2px} "
     },
     {
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "The one fire-red action per sheet or menu: Start, Make clips, Approve, Approve all images.",
-      "html": "<button class=\"ds-btn-primary\">Approve</button>",
-      "css": ".ds-btn-primary { font-family: 'Pixel Clear', 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; font-weight: 700; color: #383838; text-shadow: 1px 1px 0 #d8d0b8; background: #fcfcf8 no-repeat 10px 50% / 7px 10px; background-clip: padding-box; border: 2px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23404858' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\") 1 / 2px stretch; border-radius: 0; padding: 6px 22px; cursor: pointer; } .ds-btn-primary:hover, .ds-btn-primary:focus-visible { background-color: #fff4c0; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0d0c8' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23303030' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); } .ds-btn-primary:focus-visible { outline: 3px solid #404858; outline-offset: 2px; } .ds-btn-primary:active { transform: translateY(1px); } .ds-btn-primary { background-color: #d0301c; color: #fff; text-shadow: 1px 1px 0 #6a1408; border-image-source: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%236a1408' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\"); } .ds-btn-primary:hover, .ds-btn-primary:focus-visible { background-color: #b02410; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%236a1408' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23ffffff' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); }"
-    },
-    {
-      "name": "Go Button",
-      "kind": "button",
-      "refersTo": "button-go",
-      "description": "Moves a job forward: Open, Retry, Mark posted.",
-      "html": "<button class=\"ds-btn-go\">Mark posted</button>",
-      "css": ".ds-btn-go { font-family: 'Pixel Clear', 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; font-weight: 700; color: #383838; text-shadow: 1px 1px 0 #d8d0b8; background: #fcfcf8 no-repeat 10px 50% / 7px 10px; background-clip: padding-box; border: 2px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23404858' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\") 1 / 2px stretch; border-radius: 0; padding: 6px 22px; cursor: pointer; } .ds-btn-go:hover, .ds-btn-go:focus-visible { background-color: #fff4c0; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0d0c8' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23303030' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); } .ds-btn-go:focus-visible { outline: 3px solid #404858; outline-offset: 2px; } .ds-btn-go:active { transform: translateY(1px); } .ds-btn-go { background-color: #2f7a1f; color: #fff; text-shadow: 1px 1px 0 #1a4a10; border-image-source: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%231a4a10' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\"); } .ds-btn-go:hover, .ds-btn-go:focus-visible { background-color: #3a9028; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%236a1408' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23ffffff' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); }"
+      "description": "The creator's next action in amber: Approve, Start story, Mark posted, Retry.",
+      "html": "<button class=\"ds-btn ds-primary\">Approve script</button>",
+      "css": ":root{--bg:#0d1719;--rail:#0a1315;--surface:#132225;--raised:#182b2f;--hover:#1f363b;--line:#24393d;--line-strong:#34504f;--done:#5f8580;--text:#e9efe9;--muted:#a3b5b0;--faint:#8fa39e;--amber:#f2a43a;--amber-hi:#ffbe5c;--amber-ink:#241503;--amber-soft:rgba(242,164,58,.13);--cyan:#5fd0cc;--cyan-dim:#2c6967;--green:#7fcf9b;--red:#f07a68;--red-soft:rgba(240,122,104,.12)} .ds-btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 16px;font-family:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;font-size:15px;font-weight:600;line-height:1;color:var(--text);background:var(--raised);border:1px solid var(--line-strong);border-radius:8px;cursor:pointer;transition:background-color .15s,border-color .15s,color .15s} .ds-btn:hover{background:var(--hover);border-color:#46686a} .ds-btn:active{transform:translateY(1px)} .ds-btn:focus-visible{outline:2px solid var(--amber);outline-offset:2px} .ds-primary{color:var(--amber-ink);background:var(--amber);border-color:var(--amber)} .ds-primary:hover{background:var(--amber-hi);border-color:var(--amber-hi)}"
     },
     {
       "name": "Quiet Button",
       "kind": "button",
       "refersTo": "button-quiet",
-      "description": "Final or destructive: Reject, Drop, Yes, delete.",
-      "html": "<button class=\"ds-btn-quiet\">Reject</button>",
-      "css": ".ds-btn-quiet { font-family: 'Pixel Clear', 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; font-weight: 700; color: #383838; text-shadow: 1px 1px 0 #d8d0b8; background: #fcfcf8 no-repeat 10px 50% / 7px 10px; background-clip: padding-box; border: 2px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23404858' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\") 1 / 2px stretch; border-radius: 0; padding: 6px 22px; cursor: pointer; } .ds-btn-quiet:hover, .ds-btn-quiet:focus-visible { background-color: #fff4c0; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0d0c8' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23303030' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); } .ds-btn-quiet:focus-visible { outline: 3px solid #404858; outline-offset: 2px; } .ds-btn-quiet:active { transform: translateY(1px); } .ds-btn-quiet { color: #b02410; border-image-source: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23b02410' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\"); } .ds-btn-quiet:hover, .ds-btn-quiet:focus-visible { background-color: #fff4c0; background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0d0c8' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23303030' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\"); }"
+      "description": "Destructive or stopping actions in coral outline: Reject, Drop, Yes delete.",
+      "html": "<button class=\"ds-btn ds-quiet\">Reject</button>",
+      "css": ":root{--bg:#0d1719;--rail:#0a1315;--surface:#132225;--raised:#182b2f;--hover:#1f363b;--line:#24393d;--line-strong:#34504f;--done:#5f8580;--text:#e9efe9;--muted:#a3b5b0;--faint:#8fa39e;--amber:#f2a43a;--amber-hi:#ffbe5c;--amber-ink:#241503;--amber-soft:rgba(242,164,58,.13);--cyan:#5fd0cc;--cyan-dim:#2c6967;--green:#7fcf9b;--red:#f07a68;--red-soft:rgba(240,122,104,.12)} .ds-btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 16px;font-family:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;font-size:15px;font-weight:600;line-height:1;color:var(--text);background:var(--raised);border:1px solid var(--line-strong);border-radius:8px;cursor:pointer;transition:background-color .15s,border-color .15s,color .15s} .ds-btn:hover{background:var(--hover);border-color:#46686a} .ds-btn:active{transform:translateY(1px)} .ds-btn:focus-visible{outline:2px solid var(--amber);outline-offset:2px} .ds-quiet{color:var(--red);background:transparent;border-color:rgba(240,122,104,.45)} .ds-quiet:hover{color:#ffb3a6;background:var(--red-soft);border-color:var(--red)}"
     },
     {
-      "name": "Text Field",
+      "name": "Text Input",
       "kind": "input",
-      "refersTo": "input-text",
-      "description": "Notched white field with a sky-blue focus ring and no glyph shadow.",
-      "html": "<label class=\"ds-label\" for=\"ds-topic\">Topic</label><input id=\"ds-topic\" class=\"ds-input\" type=\"text\" placeholder=\"A legend, a mystery, a strange true story\">",
-      "css": ".ds-label { display: block; font-family: 'Pixel Clear', 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; font-weight: 700; color: #383838; margin-bottom: 6px; text-shadow: 1px 1px 0 #d8d0b8; } .ds-input { width: 100%; font-family: 'Pixel Clear', 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 18px; color: #383838; background: #fff; background-clip: padding-box; border: 2px solid transparent; border-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%23404858' d='M1 0h1v1H1zM0 1h1v1H0zM2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E\") 1 / 2px stretch; border-radius: 0; padding: 8px 10px; caret-color: #d0301c; } .ds-input::placeholder { color: #6a655c; } .ds-input:focus { outline: 3px solid #6890c8; outline-offset: 0; }"
+      "refersTo": "input",
+      "description": "A dark well with an amber focus border and soft ring.",
+      "html": "<label class=\"ds-label\" for=\"ds-t\">New story</label><input id=\"ds-t\" class=\"ds-input\" type=\"text\" placeholder=\"A legend, a mystery, a strange true story\">",
+      "css": ":root{--bg:#0d1719;--rail:#0a1315;--surface:#132225;--raised:#182b2f;--hover:#1f363b;--line:#24393d;--line-strong:#34504f;--done:#5f8580;--text:#e9efe9;--muted:#a3b5b0;--faint:#8fa39e;--amber:#f2a43a;--amber-hi:#ffbe5c;--amber-ink:#241503;--amber-soft:rgba(242,164,58,.13);--cyan:#5fd0cc;--cyan-dim:#2c6967;--green:#7fcf9b;--red:#f07a68;--red-soft:rgba(240,122,104,.12)} .ds-label{display:block;margin:0 0 6px;font-family:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--muted)} .ds-input{width:100%;box-sizing:border-box;font-family:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;font-size:16px;color:var(--text);background:var(--rail);border:1px solid var(--line-strong);border-radius:8px;padding:9px 12px;caret-color:var(--amber)} .ds-input::placeholder{color:var(--faint)} .ds-input:hover{border-color:#46686a} .ds-input:focus{outline:none;border-color:var(--amber);box-shadow:0 0 0 3px var(--amber-soft)}"
     },
     {
-      "name": "EXP Bar",
+      "name": "Header Bar",
+      "kind": "nav",
+      "refersTo": "header",
+      "description": "Lantern mark and the banner's Georgia Bold wordmark, with the local-only note.",
+      "html": "<header class=\"ds-top\"><a class=\"ds-brand\" href=\"#\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#f4e6c8\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 2v2.5\"/><path d=\"M9.5 4.5h5l1.5 3H8z\"/><rect x=\"7.5\" y=\"7.5\" width=\"9\" height=\"10\" rx=\"2\"/><rect x=\"10.25\" y=\"10\" width=\"3.5\" height=\"5\" rx=\"1.75\" fill=\"#f2a43a\" stroke=\"none\"/><path d=\"M6.5 20.5h11M9 17.5v3M15 17.5v3\"/></svg>Shorts Studio</a><span class=\"ds-local\">Local · only this PC can open it</span></header>",
+      "css": ":root{--bg:#0d1719;--rail:#0a1315;--surface:#132225;--raised:#182b2f;--hover:#1f363b;--line:#24393d;--line-strong:#34504f;--done:#5f8580;--text:#e9efe9;--muted:#a3b5b0;--faint:#8fa39e;--amber:#f2a43a;--amber-hi:#ffbe5c;--amber-ink:#241503;--amber-soft:rgba(242,164,58,.13);--cyan:#5fd0cc;--cyan-dim:#2c6967;--green:#7fcf9b;--red:#f07a68;--red-soft:rgba(240,122,104,.12)} .ds-top{display:flex;align-items:center;gap:16px;padding:14px 24px;background:var(--rail);border-bottom:1px solid var(--line)} .ds-brand{display:inline-flex;align-items:center;gap:10px;color:#f4e6c8;text-decoration:none;font:700 15px/1 Georgia,'Times New Roman',serif;letter-spacing:.16em;text-transform:uppercase} .ds-brand:hover{color:#fff3da} .ds-brand:focus-visible{outline:2px solid var(--amber);outline-offset:2px} .ds-local{margin-left:auto;font-family:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;font-size:13px;color:var(--faint)}"
+    },
+    {
+      "name": "Job Card",
+      "kind": "card",
+      "refersTo": "job-card",
+      "description": "A job on the board: first-scene thumbnail, title, state line, six-step track and meta.",
+      "html": "<div class=\"ds-card\"><a href=\"#\"><span class=\"ds-thumb\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M7 3.5h6.5L18 8v12.5H7z\"/><path d=\"M13.5 3.5V8H18\"/><path d=\"M10 12.5h5M10 16h5\"/></svg></span><span class=\"ds-body\"><b>The lighthouse keeper who vanished</b><span class=\"ds-state\">Your turn: review the images</span><span class=\"ds-track you\"><i class=\"done\"></i><i class=\"done\"></i><i class=\"now\"></i><i></i><i></i><i></i></span><span class=\"ds-meta\">Story · Oct 24 · Images 3/6</span></span></a></div>",
+      "css": ":root{--bg:#0d1719;--rail:#0a1315;--surface:#132225;--raised:#182b2f;--hover:#1f363b;--line:#24393d;--line-strong:#34504f;--done:#5f8580;--text:#e9efe9;--muted:#a3b5b0;--faint:#8fa39e;--amber:#f2a43a;--amber-hi:#ffbe5c;--amber-ink:#241503;--amber-soft:rgba(242,164,58,.13);--cyan:#5fd0cc;--cyan-dim:#2c6967;--green:#7fcf9b;--red:#f07a68;--red-soft:rgba(240,122,104,.12)} .ds-track{display:grid;grid-template-columns:repeat(6,1fr);gap:3px} .ds-track i{height:4px;border-radius:2px;background:var(--line-strong)} .ds-track i.done{background:var(--done)} .ds-track.you i.now{background:var(--amber)} .ds-track.bad i.now{background:var(--red)} .ds-track.work i.now{background:linear-gradient(90deg,var(--cyan-dim) 0 25%,var(--cyan) 50%,var(--cyan-dim) 75% 100%) 0 0/300% 100%;animation:ds-sweep 1.6s linear infinite} .ds-track.ok i{background:var(--green)} @keyframes ds-sweep{from{background-position:100% 0}to{background-position:0 0}} @media (prefers-reduced-motion:reduce){.ds-track.work i.now{animation:none}} .ds-card{background:var(--raised);border:1px solid var(--line);border-radius:10px;max-width:340px;transition:background-color .15s,border-color .15s;font-family:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;color:var(--text)} .ds-card:hover{background:var(--hover);border-color:var(--line-strong)} .ds-card a{display:grid;grid-template-columns:54px minmax(0,1fr);gap:12px;padding:10px;color:inherit;text-decoration:none;border-radius:10px} .ds-card a:focus-visible{outline:2px solid var(--amber);outline-offset:2px} .ds-thumb{display:grid;place-items:center;width:54px;height:96px;border-radius:6px;background:var(--rail);color:var(--faint)} .ds-body{display:grid;align-content:start;gap:5px} .ds-body b{font-size:15px;font-weight:600;line-height:1.25} .ds-state{font-size:14px;line-height:1.4;color:var(--amber)} .ds-meta{font-size:13px;color:var(--faint)}"
+    },
+    {
+      "name": "Stage Track",
       "kind": "custom",
-      "refersTo": "exp-bar-big",
-      "description": "Signature six-segment pipeline bar with stage ticks and the done, now, work (marching), err and off states.",
-      "html": "<div class=\"ds-exp\" role=\"img\" aria-label=\"Stage 3 of 6: Images\"><i class=\"done\"></i><i class=\"done\"></i><i class=\"work\"></i><i></i><i></i><i></i></div><div class=\"ds-ticks\"><span>Script</span><span>Scenes</span><span class=\"cur\">Images</span><span>Render</span><span>Video</span><span>Posted</span></div><div class=\"ds-exp ds-gap\" role=\"img\" aria-label=\"Stage 4 of 6: Render, stopped\"><i class=\"done\"></i><i class=\"done\"></i><i class=\"done\"></i><i class=\"err\"></i><i></i><i></i></div><div class=\"ds-exp ds-gap off\" role=\"img\" aria-label=\"Rejected\"><i></i><i></i><i></i><i></i><i></i><i></i></div>",
-      "css": ".ds-exp { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; height: 22px; padding: 2px; background: #50584c; border: 2px solid #404858; border-radius: 0; min-width: 150px; } .ds-gap { margin-top: 12px; } .ds-exp i { display: block; background: #2c3328; } .ds-exp i.done { background: linear-gradient(#b8f088 0 30%, #58c838 30%); } .ds-exp i.now { background: linear-gradient(#fff4c0 0 30%, #f8c838 30%); } .ds-exp i.err { background: linear-gradient(#f8c0b0 0 30%, #e04030 30%); } .ds-exp i.work { background: repeating-linear-gradient(90deg, #f8c838 0 6px, #fff4c0 6px 12px); background-size: 24px 100%; animation: ds-march 0.8s steps(8) infinite; } .ds-exp.off i { background: #8a8478; } @keyframes ds-march { to { background-position: 24px 0; } } .ds-ticks { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; font-family: 'Pixel Clear', 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 15px; color: #585850; margin: 6px 0 0; padding: 0 4px; } .ds-ticks .cur { color: #383838; font-weight: 700; } @media (prefers-reduced-motion: reduce) { .ds-exp i.work { animation: none; } }"
+      "refersTo": "job-card",
+      "description": "Signature: six segments; amber at your step, a cyan sweep while running, coral when stopped, all green when posted.",
+      "html": "<div style=\"display:grid;gap:12px;max-width:240px\"><div class=\"ds-track you\"><i class=\"done\"></i><i class=\"now\"></i><i></i><i></i><i></i><i></i></div><div class=\"ds-track work\"><i class=\"done\"></i><i class=\"done\"></i><i class=\"done\"></i><i class=\"now\"></i><i></i><i></i></div><div class=\"ds-track bad\"><i class=\"done\"></i><i class=\"done\"></i><i class=\"now\"></i><i></i><i></i><i></i></div><div class=\"ds-track ok\"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>",
+      "css": ":root{--bg:#0d1719;--rail:#0a1315;--surface:#132225;--raised:#182b2f;--hover:#1f363b;--line:#24393d;--line-strong:#34504f;--done:#5f8580;--text:#e9efe9;--muted:#a3b5b0;--faint:#8fa39e;--amber:#f2a43a;--amber-hi:#ffbe5c;--amber-ink:#241503;--amber-soft:rgba(242,164,58,.13);--cyan:#5fd0cc;--cyan-dim:#2c6967;--green:#7fcf9b;--red:#f07a68;--red-soft:rgba(240,122,104,.12)} .ds-track{display:grid;grid-template-columns:repeat(6,1fr);gap:3px} .ds-track i{height:4px;border-radius:2px;background:var(--line-strong)} .ds-track i.done{background:var(--done)} .ds-track.you i.now{background:var(--amber)} .ds-track.bad i.now{background:var(--red)} .ds-track.work i.now{background:linear-gradient(90deg,var(--cyan-dim) 0 25%,var(--cyan) 50%,var(--cyan-dim) 75% 100%) 0 0/300% 100%;animation:ds-sweep 1.6s linear infinite} .ds-track.ok i{background:var(--green)} @keyframes ds-sweep{from{background-position:100% 0}to{background-position:0 0}} @media (prefers-reduced-motion:reduce){.ds-track.work i.now{animation:none}} "
     },
     {
-      "name": "Status Text",
-      "kind": "chip",
-      "refersTo": "status-bad",
-      "description": "Three states: you (cursor, brick red), bad (brick red on an ember wash pill) and now (plain).",
-      "html": "<p class=\"ds-you\">Your turn: review the script</p><p class=\"ds-line\"><span class=\"ds-bad\">Failed: render exited with code 1</span></p><p class=\"ds-now\">Image 3/6 done</p>",
-      "css": ".ds-you, .ds-line, .ds-now { font-family: 'Pixel Clear', 'Pixelify Sans', 'Segoe UI', sans-serif; font-size: 16px; text-shadow: 1px 1px 0 #d8d0b8; margin: 0 0 8px; } .ds-now { color: #383838; } .ds-you { color: #b02410; font-weight: 700; } .ds-you::before { content: ''; display: inline-block; width: 7px; height: 10px; margin-right: 8px; background: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23d0d0c8' transform='translate(1 1)' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3Cpath fill='%23303030' d='M0 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E\") no-repeat center / 7px 10px; } .ds-bad { color: #b02410; font-weight: 700; background: #ffe2d8; padding: 1px 6px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }"
+      "name": "Lane Heading",
+      "kind": "custom",
+      "refersTo": "count-on",
+      "description": "A board lane: heading and count over a 1px rule; the Your turn count goes amber when non-zero.",
+      "html": "<div class=\"ds-head\"><h2>Your turn</h2><span class=\"ds-count on\">2</span></div><div class=\"ds-head\"><h2>Working</h2><span class=\"ds-count\">1</span></div>",
+      "css": ":root{--bg:#0d1719;--rail:#0a1315;--surface:#132225;--raised:#182b2f;--hover:#1f363b;--line:#24393d;--line-strong:#34504f;--done:#5f8580;--text:#e9efe9;--muted:#a3b5b0;--faint:#8fa39e;--amber:#f2a43a;--amber-hi:#ffbe5c;--amber-ink:#241503;--amber-soft:rgba(242,164,58,.13);--cyan:#5fd0cc;--cyan-dim:#2c6967;--green:#7fcf9b;--red:#f07a68;--red-soft:rgba(240,122,104,.12)} .ds-head{display:flex;align-items:center;gap:8px;padding:2px 2px 12px;border-bottom:1px solid var(--line);margin-bottom:12px;font-family:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;color:var(--text)} .ds-head h2{margin:0;font-size:16px;font-weight:600} .ds-count{min-width:26px;padding:2px 8px;border-radius:99px;background:var(--raised);color:var(--muted);font-size:13px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums} .ds-count.on{background:var(--amber);color:var(--amber-ink)}"
     }
   ],
   "narrative": {
-    "northStar": "The PC Storage Box",
-    "overview": "The home page is a handheld RPG's PC storage box, the screen the user pinned with a screenshot. Jobs are the stored items, the job groups are boxes, and the picked item's details fill a slate data panel on the left. The scene has peach patterned wallpaper. Three rounded pixel pills sit top right, and an olive-and-cream plank carries the box name between two stepping arrows. Below it, a cream-framed grass box holds a 6-column grid of tinted pixel icons (a scroll for a story, a clapperboard for clips), each with a mini EXP bar. A bobbing hand points at the picked item. Pressing a pill turns the data panel into a form.\n\nThe job pages keep the earlier overworld-menu world: a dithered grass ground, a fire-red title bar, white dialog boxes with notched slate-and-sky frames, a command menu and the six-segment EXP bar. The two worlds share one font, one ink, the EXP bar, the status-text grammar and the button set. The title bar runs across every page, the home page included.\n\nDensity stays low: one creator moves one or two jobs a day, and each screen answers what stage a job is at, what it is doing now, and what to press next. There is no JavaScript. Picking, box switching and the form sheets all work through links, `:target` and `:has()`, and all motion is CSS in whole-pixel steps. Every asset is original pixel art served from `/static/`. The game reference shapes materials and layout grammar only; no game's names, sprites, logos or fonts appear.",
+    "northStar": "The Lantern-Lit Review Board",
+    "overview": "**Creative North Star: \"The Lantern-Lit Review Board\"**\n\nA dark creator studio in the Lantern Tales channel's own colours: deep teal-black ground, two teal surface steps, 1px teal rules, and one warm amber that burns only where the creator has to act. The scene is dark because the creator reviews video at their PC; the dashboard should recede around the scene thumbnails, the stage tracks and the player.\n\nThe home is a board, not a table and not a game. Three lanes (Your turn, Working, Done) answer \"what needs me, what is running\" at a glance; each job card carries its own first scene as a 9:16 thumbnail. A rail beside the board holds planning: the Up next topic queue with its viral %, Suggest, and New clips. The job page is one progress card holding the next action, then the work, then the log. Density is moderate: 10px between cards, 16-24px between regions, everything a single click.\n\nThe system is plain HTML forms with no JavaScript. Disclosure is native `<details>`; motion is limited to one running-state sweep and 0.15s colour transitions. The retired handheld-RPG pixel world (pixel fonts, crisp-edge SVG frames, grass and peach wallpaper) is gone and stays gone.",
     "keyCharacteristics": [
-      "The home page sits on peach wallpaper (8×8 tile at 16px); job pages sit on dithered grass (12px tile).",
-      "Every frame is a nine-slice `crispEdges` SVG with stepped pixel corners. Nothing uses `border-radius`.",
-      "One composite pixel face, \"Pixel Clear\", falls back to Pixelify Sans for everything except digits and C/c.",
-      "Box titles use outlined lettering: gold on the slate strip, ink with a white outline on the plank.",
-      "The pointer has two forms: the bobbing hand over the picked tile on home, and the ▶ cursor on buttons on job pages.",
-      "The six-segment EXP bar comes in three sizes: mini on tiles, regular in the panel, big on job pages."
+      "Teal-black ground with tonal surface steps; depth by tone and 1px lines, never shadow.",
+      "Amber means \"you act here\"; cyan running, green posted, coral stopped.",
+      "Segoe UI for the interface; the wordmark is the banner's own Georgia Bold caps.",
+      "The six-step stage track is the signature, repeated on every card and on the job page.",
+      "Gently rounded (8-12px), flat, no glow, no glass."
     ],
     "rules": [
       {
-        "name": "The Red Means Act Rule",
-        "body": "Fire red as a fill belongs to the title bar and the one primary action in a menu or sheet. Red text means the creator has to act or that something broke. It never decorates.",
+        "name": "The One Lamp Rule",
+        "body": "Amber marks the single place the creator acts next. It never decorates, never marks running work, and in the Up next queue only the first topic's score is amber; scores from the second topic on are Sage.",
         "section": "colors"
       },
       {
-        "name": "The Wash Means Broken Rule",
-        "body": "Flagged status (stalled, error or an error note) always gets the Ember Wash pill, and a flagged tile gets the red badge. \"Your turn\" gets the cursor or the gold badge, never the wash. A failure must never look like a job that is simply waiting.",
+        "name": "The State Has One Colour Rule",
+        "body": "Cyan is running, green is posted, coral is stopped, amber is your turn. A job's state text, track and step labels always share one of these four, chosen by the same tone function; a stopped or error-noted job never reads as merely waiting.",
         "section": "colors"
       },
       {
-        "name": "The Light On Slate Rule",
-        "body": "On the slate panel, every role shifts to a light tone: white for text and links, Turn Gold for your turn, Delete Blush for Delete. The Ember Wash pill stays as it is and drops its glyph shadow.",
-        "section": "colors"
-      },
-      {
-        "name": "The Clear Glyph Rule",
-        "body": "Text always uses the Pixel Clear stack, so digits and C/c come from a face that draws them unambiguously. Never set Pixelify Sans alone on text that shows numbers.",
+        "name": "The One Serif Rule",
+        "body": "Georgia appears only in the wordmark, because it is the banner's lettering. Headings, numbers and labels stay in Segoe UI.",
         "section": "typography"
       },
       {
-        "name": "The Ramp Rule",
-        "body": "Sizes come from 36, 26, 21, 18, 16 and 15. Only the breakpoint steps (29, 22, 12) are added. Do not add sizes in between.",
+        "name": "The Data Gets Mono Rule",
+        "body": "Monospace is for timestamped machine output (the activity log) and nothing else.",
         "section": "typography"
       },
       {
-        "name": "The Outlined Title Rule",
-        "body": "Box titles use eight 2px hard text shadows to form a 1-pixel-art outline: gold on ink on the strip, and ink on white on the plank. This outline is reserved for box titles.",
-        "section": "typography"
-      },
-      {
-        "name": "The Pixel Depth Rule",
-        "body": "Every shadow has a blur radius of 0 and whole-pixel offsets.",
+        "name": "The Tone Not Shadow Rule",
+        "body": "Lift a surface by stepping it one tone lighter and giving it a 1px line, never by shadow, glow or blur.",
         "section": "elevation"
-      },
-      {
-        "name": "The Drawn Corner Rule",
-        "body": "Never use `border-radius` to round anything. Draw the step into the nine-slice asset.",
-        "section": "shapes"
       }
     ],
     "dos": [
-      "**Do** put home content in the PC box grammar: data panel left, pills top right, plank with arrows, then the grass box of tiles. Put job-page content in framed dialog boxes on the grass ground.",
-      "**Do** open new home forms as `:target` sheets inside the data panel, with the strip header and a Close link, and show the matching pill pressed.",
-      "**Do** show every job's stage as the six-segment EXP bar (mini, regular or big) using the defined done, now, work, err and off states.",
-      "**Do** mark a waiting tile with the gold badge and a broken one with the red badge, and keep the tip status in the same you/bad/now grammar.",
-      "**Do** step all motion with `steps()` (march 0.8s steps(8), bob 0.8s steps(2), nudge 1s steps(2), blink 1s steps(2)), with 3px travel, and stop it under `prefers-reduced-motion: reduce`.",
-      "**Do** draw new ornaments, frames and icons as original `crispEdges` SVG in this palette, served from `/static/`.",
-      "**Do** set all text in the Pixel Clear stack with `font-synthesis-weight: none`."
+      "**Do** keep amber for the creator's next action only: the Your turn count, primary/go buttons, the next topic and its score, focus and selection.",
+      "**Do** colour every job state through the same four tones (amber you, cyan running, green posted, coral stopped) on its text, track and stepper together.",
+      "**Do** build depth from the teal surface steps and 1px lines.",
+      "**Do** use native `<details>` for disclosure and confirmation (Delete, Edit list, New clips, Rejected); there is no JavaScript.",
+      "**Do** use radii between 8px and 12px for controls and containers.",
+      "**Do** give every button a label that names its action.",
+      "**Do** switch off the sweep and all transitions under `prefers-reduced-motion`."
     ],
     "donts": [
-      "**Don't** add JavaScript; the CSP blocks it. Use links, forms, `:target`, `:has()`, `<details>` and meta refresh.",
-      "**Don't** load fonts, images or styles from external hosts. The server stays on 127.0.0.1 only.",
-      "**Don't** use Nintendo or Pokémon names, trademarks, logos, character sprites or game font files. The handheld-RPG era is a material and layout reference, drawn fresh.",
-      "**Don't** round corners with `border-radius` or soften depth with blurred shadows.",
-      "**Don't** show a failure in plain red text without the Ember Wash pill or red badge, or put the wash on a job that is only waiting.",
-      "**Don't** use tweened or eased animation; the world moves in pixel steps.",
-      "**Don't** reintroduce the admin jobs table on the home page; jobs are stored items in a box."
+      "**Don't** load fonts, images or scripts from any external host; the dashboard serves only from 127.0.0.1 and the system fonts above.",
+      "**Don't** bring back a game theme: no pixel fonts, crisp-edge frames, sprites or wallpaper.",
+      "**Don't** use glow, glass, blur or drop shadows.",
+      "**Don't** box the board lanes; a lane is a heading over a rule.",
+      "**Don't** use Georgia anywhere but the wordmark.",
+      "**Don't** mark running work or decoration in amber."
     ]
   }
 }

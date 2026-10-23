@@ -187,6 +187,10 @@ def test_regen_notes_quota():
     try:
         runner.regen_scene(job, 2)
         assert "quota" in runner.read_note(job).lower() and not runner.is_busy(job)
+        assert "Scene 2 stopped: Cloudflare" in runner.read_log(job)[-1]  # the activity log says how it ended
+        runner.gen_images = lambda *a, **k: 1 / 0
+        runner.regen_scene(job, 3)
+        assert "Scene 3 failed: division by zero" in runner.read_log(job)[-1]
         runner.BUSY.add(job.name)
         runner.regen_scene(job, 2)
         assert runner.read_note(job).startswith("Busy")

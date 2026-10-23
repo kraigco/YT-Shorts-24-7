@@ -166,7 +166,8 @@ def test_scene_grid_and_regen():
 def test_retry_only_when_stalled():
     with dashboard() as (call, started, port):
         job = new_job("x")  # drafted with no script yet: stalled
-        assert "/retry" in call("GET", f"/job/{job.name}")[1].decode()
+        page = call("GET", f"/job/{job.name}")[1].decode()
+        assert "/retry" in page and "Retry runs this step again" in page  # the way out, not just the error
         call("POST", f"/job/{job.name}/retry", {})
         assert started == [(runner.advance, job)]
         (job / "script.txt").write_text("s")  # waiting for a human now, not stalled
@@ -469,32 +470,30 @@ def test_suggest_topics():
             web.p.suggest_topics = orig
 
 
-def test_pc_box_home():
+def test_studio_board():
     with dashboard() as (call, started, port):
         waiting, done, gone = new_job("<b>Wait</b>"), new_job("Done one"), new_job("Gone one")
         (waiting / "script.txt").write_text("s")
+        (waiting / "scenes").mkdir()
+        (waiting / "scenes" / "01.png").write_bytes(b"png")
         set_status(done, "done")
         set_status(gone, "rejected")
         busy = new_job("Busy one")
+        runner.TOPICS.write_text("Tunguska event: the sky exploded [82% viral]\nPlain topic\n", encoding="utf-8")
         runner.BUSY.add(busy.name)
         try:
             home = call("GET", "/")[1].decode()
-            turn = call("GET", "/?box=turn")[1].decode()
-            posted = call("GET", f"/?box=posted&job={done.name}")[1].decode()
-            working = call("GET", "/?box=busy")[1].decode()
-            odd = call("GET", "/?box=zzz&job=..%2Fx")[1].decode()
         finally:
             runner.BUSY.discard(busy.name)
-        names = lambda page: re.findall(r'class="pick" href="/\?box=\w+&amp;job=([\w-]+)"', page)
-        assert sorted(names(home)) == sorted(j.name for j in (waiting, done, gone, busy))
-        assert names(turn) == [waiting.name] and names(posted) == [done.name] and names(working) == [busy.name]
-        assert "&lt;b&gt;Wait&lt;/b&gt;" in turn and "<b>Wait" not in turn
-        assert f'class="open" href="/job/{waiting.name}"' in turn  # phones open the job straight from the list
-        assert f'href="/job/{done.name}"' in posted and f'action="/job/{done.name}/delete"' in posted
-        assert 'href="/?box=busy"' in turn and 'href="/?box=all"' in turn  # arrows: next and previous box
-        assert names(odd) == names(home)  # an unknown box and a bad job name fall back to All and the first job
-        for sheet in ("story", "topics", "clips"):
-            assert f'id="{sheet}"' in home and f'href="#{sheet}"' in home, sheet
+        column = lambda cid: re.findall(r'<a href="/job/([\w-]+)"', home.split(f'id="{cid}"')[1].split("</section>")[0])
+        assert column("turn") == [waiting.name] and column("busy") == [busy.name]
+        assert column("done") == [done.name, gone.name]  # rejected jobs sit folded under the posted ones
+        assert "&lt;b&gt;Wait&lt;/b&gt;" in home and "<b>Wait" not in home
+        assert f'src="/files/{waiting.name}/scenes/01.png?v=' in home  # a story's first scene is its thumbnail
+        assert "<b>Tunguska event</b>" in home and ">82%<" in home and "<b>Plain topic</b>" in home
+        assert "[82% viral]" in home.split('name="topics"')[1]  # the raw line stays editable
+        assert 'action="/new"' in home and 'formaction="/topics/suggest"' in home and 'id="clips"' in home
+        assert "/static/" not in home  # nothing to fetch: icons are inline, fonts are the system's
 
 
 def test_delete_from_list():
@@ -512,15 +511,6 @@ def test_delete_from_list():
         resp, _ = call("POST", f"/job/{gone.name}/delete", {})
         assert resp.status == 303 and resp.getheader("Location") == "/" and not gone.exists()
         assert runner.jobs() == [active]
-
-
-def test_static_assets_served_and_contained():
-    with dashboard() as (call, started, port):
-        resp, data = call("GET", "/static/pixelify-sans.woff2")
-        assert resp.status == 200 and resp.getheader("Content-Type") == "font/woff2" and data[:4] == b"wOF2"
-        assert call("GET", "/static/frame.svg")[0].getheader("Content-Type") == "image/svg+xml"
-        for path in ("/static/..%2Fweb.py", "/static/%2e%2e%2f.env", "/static/missing.svg", "/static/a/b.svg"):
-            assert call("GET", path)[0].status == 404, path
 
 
 if __name__ == "__main__":

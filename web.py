@@ -13,6 +13,7 @@ import threading
 import time
 import urllib.parse
 import webbrowser
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -21,10 +22,6 @@ import pipeline as p
 import runner
 
 JOB_NAME = re.compile(r"[0-9a-z-]+")
-STATIC = p.ROOT / "static"
-mimetypes.add_type("font/woff2", ".woff2")
-mimetypes.add_type("font/ttf", ".ttf")
-mimetypes.add_type("image/svg+xml", ".svg")
 # Checked before any filesystem call: no "..", "\", ":" or leading "/", so never a UNC path that leaks the NTLM hash.
 FILE_PATH = re.compile(r"[\w-]+(/[\w-]+)*\.\w+", re.ASCII)
 RANGE = re.compile(r"bytes=(\d+)-(\d*)")
@@ -41,239 +38,233 @@ NEXT_STATUS = {"approve_script": "script_ok", "approve_images": "images_ok", "re
 # No scripts at all, and no framing, so another site can't overlay the buttons (clickjacking).
 CSP = "default-src 'self'; style-src 'unsafe-inline'; script-src 'none'; frame-ancestors 'none'"
 CSS = """
-/* Pixelify draws 5 like S, 2 like Z and C/c like O/o: digits and C/c come from open-licence pixel faces that
-   match its weight: VT323 for regular text, Jersey 10 for bold. size-adjust brings them to Pixelify's cap height. */
-@font-face { font-family: "Pixel Clear"; src: url(/static/vt323.ttf) format("truetype"); font-weight: 400 500;
-             size-adjust: 130%; unicode-range: U+30-39, U+43, U+63; font-display: swap; }
-@font-face { font-family: "Pixel Clear"; src: url(/static/jersey10.ttf) format("truetype"); font-weight: 600 700;
-             size-adjust: 115%; unicode-range: U+30-39, U+43; font-display: swap; }
-@font-face { font-family: "Pixel Clear"; src: url(/static/jersey10.ttf) format("truetype"); font-weight: 600 700;
-             unicode-range: U+63; font-display: swap; }
-@font-face { font-family: "Pixelify Sans"; src: url(/static/pixelify-sans.woff2) format("woff2");
-             font-weight: 400 700; font-display: swap; }
 :root {
-  --ink: #383838; --ink-soft: #585850; --ink-shadow: #d8d0b8;
-  --ground: #b8e098; --dither: #a4d080; --panel: #fcfcf8; --fire-text: #b02410; --frame: #404858; --sky: #6890c8;
-  --fire: #d0301c; --fire-deep: #6a1408; --fire-pale: #f8c0b0;
-  --leaf: #2f7a1f; --leaf-bar: #58c838; --leaf-glint: #b8f088; --track: #50584c;
-  --sun: #f8c838; --sun-pale: #fff4c0;
+  color-scheme: dark;
+  --bg: #0d1719; --rail: #0a1315; --surface: #132225; --raised: #182b2f; --hover: #1f363b;
+  --line: #24393d; --line-strong: #34504f; --done: #5f8580;
+  --text: #e9efe9; --muted: #a3b5b0; --faint: #8fa39e;
+  --amber: #f2a43a; --amber-hi: #ffbe5c; --amber-ink: #241503; --amber-soft: rgba(242, 164, 58, 0.13);
+  --cyan: #5fd0cc; --cyan-dim: #2c6967; --green: #7fcf9b; --red: #f07a68; --red-soft: rgba(240, 122, 104, 0.12);
 }
-* { box-sizing: border-box; }
-html { min-height: 100%; background: var(--ground) url(/static/grass.svg) 0 0 / 12px 12px; }
-body { margin: 0; color: var(--ink); font: 400 18px/1.5 "Pixel Clear", "Pixelify Sans", "Segoe UI", sans-serif;
-       font-synthesis-weight: none;
-       text-shadow: 1px 1px 0 var(--ink-shadow); }
-::selection { background: var(--sun); color: var(--ink); text-shadow: none; }
-:focus-visible { outline: 3px solid var(--frame); outline-offset: 2px; }
-a { color: var(--ink); text-decoration-thickness: 2px; text-underline-offset: 4px; }
-a:hover { color: var(--fire-text); }
-h1, h2, h3 { font-weight: 700; line-height: 1.15; margin: 0 0 10px; text-wrap: balance; }
-h1 { font-size: 36px; } h2 { font-size: 26px; } h3 { font-size: 21px; }
-p { margin: 0 0 12px; }
-.bar { background: var(--fire); border-bottom: 4px solid var(--fire-deep);
-       box-shadow: inset 0 -4px 0 #e8603c; color: #fff; text-shadow: 2px 2px 0 var(--fire-deep); }
-.bar-in { max-width: 1180px; margin: 0 auto; padding: 14px 20px 16px; display: flex;
-          align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.bar a { color: #fff; text-decoration: none; font-size: 26px; font-weight: 700; letter-spacing: 0.04em; }
-.bar small { font-size: 15px; opacity: 0.9; }
-.wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px 48px; }
-.box { border-style: solid; border-width: 8px; border-image: url(/static/frame.svg) 4 fill / 8px stretch;
-       padding: 14px 18px; margin: 0 0 20px; min-width: 0; }
-.alert { border-image-source: url(/static/frame-alert.svg); }
-@media (max-width: 860px) { h1 { font-size: 29px; } }
-.hint { color: var(--ink-soft); font-size: 16px; }
-label { display: block; font-weight: 700; margin-bottom: 6px; }
-input[type=text], textarea, select { width: 100%; font: inherit; color: var(--ink); background: #fff; text-shadow: none;
-       border: 2px solid transparent; border-image: url(/static/btn.svg) 1 / 2px stretch; background-clip: padding-box;
-       border-radius: 0; padding: 8px 10px; caret-color: var(--fire); }
-textarea { resize: vertical; line-height: 1.45; }
-textarea[readonly], input[readonly] { background: var(--panel); }
-input[type=text]:focus, textarea:focus, select:focus { outline: 3px solid var(--sky); outline-offset: 0; }
-:is(input, textarea, select) + label { margin-top: 12px; }
-::placeholder { color: #6a655c; }
-.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; align-items: center; }
+* { box-sizing: border-box; scrollbar-color: #34504f transparent; }
+html { background: var(--bg); }
+body { margin: 0; color: var(--text); font: 400 16px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+::selection { background: var(--amber); color: var(--amber-ink); }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+a { color: inherit; text-underline-offset: 3px; }
+a:hover { color: var(--amber-hi); }
+h1, h2, h3 { margin: 0; font-weight: 600; line-height: 1.25; text-wrap: balance; }
+h1 { font-size: 28px; letter-spacing: -0.01em; } h2 { font-size: 17px; } h3 { font-size: 15px; }
+p { margin: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sprite { position: absolute; width: 0; height: 0; }
+.ico { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75;
+       stroke-linecap: round; stroke-linejoin: round; }
+.top { background: var(--rail); border-bottom: 1px solid var(--line); }
+.top-in { max-width: 1440px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; gap: 16px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: #f4e6c8; text-decoration: none;
+         font: 700 15px/1 Georgia, "Times New Roman", serif; letter-spacing: 0.16em; text-transform: uppercase; }
+.brand:hover { color: #fff3da; }
+.lamp { width: 24px; height: 24px; }
+.local { margin-left: auto; font-size: 13px; color: var(--faint); }
+.wrap { max-width: 1440px; margin: 0 auto; padding: 24px 24px 64px; }
+label { display: block; margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--muted); }
+:is(input, textarea, select) + label { margin-top: 14px; }
+input[type=text], textarea, select { width: 100%; font: inherit; color: var(--text); background: var(--rail);
+  border: 1px solid var(--line-strong); border-radius: 8px; padding: 9px 12px; caret-color: var(--amber); }
+textarea { resize: vertical; line-height: 1.55; }
+:is(input, textarea, select):hover { border-color: #46686a; }
+:is(input, textarea, select):focus { outline: none; border-color: var(--amber); box-shadow: 0 0 0 3px var(--amber-soft); }
+:is(input, textarea)[readonly] { background: var(--surface); }
+::placeholder { color: var(--faint); opacity: 1; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
 form.inline { display: inline; }
-button, .btn { display: inline-block; text-decoration: none; font: inherit; font-weight: 700; color: var(--ink); text-shadow: 1px 1px 0 var(--ink-shadow);
-         background: var(--panel) no-repeat 10px 50% / 7px 10px; background-clip: padding-box;
-         border: 2px solid transparent; border-image: url(/static/btn.svg) 1 / 2px stretch; border-radius: 0;
-         padding: 6px 22px; cursor: pointer; }
-button:hover, button:focus-visible, .btn:hover, .btn:focus-visible { background-color: var(--sun-pale); background-image: url(/static/cursor.svg); }
-button:active, .btn:active { transform: translateY(1px); }
-button.primary { background-color: var(--fire); color: #fff; border-image-source: url(/static/btn-fire.svg);
-                 text-shadow: 1px 1px 0 var(--fire-deep); }
-button.primary:hover, button.primary:focus-visible { background-color: #b02410;
-                 background-image: url(/static/cursor-light.svg); }
-button.go, .btn.go { background-color: var(--leaf); color: #fff; border-image-source: url(/static/btn-leaf.svg);
-            text-shadow: 1px 1px 0 #1a4a10; }
-button.go:hover, button.go:focus-visible, .btn.go:hover, .btn.go:focus-visible { color: #fff; background-color: #3a9028; background-image: url(/static/cursor-light.svg); }
-button.quiet { color: var(--fire-text); border-image-source: url(/static/btn-quiet.svg); }
-.menu .actions { margin-top: 0; }
-.menu button.primary, .menu button.go { background-image: url(/static/cursor-light.svg); }  /* the ▶ rests on the default */
-.menu:has(button:hover, button:focus-visible) :is(button.primary, button.go):not(:hover, :focus-visible) {
-  background-image: none; }  /* one cursor at a time */
-.menu .actions form:has(> button.quiet) { margin-left: auto; }  /* Reject is final: keep it away from the default */
-.stage { font-size: 15px; font-weight: 700; margin-top: 4px; }
-.now { font-size: 16px; }
-.you { color: var(--fire-text); font-weight: 700; }
-.you::before { content: ""; display: inline-block; width: 7px; height: 10px; margin-right: 8px;
-               background: url(/static/cursor.svg) no-repeat center / 7px 10px; }
-.bad { color: var(--fire-text); font-weight: 700; background: #ffe2d8; padding: 1px 6px;
-       -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.exp { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; height: 14px; padding: 2px;
-       background: var(--track); border: 2px solid var(--frame); border-radius: 0; min-width: 150px; }
-.exp i.err { background: linear-gradient(var(--fire-pale) 0 30%, #e04030 30%); }
-.exp i { display: block; background: #2c3328; }
-.exp i.done { background: linear-gradient(var(--leaf-glint) 0 30%, var(--leaf-bar) 30%); }
-.exp i.now { background: linear-gradient(var(--sun-pale) 0 30%, var(--sun) 30%); }
-.exp i.work { background: repeating-linear-gradient(90deg, var(--sun) 0 6px, var(--sun-pale) 6px 12px);
-              background-size: 24px 100%; animation: march 0.8s steps(8) infinite; }  /* 3px steps: travels, never flips */
-.exp.off i { background: #8a8478; }
-.exp.big { height: 22px; }
-.ticks { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; font-size: 15px; color: var(--ink-soft);
-         margin: 6px 0 0; padding: 0 4px; }
-.ticks .cur { color: var(--ink); font-weight: 700; }
-@keyframes march { to { background-position: 24px 0; } }
-.log { font: inherit; font-size: 16px; white-space: pre-wrap; margin: 0; font-variant-numeric: tabular-nums; }
-@media (max-width: 640px) {
-  .wrap { padding: 18px 12px 40px; } .box { padding: 10px 12px; } .bar a { font-size: 22px; }
-  .exp { min-width: 0; }
-  .ticks { font-size: 12px; } .ticks span { overflow: hidden; text-overflow: clip; }
-}
-.log .last { font-weight: 700; }
-.more { display: inline-block; width: 20px; height: 12px; margin-left: 6px; vertical-align: middle;
-        background: url(/static/next.svg) no-repeat center / 20px 12px; animation: blink 1s steps(2) infinite; }
-@keyframes blink { 50% { opacity: 0; } }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0 18px; }
-.grid .box { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
-.grid img { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border: 2px solid var(--frame); border-radius: 0;
-            background: var(--track); image-rendering: auto; }
-.grid p { margin: 0; font-size: 16px; }
-.grid video { width: 100%; max-height: none; aspect-ratio: 9 / 16; margin: 0; }
-.grid .dropped h3 { text-decoration: line-through; color: var(--ink-soft); }
-video { display: block; max-width: 100%; max-height: 72vh; margin: 0 auto 12px; border: 2px solid var(--frame);
-        border-radius: 0; background: #000; }
-.plate h1 { margin: 8px 0 4px; } .plate .hint { margin: 0; }
-.back { display: inline-block; padding-left: 22px; background: url(/static/cursor-left.svg)
-        no-repeat 0 50% / 7px 10px; }
-.empty { color: var(--ink-soft); padding: 18px 0; }
-.path { overflow-wrap: anywhere; }
-.del { margin-top: 6px; font-size: 15px; }
-.menu .del { margin: 0 0 0 auto; }
-.del summary { display: inline-block; list-style: none; cursor: pointer; color: var(--fire-text);
-               text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px;
+  font: inherit; font-size: 15px; font-weight: 600; line-height: 1; color: var(--text); background: var(--raised);
+  border: 1px solid var(--line-strong); border-radius: 8px; cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
+button:hover { background: var(--hover); border-color: #46686a; }
+button:active { transform: translateY(1px); }
+button.primary, button.go { color: var(--amber-ink); background: var(--amber); border-color: var(--amber); }
+button.primary:hover, button.go:hover { background: var(--amber-hi); border-color: var(--amber-hi); }
+button.quiet { color: var(--red); background: transparent; border-color: rgba(240, 122, 104, 0.45); }
+button.quiet:hover { color: #ffb3a6; background: var(--red-soft); border-color: var(--red); }
+.del summary { display: inline-flex; align-items: center; min-height: 40px; padding: 0 6px; list-style: none;
+  cursor: pointer; color: var(--red); font-size: 14px; font-weight: 600; }
 .del summary::-webkit-details-marker { display: none; }
-.del form { margin-top: 6px; } .del p { margin: 0 0 8px; font-size: 15px; }
-::-webkit-scrollbar { width: 14px; height: 14px; }
-::-webkit-scrollbar-track { background: var(--dither); }
-::-webkit-scrollbar-thumb { background: var(--sky); border: 3px solid var(--dither); }
-/* Home: the PC box. Peach wallpaper, a slate data panel, pills, a box plank and a grass box of job icons. */
-html:has(.pc) { background: #f5d3c9 url(/static/wall.svg) 0 0 / 16px 16px; }
-.pc { display: grid; grid-template-columns: 320px minmax(0, 1fr); grid-template-areas: "data pills" "data box";
-      grid-template-rows: auto 1fr; gap: 14px 22px; align-items: start; }
-.data { grid-area: data; border: 8px solid transparent; border-image: url(/static/panel.svg) 4 fill / 8px stretch;
-        color: #fff; text-shadow: 2px 2px 0 #2c3040; padding-bottom: 16px; min-width: 0; }
-.strip { height: 40px; display: flex; align-items: center; justify-content: center; margin: 0 0 14px;
-         background: url(/static/strip.svg) repeat-x 0 0 / 16px 40px; }
-.strip h2 { margin: 0; font-size: 26px; letter-spacing: 0.08em; text-transform: uppercase; color: #f8e068;
-            text-shadow: 2px 0 #383838, -2px 0 #383838, 0 2px #383838, 0 -2px #383838, 2px 2px 0 #383838,
-            -2px -2px 0 #383838, 2px -2px 0 #383838, -2px 2px 0 #383838; }
-.portrait { width: 200px; height: 200px; margin: 0 auto 14px; display: grid; place-items: center;
-            border: 6px solid transparent; border-image: url(/static/portrait.svg) 3 / 6px;
-            background: #c8e0f8 url(/static/checker.svg) 0 0 / 16px 16px; background-clip: padding-box; }
-.portrait .ico { width: 160px; height: 160px; }
-.data .info { padding: 0 16px; }
-.data h3 { font-size: 21px; margin: 0 0 4px; overflow-wrap: anywhere; }
-.data a { color: #fff; }
-.data a:hover { color: #ffe9a0; }
-.data .kind, .data .hint { color: #fff; font-size: 16px; }
-.data .kind { margin: 0 0 10px; }
-.data .lv { font-size: 15px; font-weight: 700; margin: 0 0 6px; }
-.data .exp { margin: 0 0 10px; }
-.data .you { color: #ffe070; }
-.data .you::before { background-image: url(/static/cursor-light.svg); }
-.data .bad { text-shadow: none; }
-.data .del summary { color: #ffd2c4; }
-.data .close { margin: 14px 0 0; font-size: 16px; }
-.sheet { display: none; scroll-margin-top: 240px; }  /* the panel sits at the top: opening a sheet must not scroll */
-.sheet:target, .sheet.open { display: block; }
-.data:has(.sheet:target, .sheet.open) .card { display: none; }
-.pills { grid-area: pills; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px 12px; }
-.pill { border: 8px solid transparent; border-image: url(/static/pill-green.svg) 4 fill / 8px stretch;
-        padding: 0 16px; font-size: 18px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
-        text-align: center; text-decoration: none; color: #fff; text-shadow: 2px 2px 0 #1a4a14; }
-.pill.sun { text-shadow: 2px 2px 0 #4a3604; border-image-source: url(/static/pill-sun.svg); }
-.pill.blue { text-shadow: 2px 2px 0 #183c70; border-image-source: url(/static/pill-blue.svg); }
-.pill:hover, .pill:focus-visible { color: #fff; filter: brightness(1.12); }
-.pill:active, .pc:has(#story:target) [href="#story"], .pc:has(#topics:target, #topics.open) [href="#topics"],
-.pc:has(#clips:target, #clips.open) [href="#clips"] { transform: translateY(2px); filter: brightness(0.92); }
-.pcbox { grid-area: box; min-width: 0; }
-.boxbar { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 10px; margin: 0 0 10px; }
-.arrow { display: block; height: 44px; background: url(/static/arrow-r.svg) no-repeat center / 18px 28px;
-         animation: nudge 1s steps(2) infinite; }
-.arrow.l { background-image: url(/static/arrow-l.svg); animation-name: nudge-back; }
-@keyframes nudge { 50% { transform: translateX(3px); } }
-@keyframes nudge-back { 50% { transform: translateX(-3px); } }
-.plank { height: 66px; display: grid; place-items: center; border: 8px solid transparent;
-         border-image: url(/static/plank.svg) 4 / 8px; background: #b4e48c url(/static/bushes.svg) repeat-x left bottom / 16px 32px;
-         background-clip: padding-box; }
-.boxname { font-size: 26px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #303030;
-           text-decoration: none; text-shadow: 2px 0 #fff, -2px 0 #fff, 0 2px #fff, 0 -2px #fff, 2px 2px #fff,
-           -2px -2px #fff, 2px -2px #fff, -2px 2px #fff; }
-.boxname:hover { color: #303030; }
-.boxname small { font-size: 18px; margin-left: 6px; }
-.boxbody { min-height: 440px; padding: 18px 10px 14px; border: 12px solid transparent;
-           border-image: url(/static/boxframe.svg) 4 / 12px; background: #8ccf5c url(/static/grassbox.svg) 0 0 / 32px 32px;
-           background-clip: padding-box; }
-.boxbody .empty { color: #1f4a14; font-weight: 700; text-align: center; padding: 150px 0; text-shadow: 1px 1px 0 #b0e688; }
-.tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px 4px; }
-.tile a { position: relative; display: grid; justify-items: center; gap: 6px; padding: 16px 4px 6px;
-          color: var(--ink); text-decoration: none; border: 4px solid transparent; }
-.tile.sel .pick { border-image: url(/static/slot.svg) 2 fill / 4px; }
-.tile .open { display: none; }
-.tile .ico { width: 64px; height: 64px; }
-.tile a:hover .ico, .tile a:focus-visible .ico { transform: translateY(-3px); }
-.tile a:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
-.tile.sel .pick::before { content: ""; position: absolute; z-index: 1; top: -24px; left: calc(50% - 16px); width: 32px;
-                          height: 34px; background: url(/static/hand.svg) no-repeat center / 32px 34px;
-                          animation: bob 0.8s steps(2) infinite; }
-.mark { position: absolute; top: 12px; left: calc(50% + 20px); width: 16px; height: 18px;
-        background: url(/static/badge-you.svg) no-repeat center / 16px 18px; }
-.mark.bad { background-image: url(/static/badge-bad.svg); }
-@keyframes bob { 50% { transform: translateY(3px); } }
-.tile.off .ico { filter: grayscale(1); opacity: 0.6; }
-.tip { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.pick:is(:hover, :focus-visible) .tip { z-index: 2; top: calc(100% - 4px);  /* below: the plank stays readable */ left: 50%; transform: translateX(-50%);
-  display: grid; gap: 2px; width: max-content; max-width: 240px; height: auto; overflow: visible; clip-path: none;
-  white-space: normal; padding: 5px 10px; text-align: center; background: var(--panel); border: 2px solid var(--frame);
-  box-shadow: inset 0 0 0 2px var(--sky); }  /* name and status, as the cursor points at the item */
-.tip .tname { font-size: 16px; font-weight: 700; } .tip .tstat { font-size: 15px; }
-.tip .you::before { display: none; }
-.exp.mini { width: 66px; height: 9px; min-width: 0; padding: 1px; gap: 1px; border-width: 1px; }
-@media (max-width: 1060px) { .pc { grid-template-columns: 280px minmax(0, 1fr); }
-  .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (max-width: 720px) {
-  .pc { grid-template-columns: minmax(0, 1fr); grid-template-areas: "pills" "box" "data"; }
-  .pills { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .pill { font-size: 15px; letter-spacing: 0; padding: 0 2px; } .pill .wide { display: none; }
-  .sheet { scroll-margin-top: 12px; }
-  .boxbody { min-height: 0; padding: 8px 6px; } .boxbody .empty { padding: 40px 0; }
-  .boxname { font-size: 21px; } .plank { height: 56px; }
-  .tiles { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .tile .pick { display: none; }
-  .tile .open { display: grid; grid-template-columns: 48px minmax(0, 1fr); grid-template-areas: "ico name" "ico stat" "ico bar";
-                justify-items: start; column-gap: 12px; row-gap: 2px; padding: 8px 10px;
-                background: #f6fbec; border: 2px solid #5a9a3a; }
-  .tile .open .ico { grid-area: ico; width: 48px; height: 48px; align-self: center; }
-  .tile .open .tip { display: contents; white-space: normal; }
-  .tile .open .mark { top: 6px; left: 34px; }
-  .tile .open .tname { grid-area: name; font-weight: 700; overflow-wrap: anywhere; }
-  .tile .open .tstat { grid-area: stat; font-size: 15px; }
-  .tile .open .exp { grid-area: bar; width: 100%; max-width: 200px; }
-  .portrait { width: 160px; height: 160px; } .portrait .ico { width: 128px; height: 128px; }
+.del summary:hover { color: #ffb3a6; text-decoration: underline; }
+.del form { display: grid; gap: 10px; justify-items: start; margin: 2px 0 6px; }
+.del p { font-size: 13px; color: var(--muted); max-width: 36ch; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; min-width: 0; }
+.hint { color: var(--muted); font-size: 14px; }
+h2 + .hint { margin-top: 4px; }
+.empty { color: var(--faint); font-size: 14px; padding: 10px 4px 6px; }
+.alert { padding: 12px 14px; border-radius: 10px; background: var(--red-soft); border: 1px solid rgba(240, 122, 104, 0.4);
+         color: #ffd6cf; overflow-wrap: anywhere; }
+.notice { padding: 12px 14px; border-radius: 10px; background: var(--amber-soft); border: 1px solid rgba(242, 164, 58, 0.35);
+          color: #f8dcb0; font-size: 14px; }
+.path { color: var(--text); overflow-wrap: anywhere; }
+.after { margin-top: 12px; }
+.you { color: var(--amber); } .work { color: var(--cyan); } .bad { color: var(--red); } .ok { color: var(--green); }
+.off { color: var(--faint); }
+/* Home: a review board (Your turn, Working, Done) and a rail for planning. */
+.studio { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
+.start { display: flex; align-items: center; gap: 10px; margin: 0 0 20px; padding: 12px 12px 12px 18px;
+         background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.start label { margin: 0; font-size: 16px; color: var(--text); white-space: nowrap; }
+.start input { flex: 1; min-width: 0; }
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.col { min-width: 0; }  /* a lane is a heading over its cards, not a box around them */
+.col-head { display: flex; align-items: center; gap: 8px; padding: 2px 2px 12px; border-bottom: 1px solid var(--line);
+            margin-bottom: 12px; }
+.col-head h2 { font-size: 16px; }
+.count { min-width: 26px; padding: 2px 8px; border-radius: 99px; background: var(--raised); color: var(--muted);
+         font-size: 13px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.count.on { background: var(--amber); color: var(--amber-ink); }
+.cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.card { background: var(--raised); border: 1px solid var(--line); border-radius: 10px;
+        transition: background-color 0.15s, border-color 0.15s; }
+.card:hover { background: var(--hover); border-color: var(--line-strong); }
+.card > a { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 12px; padding: 10px; border-radius: 10px;
+            color: inherit; text-decoration: none; }
+.thumb { display: grid; place-items: center; width: 54px; height: 96px; border-radius: 6px; object-fit: cover;
+         background: var(--rail); color: var(--faint); }
+.card-body { display: grid; align-content: start; gap: 5px; min-width: 0; }
+.card h3 { overflow-wrap: anywhere; }
+.card .state { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+               font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.meta { font-size: 13px; color: var(--faint); }
+.card .del { padding: 0 10px 4px 76px; }
+.card .del summary { min-height: 30px; padding: 0; color: var(--faint); font-size: 13px; }
+.card .del summary:hover, .card .del[open] summary { color: var(--red); }
+.card.off .thumb { opacity: 0.55; filter: grayscale(1); }
+.folded { margin-top: 10px; }
+.folded > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 4px; cursor: pointer;
+                    list-style: none; color: var(--muted); font-size: 14px; font-weight: 600; }
+.folded > summary::-webkit-details-marker { display: none; }
+.folded > summary::before { content: ""; width: 7px; height: 7px; margin: 0 3px; border: solid currentColor;
+                            border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform 0.15s; }
+.folded[open] > summary::before { transform: rotate(45deg); }
+.folded > summary:hover { color: var(--text); }
+/* The pipeline's six steps: amber where you act, a cyan sweep while a step runs, coral when stopped. */
+.track { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; margin: 3px 0 1px; }
+.track i { height: 4px; border-radius: 2px; background: var(--line-strong); }
+.track i.done, .steps .done::before { background: var(--done); }
+.track.you i.now, .steps.you .now::before { background: var(--amber); }
+.track.bad i.now, .steps.bad .now::before { background: var(--red); }
+.track.work i.now, .steps.work .now::before {
+  background: linear-gradient(90deg, var(--cyan-dim) 0 25%, var(--cyan) 50%, var(--cyan-dim) 75% 100%) 0 0 / 300% 100%;
+  animation: sweep 1.6s linear infinite; }
+.track.ok i, .steps.ok li::before { background: var(--green); }
+.track.off i, .steps.off li::before { background: var(--line); }
+@keyframes sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.rail { display: grid; gap: 16px; }
+.queue { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 2px; counter-reset: q; }
+.queue li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: baseline;
+            padding: 8px; border-radius: 8px; counter-increment: q; }
+.queue li::before { content: counter(q); color: var(--faint); font-size: 13px; text-align: right;
+                    font-variant-numeric: tabular-nums; }
+.queue li:first-child { background: var(--amber-soft); }
+.queue b { font-weight: 600; overflow-wrap: anywhere; }
+.queue .hook { display: block; font-size: 13px; color: var(--muted); }
+.queue .when { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--amber); }
+.score { font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.queue li:first-child .score { color: var(--amber); }  /* amber only where the next thing happens */
+.queue + .hint { padding: 6px 8px 0; }
+.edit { margin-top: 10px; }
+.edit > summary { display: inline-flex; align-items: center; min-height: 36px; cursor: pointer; list-style: none;
+                  color: var(--text); font-size: 14px; font-weight: 600; text-decoration: underline;
+                  text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
+.edit > summary:hover { color: var(--amber-hi); text-decoration-color: currentColor; }
+.edit > summary::-webkit-details-marker, .fold > summary::-webkit-details-marker { display: none; }
+.edit textarea { margin-top: 4px; }
+.fold > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px;
+                  cursor: pointer; list-style: none; }
+.fold > summary .hint { grid-column: 1; }
+.fold > summary::after { content: ""; grid-column: 2; grid-row: 1 / span 2; width: 8px; height: 8px; margin-right: 4px;
+                         border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg);
+                         transition: transform 0.15s; }
+.fold[open] > summary { margin-bottom: 14px; }
+.fold[open] > summary::after { transform: rotate(-135deg); }
+.fold > summary:hover h2 { color: var(--amber-hi); }
+/* Job page: title, one progress card holding the next action, then the work and the activity log. */
+.job { max-width: 1180px; margin: 0 auto; display: grid; gap: 18px; }
+.back { display: inline-flex; align-items: center; gap: 4px; justify-self: start; min-height: 32px; color: var(--muted);
+        font-size: 14px; font-weight: 600; text-decoration: none; }
+.back .ico { width: 18px; height: 18px; }
+.job-head .meta { margin-top: 6px; }
+.status-card { display: grid; gap: 14px; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.steps li { display: grid; gap: 8px; min-width: 0; font-size: 13px; color: var(--faint); }
+.steps li::before { content: ""; height: 6px; border-radius: 3px; background: var(--line-strong); }
+.steps li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.steps .done { color: var(--muted); }
+.steps .now { color: var(--text); font-weight: 600; }
+.status { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.status-card .actions { margin-top: 0; }
+.status-card .actions > form:has(> button.quiet) { margin-left: auto; }
+.section-head { display: grid; gap: 4px; }
+.log { margin: 12px 0 0; color: var(--muted); font: 13px/1.7 "Cascadia Mono", Consolas, monospace;
+       white-space: pre-wrap; overflow-wrap: anywhere; }
+.log .last { color: var(--text); font-weight: 600; }
+.script { display: grid; grid-template-columns: minmax(0, 72ch) minmax(0, 1fr); gap: 12px 32px; align-items: start; }
+.script-head, .script textarea { grid-column: 1; }
+.script textarea { field-sizing: content; min-height: 16em; font-size: 17px; line-height: 1.65; }
+.script .words { grid-column: 2; grid-row: 2; padding-top: 10px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+.grid.clips { align-items: start; }
+.shot { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.shot img, .shot video { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px;
+                         background: var(--rail); }
+.shot .narr { font-size: 14px; color: var(--muted); }
+.shot form { margin-top: auto; }
+.shot .actions { margin-top: 10px; }
+.shot.dropped h3 { color: var(--faint); text-decoration: line-through; }
+video { display: block; width: 100%; max-height: 78vh; border-radius: 10px; background: #000; }
+.watch { display: grid; grid-template-columns: minmax(240px, 360px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.watch video { aspect-ratio: 9 / 16; }
+.watch h2 { margin-bottom: 14px; }
+.watch .notice { margin-top: 16px; }
+.solo { max-width: 400px; }
+@media (max-width: 1360px) { .studio { grid-template-columns: minmax(0, 1fr) 300px; } }
+@media (max-width: 1180px) {  /* below this the board needs the rail's width; the rail moves under it */
+  .studio { grid-template-columns: minmax(0, 1fr); }
+  .rail { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 }
-@media (prefers-reduced-motion: reduce) { .arrow, .tile.sel .pick::before { animation: none; } }
-@media (prefers-reduced-motion: reduce) { .exp i.work, .more { animation: none; } }
+@media (max-width: 900px) {
+  .board, .script { grid-template-columns: minmax(0, 1fr); }
+  .script .words { grid-column: 1; grid-row: auto; padding-top: 0; }
+}
+@media (max-width: 720px) {
+  .rail, .watch { grid-template-columns: minmax(0, 1fr); }
+  .watch video { max-height: 70vh; }
+}
+@media (max-width: 640px) {
+  .top-in { padding: 12px 16px; } .local { display: none; }
+  .wrap { padding: 16px 16px 48px; }
+  h1 { font-size: 24px; }
+  .start { flex-wrap: wrap; padding: 14px; }
+  .start label, .start input, .start button { flex: 1 0 100%; }
+  .steps li { font-size: 11px; }
+  .status { font-size: 17px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .track.work i.now, .steps.work .now::before { animation: none; }
+  * { transition: none !important; }
+}
 """
+# Drawn icons: a page for a story, a play frame for clips, a back chevron. Stroke styles come from .ico.
+SPRITE = ('<svg class="sprite" aria-hidden="true">'
+          '<symbol id="i-story" viewBox="0 0 24 24"><path d="M7 3.5h6.5L18 8v12.5H7z"/><path d="M13.5 3.5V8H18"/>'
+          '<path d="M10 12.5h5M10 16h5"/></symbol>'
+          '<symbol id="i-clip" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/>'
+          '<path d="M10.5 9.5v5l4.5-2.5z"/></symbol>'
+          '<symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></symbol></svg>')
+LAMP = ('<svg class="lamp" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#f4e6c8" stroke-width="1.5" '
+        'stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v2.5"/><path d="M9.5 4.5h5l1.5 3H8z"/>'
+        '<rect x="7.5" y="7.5" width="9" height="10" rx="2"/>'
+        '<rect x="10.25" y="10" width="3.5" height="5" rx="1.75" fill="#f2a43a" stroke="none"/>'
+        '<path d="M6.5 20.5h11M9 17.5v3M15 17.5v3"/></svg>')
 
 
 def esc(text: object) -> str:
@@ -307,13 +298,15 @@ def stages(job: Path) -> tuple[str, ...]:
     return CLIP_STAGES if clips.is_clip(job) else STAGES
 
 
-def page(body: str, refresh: int = 0) -> str:
+def page(body: str, refresh: int = 0, title: str = "") -> str:
     meta = f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""
-    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Shorts Studio</title>'
-            f'<meta name="viewport" content="width=device-width, initial-scale=1">{meta}<style>{CSS}</style></head>'
-            '<body><header class="bar"><div class="bar-in"><a href="/">SHORTS STUDIO</a>'
-            f'<small>Local dashboard, only this PC can open it</small></div></header><main class="wrap">{body}</main>'
-            "</body></html>")
+    name = f"{esc(title)} · Shorts Studio" if title else "Shorts Studio"
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            f'<title>{name}</title><meta name="viewport" content="width=device-width, initial-scale=1">{meta}'
+            f'<style>{CSS}</style></head><body>{SPRITE}<header class="top"><div class="top-in">'
+            f'<a class="brand" href="/">{LAMP}Shorts Studio</a>'
+            '<span class="local">Local · only this PC can open it</span></div></header>'
+            f'<main class="wrap">{body}</main></body></html>')
 
 
 def button(job: Path, action: str, label: str, kind: str = "") -> str:
@@ -368,148 +361,135 @@ def flagged(job: Path, state: str) -> bool:
     return state in ("stalled", "error") or (state != "busy" and bool(runner.read_note(job)))
 
 
-def text_class(job: Path, state: str) -> str:
-    return "bad" if flagged(job, state) else "you" if state == "you" else "now"
+def tone(job: Path, state: str) -> str:
+    """The colour a job's state reads in: you (amber), work (cyan), bad (coral), ok (posted) or off (rejected)."""
+    return "bad" if flagged(job, state) else {"busy": "work", "you": "you", "done": "ok", "rejected": "off"}[state]
 
 
-def exp_bar(job: Path, big: bool = False, mini: bool = False) -> str:
-    """The pipeline as an EXP bar: green is done, yellow is now (marching while it works), red is stopped."""
-    index, state = stage(job)
-    now = "work" if state == "busy" else "err" if flagged(job, state) else "now"
-    segs = "".join(f'<i class="{"done" if i < index else now if i == index else ""}"></i>' for i in range(6))
-    label = "Rejected" if index < 0 else "Posted" if index > 5 else f"Stage {index + 1} of 6: {stages(job)[index]}"
-    cls = "exp" + (" big" if big else "") + (" mini" if mini else "") + (" off" if index < 0 else "")
-    return f'<div class="{cls}" role="img" aria-label="{label}">{segs}</div>'
+def step_text(job: Path, index: int) -> str:
+    return "Rejected" if index < 0 else "Posted" if index > 5 else f"Step {index + 1} of 6: {stages(job)[index]}"
 
 
-BOXES = {"all": "All jobs", "turn": "Your turn", "busy": "Working", "posted": "Posted", "rejected": "Rejected"}
-TINTS = (("#d0301c", "#f8a088"), ("#2f8a1f", "#8cd868"), ("#2f64b8", "#98c4f4"),
-         ("#c08a0c", "#f8d860"), ("#7a3ea8", "#cba2f0"), ("#17807a", "#7cd8c8"))
-ICONS = (STATIC / "icons.svg").read_text(encoding="utf-8")  # <symbol>s the job icons <use>
+def day(job: Path) -> str:
+    """'Oct 24' from a job named 2026-10-24-…"""
+    try:
+        return date.fromisoformat(job.name[:10]).strftime("%b %d").replace(" 0", " ")
+    except ValueError:
+        return job.name
 
 
-def in_box(box: str, status: str, state: str) -> bool:
-    return {"all": True, "turn": state in ("you", "stalled", "error"), "busy": state == "busy",
-            "posted": status == "done", "rejected": status == "rejected"}[box]
-
-
-def icon(job: Path, cls: str = "ico") -> str:
-    """A scroll for a story, a clapperboard for clips, tinted per job so a full box still reads at a glance."""
-    a, b = TINTS[hashlib.sha256(job.name.encode()).digest()[0] % len(TINTS)]
-    kind = "clip" if clips.is_clip(job) else "story"
-    return f'<svg class="{cls}" viewBox="0 0 16 16" style="--a:{a};--b:{b}" aria-hidden="true"><use href="#i-{kind}"/></svg>'
+def track(job: Path, index: int, state: str) -> str:
+    segs = "".join("<i></i>" if i > index else f'<i class="{"done" if i < index else "now"}"></i>' for i in range(6))
+    return f'<div class="track {tone(job, state)}" role="img" aria-label="{step_text(job, index)}">{segs}</div>'
 
 
 def delete_form(job: Path) -> str:
     """<details> makes Delete a two-click action; with no script on the page, that is the confirm."""
     what = "including the source video" if clips.is_clip(job) else "including the video"
     return (f'<details class="del"><summary>Delete</summary><form method="post" action="/job/{job.name}/delete">'
-            f'<p class="hint">Removes the job and all its files, {what}. This can\'t be undone.</p>'
+            f'<p>Removes the job and all its files, {what}. This can\'t be undone.</p>'
             '<button class="quiet">Yes, delete</button></form></details>')
 
 
-def tile(job: Path, index: int, state: str, box: str, picked: bool) -> str:
-    """Two links: on a wide screen a click picks the job for the data panel; on a phone the list opens it."""
-    name = esc(read(job / "topic.txt") or job.name)
-    tone = text_class(job, state)
-    mark = f'<i class="mark {tone}" aria-hidden="true"></i>' if tone in ("you", "bad") else ""
-    body = (f'{icon(job)}{mark}<span class="tip"><span class="tname">{name}</span>'
-            f'<span class="tstat {tone}">{esc(status_text(job))}</span></span>{exp_bar(job, mini=True)}')
-    current = ' aria-current="true"' if picked else ""
-    return (f'<li class="tile{" sel" if picked else ""}{" off" if index < 0 else ""}">'
-            f'<a class="pick" href="/?box={box}&amp;job={job.name}"{current}>{body}</a>'
-            f'<a class="open" href="/job/{job.name}">{body}</a></li>')
+def card(job: Path, index: int, state: str) -> str:
+    """One job on the board: its first scene (or a story/clip icon), title, status, six-step track and date."""
+    kind, t = ("clip" if clips.is_clip(job) else "story"), tone(job, state)
+    shots = [] if kind == "clip" else p.scene_images(job)
+    thumb = (f'<img class="thumb" src="/files/{job.name}/scenes/{esc(shots[0].name)}?v={shots[0].stat().st_mtime_ns}" '
+             'alt="" width="54" height="96" loading="lazy">' if shots else
+             f'<span class="thumb"><svg class="ico" aria-hidden="true"><use href="#i-{kind}"/></svg></span>')
+    step = f" · {stages(job)[index]} {index + 1}/6" if 0 <= index <= 5 else ""
+    delete = delete_form(job) if runner.allowed("delete", p.get_status(job)) and state != "busy" else ""
+    return (f'<li class="card{" off" if t == "off" else ""}"><a href="/job/{job.name}">{thumb}<div class="card-body">'
+            f'<h3>{esc(read(job / "topic.txt") or job.name)}</h3><p class="state {t}">{esc(status_text(job))}</p>'
+            f'{track(job, index, state)}<p class="meta">{"Clips" if kind == "clip" else "Story"} · {day(job)}{step}</p>'
+            f'</div></a>{delete}</li>')
 
 
-def data_card(job: Path | None, index: int = 0, state: str = "") -> str:
-    head = '<div class="card"><div class="strip"><h2>Job data</h2></div>'
-    if job is None:
-        return (head + '<div class="portrait"></div><div class="info"><p>This box is empty.</p>'
-                '<p class="hint">Start a story with New story, or step to another box with the arrows.</p></div></div>')
-    level = "Rejected" if index < 0 else "Posted" if index > 5 else f"Stage {index + 1} of 6 · {stages(job)[index]}"
-    commands = f'<a class="btn go" href="/job/{job.name}">Open</a>'
-    if runner.allowed("delete", p.get_status(job)) and state != "busy":
-        commands += delete_form(job)
-    return (head + f'<div class="portrait">{icon(job, "ico big")}</div><div class="info">'
-            f'<h3><a href="/job/{job.name}">{esc(read(job / "topic.txt") or job.name)}</a></h3>'
-            f'<p class="kind">/{"Clips" if clips.is_clip(job) else "Story"} · {job.name[:10]}</p>'
-            f'<p class="lv">{level}</p>{exp_bar(job)}<p class="{text_class(job, state)}">{esc(status_text(job))}</p>'
-            f'<div class="actions">{commands}</div></div></div>')
+def column(cid: str, title: str, rows: list, empty: str, extra: str = "") -> str:
+    count = f'<span class="count{" on" if cid == "turn" and rows else ""}">{len(rows)}</span>'
+    body = f'<ul class="cards">{"".join(card(*r) for r in rows)}</ul>' if rows else f'<p class="empty">{empty}</p>'
+    return (f'<section class="col" id="{cid}" aria-labelledby="h-{cid}"><div class="col-head">'
+            f'<h2 id="h-{cid}">{title}</h2>{count}</div>{body}{extra}</section>')
 
 
-def sheet(sheet_id: str, title: str, body: str, opened: bool, close: str, form: str = "") -> str:
-    """A form that takes over the data panel when its pill's #anchor is the :target (or opened, after an error)."""
-    tag = "form" if form else "div"
-    return (f'<{tag} id="{sheet_id}" class="sheet{" open" if opened else ""}"{form}><div class="strip"><h2>{title}</h2>'
-            f'</div><div class="info">{body}<p class="close"><a href="{close}">Close</a></p></div></{tag}>')
+def queue(topics: str, daily: str) -> str:
+    """The daily topics as a list: title, hook and Gemini's virality guess; the first one starts next."""
+    lines = [l.strip() for l in topics.splitlines() if l.strip()]
+    items = []
+    for n, line in enumerate(lines[:8]):
+        m = re.search(r"\s*\[(\d{1,3})% viral\]$", line)
+        title, _, hook = (line[:m.start()] if m else line).partition(": ")
+        when = f'<span class="when">Starts next, at {daily}</span>' if n == 0 else ""
+        score = f'<span class="score" title="Gemini\'s guess, not a promise">{m[1]}%</span>' if m else ""
+        items.append(f'<li><span><b>{esc(title)}</b>{f"<span class=hook>{esc(hook)}</span>" if hook else ""}{when}'
+                     f'</span>{score}</li>')
+    more = f'<p class="hint">and {len(lines) - 8} more in the list</p>' if len(lines) > 8 else ""
+    return (f'<ol class="queue">{"".join(items)}</ol>{more}' if items else
+            '<p class="empty">No topics queued. Suggest a few, or add your own with Edit list.</p>')
 
 
-def clip_sheet(error: str, close: str) -> str:
+def topics_panel(unsaved: str | None, error: str) -> str:
+    topics = read(runner.TOPICS)
+    daily = esc(os.environ.get("DAILY_TIME") or "09:00")
+    notes = ("" if unsaved is None else f'<p class="alert">{esc(STALE_TOPICS)}</p>') + (
+        f'<p class="alert">{esc(error)}</p>' if error else "")
+    editing = " open" if unsaved is not None or error else ""
+    return (f'<section class="panel" id="topics" aria-labelledby="h-topics"><h2 id="h-topics">Up next</h2>'
+            f'<p class="hint">Each day at {daily} the first topic starts by itself.</p>{notes}{queue(topics, daily)}'
+            f'<form method="post" action="/topics"><input type="hidden" name="version" value="{fingerprint(topics)}">'
+            f'<details class="edit"{editing}><summary>Edit list</summary>'
+            '<textarea name="topics" rows="10" aria-label="Daily topics, one per line">'
+            f'{esc(topics if unsaved is None else unsaved)}</textarea>'
+            '<div class="actions"><button>Save list</button></div></details>'
+            '<div class="actions"><button formaction="/topics/suggest">Suggest 5 topics</button></div>'
+            '<p class="hint after">Suggest asks Gemini for fresh true stories, best first, in a few '
+            'seconds. The % is its guess at how well each could do, not a promise.</p></form></section>')
+
+
+def clip_panel(error: str) -> str:
     """Clip mode starts from a video the user dropped into the inbox folder, never from a typed path or URL."""
     files = clips.inbox_files()
     body = (f'<p class="hint">Only footage a clipping campaign gave you. Put the video file in '
-            f'<b class="path">{esc(clips.INBOX)}</b>, then <a href="/#clips">refresh</a>.</p>')
+            f'<b class="path">{esc(clips.INBOX)}</b>, then <a href="/">refresh</a>.</p>')
     if error:
-        body += f'<p class="bad">{esc(error)}</p>'
-    if not files:
-        return sheet("clips", "New clips", body, bool(error), close)
-    options = "".join(f'<option value="{esc(f)}">{esc(f)}</option>' for f in files)
-    body += (f'<label for="source">Video</label><select id="source" name="source">{options}</select>'
-             '<label for="layout">Layout</label><select id="layout" name="layout">'
-             '<option value="fit">Whole frame on a blurred background</option>'
-             '<option value="fill">Fill the screen (crops the sides)</option></select>'
-             '<label for="rules">Campaign rules (optional)</label>'
-             '<textarea id="rules" name="rules" rows="3" placeholder="What to clip, what is banned"></textarea>'
-             '<label for="extra">Add to every caption (optional)</label>'
-             '<input id="extra" type="text" name="extra" placeholder="#ad @creator">'
-             '<div class="actions"><button class="primary">Make clips</button></div>')
-    return sheet("clips", "New clips", body, bool(error), close, ' method="post" action="/clips"')
+        body += f'<p class="alert after">{esc(error)}</p>'
+    if files:
+        options = "".join(f'<option value="{esc(f)}">{esc(f)}</option>' for f in files)
+        body += ('<form class="after" method="post" action="/clips">'
+                 f'<label for="source">Video</label><select id="source" name="source">{options}</select>'
+                 '<label for="layout">Layout</label><select id="layout" name="layout">'
+                 '<option value="fit">Fit: whole frame, blurred sides</option>'
+                 '<option value="fill">Fill: crop the sides</option></select>'
+                 '<label for="rules">Campaign rules (optional)</label>'
+                 '<textarea id="rules" name="rules" rows="3" placeholder="What to clip, what is banned"></textarea>'
+                 '<label for="extra">Add to every caption (optional)</label>'
+                 '<input id="extra" type="text" name="extra" placeholder="#ad @creator">'
+                 '<div class="actions"><button class="primary">Make clips</button></div></form>')
+    ready = f"{len(files)} video{'s' if len(files) != 1 else ''} ready" if files else "From a campaign video"
+    return (f'<details class="panel fold" id="clips"{" open" if files or error else ""}><summary><h2>New clips</h2>'
+            f'<span class="hint">{ready}</span></summary>{body}</details>')
 
 
-def home(unsaved: str | None = None, clip_error: str = "", topics_error: str = "",
-         box: str = "all", selected: str = "") -> str:
-    """The PC box: jobs as icons in boxes (All jobs, Your turn, Working, Posted, Rejected), the picked job's data on
-    the left. unsaved: topics text that wasn't saved because topics.txt changed after the form was loaded."""
-    box = box if box in BOXES else "all"
-    jobs = [(j, *stage(j)) for j in runner.jobs()[::-1]]
-    shown = [(j, i, s) for j, i, s in jobs if in_box(box, p.get_status(j), s)]
-    picked = next((r for r in shown if r[0].name == selected), shown[0] if shown else None)
-    keys = list(BOXES)
-    back, ahead = keys[keys.index(box) - 1], keys[(keys.index(box) + 1) % len(keys)]
-    here = f"/?box={box}" + (f"&amp;job={picked[0].name}" if picked else "")
-    tiles = "".join(tile(j, i, s, box, j == picked[0]) for j, i, s in shown)
-    grid = f'<ul class="tiles">{tiles}</ul>' if shown else '<p class="empty">This box is empty.</p>'
-    topics = read(runner.TOPICS)
-    notes = ("" if unsaved is None else f'<p class="bad">{esc(STALE_TOPICS)}</p>') + (
-        f'<p class="bad">{esc(topics_error)}</p>' if topics_error else "")
-    daily = esc(os.environ.get("DAILY_TIME") or "09:00")
-    story = sheet("story", "New story",
-                  '<label for="topic">Topic</label>'
-                  '<input id="topic" type="text" name="topic" required placeholder="A legend, a mystery, a strange true story">'
-                  '<div class="actions"><button class="primary">Start</button></div>',
-                  False, here, ' method="post" action="/new"')
-    daily_topics = sheet("topics", "Daily topics",
-                         f'<p class="hint">One per line. Each day at {daily} the first one starts by itself.</p>{notes}'
-                         f'<input type="hidden" name="version" value="{fingerprint(topics)}">'
-                         '<textarea name="topics" rows="10" aria-label="Daily topics">'
-                         f'{esc(topics if unsaved is None else unsaved)}</textarea>'
-                         '<div class="actions"><button>Save topics</button>'
-                         '<button formaction="/topics/suggest">Suggest 5 topics</button></div>'
-                         '<p class="hint">Suggest asks Gemini for fresh true stories, best first; it takes a few seconds. '
-                         'The % is Gemini\'s guess at how well each could do, not a promise.</p>',
-                         unsaved is not None or bool(topics_error), here, ' method="post" action="/topics"')
+def home(unsaved: str | None = None, clip_error: str = "", topics_error: str = "") -> str:
+    """The review board (Your turn, Working, Done) with New story on top and topics and clip mode in the rail.
+    unsaved: topics text that wasn't saved because topics.txt changed after the form was loaded."""
+    rows = [(j, *stage(j)) for j in runner.jobs()[::-1]]
+    group = lambda *states: [r for r in rows if r[2] in states]  # noqa: E731
+    rejected = group("rejected")
+    folded = (f'<details class="folded"><summary>Rejected <span class="count">{len(rejected)}</span></summary>'
+              f'<ul class="cards">{"".join(card(*r) for r in rejected)}</ul></details>') if rejected else ""
+    board = (column("turn", "Your turn", group("you", "stalled", "error"),
+                    "Nothing needs you. Jobs land here when a script, images or a video are ready to review.")
+             + column("busy", "Working", group("busy"), "Nothing running. Scripts, images and renders run here by themselves.")
+             + column("done", "Done", group("done"), "Posted videos collect here.", folded))
     return page(  # no auto-refresh on home: it would wipe half-typed input
-        f'{ICONS}<div class="pc"><section id="data" class="data" aria-label="Job data">'
-        f'{data_card(*picked) if picked else data_card(None)}{story}{daily_topics}{clip_sheet(clip_error, here)}</section>'
-        '<nav class="pills" aria-label="Start or plan">'
-        '<a class="pill green" href="#story">New story</a>'
-        '<a class="pill sun" href="#topics"><span class="wide">Daily </span>topics</a>'
-        '<a class="pill blue" href="#clips">New clips</a></nav>'
-        f'<section class="pcbox" aria-label="{BOXES[box]}"><div class="boxbar">'
-        f'<a class="arrow l" href="/?box={back}" aria-label="Previous box: {BOXES[back]}"></a>'
-        f'<div class="plank"><a class="boxname" href="{here}" title="Refresh">{BOXES[box]} <small>{len(shown)}</small></a>'
-        f'</div><a class="arrow r" href="/?box={ahead}" aria-label="Next box: {BOXES[ahead]}"></a></div>'
-        f'<div class="boxbody">{grid}</div></section></div>')
+        '<h1 class="sr">Jobs</h1><div class="studio"><div>'
+        '<form class="start" method="post" action="/new"><label for="topic">New story</label>'
+        '<input id="topic" type="text" name="topic" required placeholder="A legend, a mystery, a strange true story">'
+        '<button class="primary">Start story</button></form>'
+        f'<div class="board">{board}</div></div><aside class="rail" aria-label="Plan">'
+        f'{topics_panel(unsaved, topics_error)}{clip_panel(clip_error)}</aside></div>')
 
 
 def scene_grid(job: Path) -> str:
@@ -519,11 +499,11 @@ def scene_grid(job: Path) -> str:
         img = images.get(f"{n:02d}")
         pic = (f'<img src="/files/{job.name}/scenes/{esc(img.name)}?v={img.stat().st_mtime_ns}" alt="Scene {n}">'
                if img else "")
-        cards.append(f'<div class="box">{pic}<h3>Scene {n}</h3><p>{esc(scene["narration"])}</p>'
+        cards.append(f'<article class="panel shot">{pic}<h3>Scene {n}</h3><p class="narr">{esc(scene["narration"])}</p>'
                      f'<form method="post" action="/job/{job.name}/regen"><input type="hidden" name="n" value="{n}">'
                      f'<label for="prompt{n}">Image prompt</label>'
                      f'<textarea id="prompt{n}" name="prompt" rows="5">{esc(scene["image_prompt"])}</textarea>'
-                     '<div class="actions"><button>Regenerate</button></div></form></div>')
+                     '<div class="actions"><button>Regenerate</button></div></form></article>')
     return f'<div class="grid">{"".join(cards)}</div>'
 
 
@@ -543,81 +523,91 @@ def clip_grid(job: Path, review: bool) -> str:
             body += (f'<label for="title{n}">Title</label>'
                      f'<input id="title{n}" type="text" readonly value="{esc(c["hook"])}">'
                      f'<label for="cap{n}">Caption</label>'
-                     f'<textarea id="cap{n}" readonly rows="5">{esc(clips.caption(job, n))}</textarea>')
+                     f'<textarea id="cap{n}" readonly rows="7">{esc(clips.caption(job, n))}</textarea>')
         label = "<button>Restore</button>" if dropped else '<button class="quiet">Drop</button>'
         toggle = (f'<form method="post" action="/job/{job.name}/drop"><input type="hidden" name="n" value="{n}">'
                   f'<div class="actions">{label}</div></form>') if review else ""
-        cards.append(f'<div class="box{" dropped" if dropped else ""}">'
-                     f'<h3>Clip {n} · {clips.mmss(c["start"])}–{clips.mmss(c["end"])}</h3>{body}{toggle}</div>')
+        cards.append(f'<article class="panel shot{" dropped" if dropped else ""}">'
+                     f'<h3>Clip {n} · {clips.mmss(c["start"])}–{clips.mmss(c["end"])}</h3>{body}{toggle}</article>')
     return f'<div class="grid clips">{"".join(cards)}</div>'
 
 
 def job_page(job: Path) -> str:
-    """Nameplate, stage dialog, then the command menu, so the next action is always in the first viewport."""
+    """Title, then one progress card holding the next action (always in the first viewport), then the work."""
     status, note = p.get_status(job), runner.read_note(job)
     busy, lines = runner.is_busy(job), runner.read_log(job)
     index, state = stage(job)
-    ticks = "".join(f'<span class="cur">{s}</span>' if i == index else f"<span>{s}</span>"
-                    for i, s in enumerate(stages(job)))
+    title, t = read(job / "topic.txt") or job.name, tone(job, state)
     line = esc(status_text(job))
+    actions, work, retry = [], [], False
     if busy:
         since = int(time.time() - (job / "log.txt").stat().st_mtime) if lines else 0
         line = f"Working: {esc(current_step(job) or 'starting…')} ({since} s)"
         if runner.cancelled(job):
             line = f"Stopping: finishing the current step first… ({since} s)"
-    head = [f'<div class="box plate"><a class="back" href="/">All jobs</a>'
-            f'<h1>{esc(read(job / "topic.txt") or job.name)}</h1><p class="hint">{esc(job.name)}</p></div>',
-            f'<div class="box">{exp_bar(job, big=True)}<div class="ticks">{ticks}</div>'
-            f'<p class="{text_class(job, state)}" style="margin:10px 0 0">{line}</p></div>']
-    tail = [f'<div class="box alert">{esc(note)}</div>'] if note else []
+        else:
+            actions.append(button(job, "cancel", "Cancel"))
+    else:
+        try:
+            if runner.stalled(job):
+                actions.append(button(job, "retry", "Retry", "go"))
+                retry = True
+            if status == "drafted" and (job / "script.txt").exists():
+                script = read(job / "script.txt")
+                work.append(f'<form id="script" class="panel script" method="post" action="/job/{job.name}/approve_script">'
+                            '<div class="script-head"><h2>Script</h2><p class="hint">Edit it freely. Approve sends it on '
+                            'to scene planning.</p></div>'
+                            f'<textarea name="script" rows="12" aria-label="Script">{esc(script)}</textarea>'
+                            f'<p class="meta words">{len(script.split())} words · aim for 130–160</p></form>')
+                actions[:0] = ['<button class="primary" form="script">Approve script</button>',
+                               f'<button form="script" formaction="/job/{job.name}/save_script">Save edits</button>']
+            elif status == "script_ok" and next_step(job) == "await_images":
+                work.append(scene_grid(job))
+                actions.insert(0, button(job, "approve_images", "Approve all images", "primary"))
+            elif status == "rendered":
+                work.append(f'<section class="panel watch"><div>{video(job)}</div><div><h2>Ready to post</h2>'
+                            '<label for="title">Title</label>'
+                            f'<input id="title" type="text" readonly value="{esc(p.post_title(job))}">'
+                            '<label for="caption">Caption</label>'
+                            f'<textarea id="caption" readonly rows="8">{esc(p.caption(job))}</textarea>'
+                            f'<p class="notice">{esc(REMINDER)}</p></div></section>')
+                actions.insert(0, button(job, "posted", "Mark posted", "go"))
+            elif status == "clips_ready":
+                work += ['<div class="section-head"><h2>Clips</h2><p class="hint">Watch each one and drop the weak '
+                         'ones. Pick again asks Gemini for new moments.</p></div>'
+                         f'<p class="notice">{esc(CLIP_REMINDER)}</p>', clip_grid(job, review=True)]
+                actions[:0] = [button(job, "posted", "Mark posted", "go"), button(job, "repick", "Pick again")]
+            elif status == "done" and (job / "moments.json").exists():
+                work.append(clip_grid(job, review=False))
+            elif status in ("done", "rejected") and (job / "video.mp4").exists():
+                work.append(f'<section class="panel solo">{video(job)}</section>')
+        except Exception as e:  # e.g. a corrupt scenes.json: say why, and keep Reject reachable
+            work = [f'<div class="alert">Can\'t show this step: {esc(repr(e))}</div>']
+            actions, retry = [button(job, "retry", "Retry", "go")], True
+        if runner.allowed("reject", status):
+            actions.append(button(job, "reject", "Reject", "quiet"))
+        if runner.allowed("delete", status):
+            actions.append(delete_form(job))
+    steps = "".join(f'<li class="done"><span>{s}</span></li>' if i < index else
+                    f'<li class="now" aria-current="step"><span>{s}</span></li>' if i == index else
+                    f"<li><span>{s}</span></li>" for i, s in enumerate(stages(job)))
+    kind = "Clips" if clips.is_clip(job) else "Story"
+    body = (f'<a class="back" href="/"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>All jobs</a>'
+            f'<header class="job-head"><h1>{esc(title)}</h1><p class="meta">{kind} · {esc(job.name)}</p></header>'
+            f'<section class="panel status-card" aria-label="Progress">'
+            f'<ol class="steps {t}" aria-label="{step_text(job, index)}">{steps}</ol><p class="status {t}">{line}</p>'
+            + ('<p class="hint">Retry runs this step again and keeps the finished work. If it fails the same way twice, '
+               'Reject the job and start the topic again.</p>' if retry else "")
+            + (f'<div class="actions">{"".join(actions)}</div>' if actions else "") + "</section>")
+    if note and busy:  # otherwise the status line already says it
+        body += f'<div class="alert">{esc(note)}</div>'
+    if not busy:
+        body += "".join(work)
     if lines:
         shown = [esc(l) for l in lines]
-        more = '<span class="more"></span>' if busy or state == "you" else ""
-        shown[-1] = f'<span class="last">{shown[-1]}</span>{more}'
-        tail.append(f'<div class="box"><h2>Progress</h2><pre class="log">{chr(10).join(shown)}</pre></div>')
-    if busy:
-        stop = "" if runner.cancelled(job) else button(job, "cancel", "Cancel")
-        menu = [f'<div class="box menu"><div class="actions">{stop}</div></div>'] if stop else []
-        return page("".join(head + menu + tail), refresh=5)
-    actions, work = [], []
-    try:
-        if runner.stalled(job):
-            actions.append(button(job, "retry", "Retry", "go"))
-        if status == "drafted" and (job / "script.txt").exists():
-            work.append(f'<form id="script" class="box" method="post" action="/job/{job.name}/approve_script">'
-                        '<h2>Script</h2><p class="hint">Edit it freely. Approve sends it on to scene planning.</p>'
-                        f'<textarea name="script" rows="14" aria-label="Script">{esc(read(job / "script.txt"))}</textarea>'
-                        '</form>')
-            actions[:0] = ['<button class="primary" form="script">Approve</button>',
-                           f'<button form="script" formaction="/job/{job.name}/save_script">Save</button>']
-        elif status == "script_ok" and next_step(job) == "await_images":
-            work.append(scene_grid(job))
-            actions.insert(0, button(job, "approve_images", "Approve all images", "primary"))
-        elif status == "rendered":
-            work.append(f'<div class="box"><h2>Video</h2>{video(job)}<label for="title">Title</label>'
-                        f'<input id="title" type="text" readonly value="{esc(p.post_title(job))}">'
-                        '<label for="caption">Caption</label>'
-                        f'<textarea id="caption" readonly rows="6">{esc(p.caption(job))}</textarea>'
-                        f'<p class="bad" style="margin:12px 0 0">{esc(REMINDER)}</p></div>')
-            actions.insert(0, button(job, "posted", "Mark posted", "go"))
-        elif status == "clips_ready":
-            work += ['<div class="box"><h2>Clips</h2><p class="hint">Watch each one and drop the weak ones. '
-                     'Pick again asks Gemini for new moments.</p>'
-                     f'<p class="bad" style="margin:0">{esc(CLIP_REMINDER)}</p></div>', clip_grid(job, review=True)]
-            actions[:0] = [button(job, "posted", "Mark posted", "go"), button(job, "repick", "Pick again")]
-        elif status == "done" and (job / "moments.json").exists():
-            work.append(clip_grid(job, review=False))
-        elif status in ("done", "rejected") and (job / "video.mp4").exists():
-            work.append(f'<div class="box">{video(job)}</div>')
-    except Exception as e:  # e.g. a corrupt scenes.json: say why, and keep Reject reachable
-        work = [f'<div class="box alert">Can\'t show this step: {esc(repr(e))}</div>']
-        actions = [button(job, "retry", "Retry", "go")]
-    if runner.allowed("reject", status):
-        actions.append(button(job, "reject", "Reject", "quiet"))
-    if runner.allowed("delete", status):
-        actions.append(delete_form(job))
-    menu = [f'<div class="box menu"><div class="actions">{"".join(actions)}</div></div>'] if actions else []
-    return page("".join(head + menu + tail + work))
+        shown[-1] = f'<span class="last">{shown[-1]}</span>'
+        body += f'<section class="panel"><h2>Activity</h2><pre class="log">{chr(10).join(shown)}</pre></section>'
+    return page(f'<div class="job">{body}</div>', refresh=5 if busy else 0, title=title)
 
 
 def act(job: Path, action: str, form: dict[str, str]) -> None:
@@ -690,14 +680,11 @@ class Handler(BaseHTTPRequestHandler):
     def get(self, parts: list[str]) -> None:
         job = find_job(parts[1]) if len(parts) > 1 else None
         if parts == [""]:
-            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-            self.send_html(home(box=query.get("box", ["all"])[0], selected=query.get("job", [""])[0]))
+            self.send_html(home())
         elif job and parts[0] == "job" and len(parts) == 2:
             self.send_html(job_page(job))
         elif job and parts[0] == "files" and len(parts) > 2:
             self.send_file(job, urllib.parse.unquote("/".join(parts[2:])))
-        elif parts[0] == "static" and len(parts) == 2:
-            self.send_file(STATIC, parts[1])
         else:
             self.send_error(404)
 
@@ -760,7 +747,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def send_file(self, base: Path, rel: str) -> None:
-        """Serve a file from inside base (a job folder or static/) only, honouring one byte range for video."""
+        """Serve a file from inside base (a job folder) only, honouring one byte range for video."""
         if not FILE_PATH.fullmatch(rel):
             return self.send_error(404)
         path = (base / rel).resolve()

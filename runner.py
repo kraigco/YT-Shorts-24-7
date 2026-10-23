@@ -185,8 +185,10 @@ def regen_scene(job: Path, n: int, prompt: str | None = None) -> None:
         log(job, f"Scene {n} done")
     except p.QuotaError as e:
         note(job, f"Scene {n}: {e}. Quota resets at 00:00 UTC.")
+        log(job, f"Scene {n} stopped: {e}")
     except Exception as e:
         note(job, f"Scene {n} failed: {e}")
+        log(job, f"Scene {n} failed: {e}")
     finally:
         _release(job)
 

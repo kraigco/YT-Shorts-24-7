@@ -68,7 +68,7 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
 - **Stop it:** double-click `stop_web.bat`. A running step stops too and resumes on the next start. (To watch the output in a console window instead of `dashboard.log`, run `wscript run_web.vbs console`.)
 - **To start it automatically at login,** press Win+R, type `shell:startup`, and put a shortcut to `run_web.vbs` in the folder that opens. No admin rights are needed, and unlike a scheduled task it has no 72-hour run limit.
 - **Topics:** start one now with the new-topic form on the dashboard, or add them to `topics.txt` (editable on the dashboard too), one per line. Once a day, at or after `DAILY_TIME`, the dashboard takes the next one. If the PC was off at that time, it catches up when the dashboard starts.
-- **Review each job on its page.** Click a job in the list:
+- **Review each job on its page.** The home page is a board: **Your turn** (needs you), **Working** (running by itself) and **Done**. Click a card:
   - **Script:** edit it if needed, then Approve or Reject.
   - **Scene images:** edit a scene's prompt and press Regenerate to redo it. Then Approve all images or Reject.
   - **Rendering:** the page shows progress. If the render fails, press Retry.

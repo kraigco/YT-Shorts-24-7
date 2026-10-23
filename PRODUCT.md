@@ -37,7 +37,7 @@ A local, $0 pipeline with human review gates built in (script, scene images, fin
 
 ## Brand Commitments
 
-- **Visual reference, set by the user:** the Game Boy Advance FireRed / LeafGreen era of handheld RPGs.
+- **Visual reference, set by the user (2026-10-24):** a clean, dark creator studio in the channel's colours (deep teal with warm amber, as on the Lantern Tales banner). No game theme; the earlier handheld-RPG look was retired at the user's request.
 - **Copy voice:** plain and direct; controls name their action.
 
 ## Evidence on Hand

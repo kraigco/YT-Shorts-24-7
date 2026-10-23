@@ -1,459 +1,307 @@
 ---
 name: Shorts Studio
-description: A local review dashboard for the Shorts pipeline, laid out like a handheld RPG's PC storage box.
+description: A local review board for the Shorts pipeline, in the Lantern Tales channel's night colours.
 colors:
-  wall-peach: "#f5d3c9"
-  wall-glint: "#fbe6de"
-  slate-panel: "#6a7290"
-  slate-edge: "#3a3e4e"
-  slate-light: "#a4acc4"
-  slate-shadow: "#2c3040"
-  strip-blue: "#96a0c0"
-  title-gold: "#f8e068"
-  turn-gold: "#ffe070"
-  delete-blush: "#ffd2c4"
-  portrait-sky: "#c8e0f8"
-  pill-green: "#2f7f28"
-  pill-green-deep: "#1a4a14"
-  pill-sun: "#8e6804"
-  pill-sun-deep: "#4a3604"
-  pill-blue: "#2a62b0"
-  pill-blue-deep: "#183c70"
-  plank-cream: "#f4e6a8"
-  plank-olive: "#6e6028"
-  bush-green: "#b4e48c"
-  box-grass: "#8ccf5c"
-  box-grass-dot: "#68a842"
-  boxframe-cream: "#f2eab8"
-  boxframe-olive: "#7c6c2c"
-  box-ink: "#1f4a14"
-  list-row: "#f6fbec"
-  list-row-edge: "#5a9a3a"
-  fire: "#d0301c"
-  fire-deep: "#6a1408"
-  fire-text: "#b02410"
-  fire-pale: "#f8c0b0"
-  ember-wash: "#ffe2d8"
-  leaf: "#2f7a1f"
-  leaf-hover: "#3a9028"
-  leaf-deep: "#1a4a10"
-  leaf-bar: "#58c838"
-  leaf-glint: "#b8f088"
-  sun: "#f8c838"
-  sun-pale: "#fff4c0"
-  sky: "#6890c8"
-  frame: "#404858"
-  ink: "#383838"
-  ink-soft: "#585850"
-  ink-shadow: "#d8d0b8"
-  panel: "#fcfcf8"
-  paper-white: "#ffffff"
-  ground: "#b8e098"
-  dither: "#a4d080"
-  track: "#50584c"
-  segment-empty: "#2c3328"
-  segment-err: "#e04030"
-  segment-off: "#8a8478"
+  ground: "#0d1719"
+  rail: "#0a1315"
+  surface: "#132225"
+  raised: "#182b2f"
+  hover: "#1f363b"
+  line: "#24393d"
+  line-strong: "#34504f"
+  line-hover: "#46686a"
+  done: "#5f8580"
+  text: "#e9efe9"
+  muted: "#a3b5b0"
+  faint: "#8fa39e"
+  amber: "#f2a43a"
+  amber-hi: "#ffbe5c"
+  amber-ink: "#241503"
+  amber-soft: "rgba(242, 164, 58, 0.13)"
+  cyan: "#5fd0cc"
+  cyan-dim: "#2c6967"
+  green: "#7fcf9b"
+  red: "#f07a68"
+  red-soft: "rgba(240, 122, 104, 0.12)"
+  lantern-cream: "#f4e6c8"
 typography:
-  display:
-    fontFamily: "Pixel Clear, Pixelify Sans, Segoe UI, sans-serif"
-    fontSize: "36px"
+  wordmark:
+    fontFamily: "Georgia, Times New Roman, serif"
+    fontSize: "15px"
     fontWeight: 700
-    lineHeight: 1.15
+    lineHeight: 1
+    letterSpacing: "0.16em"
   headline:
-    fontFamily: "Pixel Clear, Pixelify Sans, Segoe UI, sans-serif"
-    fontSize: "26px"
-    fontWeight: 700
-    lineHeight: 1.15
-  box-title:
-    fontFamily: "Pixel Clear, Pixelify Sans, Segoe UI, sans-serif"
-    fontSize: "26px"
-    fontWeight: 700
-    lineHeight: 1.15
-    letterSpacing: "0.08em"
+    fontFamily: "Segoe UI Variable Text, Segoe UI, system-ui, sans-serif"
+    fontSize: "28px"
+    fontWeight: 600
+    lineHeight: 1.25
+    letterSpacing: "-0.01em"
+  status:
+    fontFamily: "Segoe UI Variable Text, Segoe UI, system-ui, sans-serif"
+    fontSize: "18px"
+    fontWeight: 600
+    lineHeight: 1.25
   title:
-    fontFamily: "Pixel Clear, Pixelify Sans, Segoe UI, sans-serif"
-    fontSize: "21px"
-    fontWeight: 700
-    lineHeight: 1.15
+    fontFamily: "Segoe UI Variable Text, Segoe UI, system-ui, sans-serif"
+    fontSize: "17px"
+    fontWeight: 600
+    lineHeight: 1.25
+  lane:
+    fontFamily: "Segoe UI Variable Text, Segoe UI, system-ui, sans-serif"
+    fontSize: "16px"
+    fontWeight: 600
+    lineHeight: 1.25
+  card-title:
+    fontFamily: "Segoe UI Variable Text, Segoe UI, system-ui, sans-serif"
+    fontSize: "15px"
+    fontWeight: 600
+    lineHeight: 1.25
   body:
-    fontFamily: "Pixel Clear, Pixelify Sans, Segoe UI, sans-serif"
-    fontSize: "18px"
-    fontWeight: 400
-    lineHeight: 1.5
-  pill:
-    fontFamily: "Pixel Clear, Pixelify Sans, Segoe UI, sans-serif"
-    fontSize: "18px"
-    fontWeight: 700
-    lineHeight: 1.5
-    letterSpacing: "0.06em"
-  body-small:
-    fontFamily: "Pixel Clear, Pixelify Sans, Segoe UI, sans-serif"
+    fontFamily: "Segoe UI Variable Text, Segoe UI, system-ui, sans-serif"
     fontSize: "16px"
     fontWeight: 400
     lineHeight: 1.5
+  script:
+    fontFamily: "Segoe UI Variable Text, Segoe UI, system-ui, sans-serif"
+    fontSize: "17px"
+    fontWeight: 400
+    lineHeight: 1.65
   label:
-    fontFamily: "Pixel Clear, Pixelify Sans, Segoe UI, sans-serif"
-    fontSize: "15px"
-    fontWeight: 700
+    fontFamily: "Segoe UI Variable Text, Segoe UI, system-ui, sans-serif"
+    fontSize: "14px"
+    fontWeight: 600
     lineHeight: 1.5
+  meta:
+    fontFamily: "Segoe UI Variable Text, Segoe UI, system-ui, sans-serif"
+    fontSize: "13px"
+    fontWeight: 400
+    lineHeight: 1.5
+    fontFeature: "tnum"
+  log:
+    fontFamily: "Cascadia Mono, Consolas, monospace"
+    fontSize: "13px"
+    fontWeight: 400
+    lineHeight: 1.7
 rounded:
-  none: "0px"
+  thumb: "6px"
+  control: "8px"
+  card: "10px"
+  panel: "12px"
+  pill: "99px"
 spacing:
-  hair: "3px"
   xs: "6px"
   sm: "10px"
   md: "12px"
-  box-y: "14px"
-  box-x: "18px"
-  lg: "20px"
-  column: "22px"
+  lg: "16px"
   xl: "24px"
-  page-end: "48px"
 components:
-  pill-green:
-    backgroundColor: "{colors.pill-green}"
-    textColor: "{colors.paper-white}"
-    typography: "{typography.pill}"
-    rounded: "{rounded.none}"
+  button:
+    backgroundColor: "{colors.raised}"
+    textColor: "{colors.text}"
+    rounded: "{rounded.control}"
     padding: "0 16px"
-  pill-sun:
-    backgroundColor: "{colors.pill-sun}"
-    textColor: "{colors.paper-white}"
-    typography: "{typography.pill}"
-    rounded: "{rounded.none}"
-    padding: "0 16px"
-  pill-blue:
-    backgroundColor: "{colors.pill-blue}"
-    textColor: "{colors.paper-white}"
-    typography: "{typography.pill}"
-    rounded: "{rounded.none}"
-    padding: "0 16px"
-  data-panel:
-    backgroundColor: "{colors.slate-panel}"
-    textColor: "{colors.paper-white}"
-    rounded: "{rounded.none}"
-    width: "320px"
-  title-strip:
-    backgroundColor: "{colors.strip-blue}"
-    textColor: "{colors.title-gold}"
-    typography: "{typography.box-title}"
     height: "40px"
-  portrait:
-    backgroundColor: "{colors.portrait-sky}"
-    size: "200px"
-  box-plank:
-    backgroundColor: "{colors.bush-green}"
-    textColor: "{colors.ink}"
-    typography: "{typography.box-title}"
-    height: "66px"
-  box-arrow:
-    width: "44px"
-    height: "44px"
-  box-body:
-    backgroundColor: "{colors.box-grass}"
-    rounded: "{rounded.none}"
-    padding: "18px 10px 14px"
-  tile:
-    textColor: "{colors.ink}"
-    padding: "16px 4px 6px"
-    size: "64px"
-  tile-list-row:
-    backgroundColor: "{colors.list-row}"
-    textColor: "{colors.ink}"
-    padding: "8px 10px"
-  tip:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.ink}"
-    typography: "{typography.body-small}"
-    padding: "5px 10px"
-    width: "240px"
-  button-default:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.ink}"
-    typography: "{typography.body}"
-    rounded: "{rounded.none}"
-    padding: "6px 22px"
-  button-default-hover:
-    backgroundColor: "{colors.sun-pale}"
-    textColor: "{colors.ink}"
+  button-hover:
+    backgroundColor: "{colors.hover}"
   button-primary:
-    backgroundColor: "{colors.fire}"
-    textColor: "{colors.paper-white}"
-    typography: "{typography.body}"
-    rounded: "{rounded.none}"
-    padding: "6px 22px"
+    backgroundColor: "{colors.amber}"
+    textColor: "{colors.amber-ink}"
+    rounded: "{rounded.control}"
+    padding: "0 16px"
+    height: "40px"
   button-primary-hover:
-    backgroundColor: "{colors.fire-text}"
-    textColor: "{colors.paper-white}"
-  button-go:
-    backgroundColor: "{colors.leaf}"
-    textColor: "{colors.paper-white}"
-    typography: "{typography.body}"
-    rounded: "{rounded.none}"
-    padding: "6px 22px"
-  button-go-hover:
-    backgroundColor: "{colors.leaf-hover}"
-    textColor: "{colors.paper-white}"
+    backgroundColor: "{colors.amber-hi}"
   button-quiet:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.fire-text}"
-    typography: "{typography.body}"
-    rounded: "{rounded.none}"
-    padding: "6px 22px"
-  input-text:
-    backgroundColor: "{colors.paper-white}"
-    textColor: "{colors.ink}"
-    typography: "{typography.body}"
-    rounded: "{rounded.none}"
-    padding: "8px 10px"
-  dialog-box:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.none}"
-    padding: "14px 18px"
-  title-bar:
-    backgroundColor: "{colors.fire}"
-    textColor: "{colors.paper-white}"
-    typography: "{typography.headline}"
-    padding: "14px 20px 16px"
-  exp-bar:
-    backgroundColor: "{colors.track}"
-    rounded: "{rounded.none}"
-    padding: "2px"
-    height: "14px"
-  exp-bar-big:
-    backgroundColor: "{colors.track}"
-    height: "22px"
-  exp-bar-mini:
-    backgroundColor: "{colors.track}"
-    padding: "1px"
-    width: "66px"
-    height: "9px"
-  status-bad:
-    backgroundColor: "{colors.ember-wash}"
-    textColor: "{colors.fire-text}"
-    padding: "1px 6px"
+    backgroundColor: "transparent"
+    textColor: "{colors.red}"
+    rounded: "{rounded.control}"
+    padding: "0 16px"
+    height: "40px"
+  button-quiet-hover:
+    backgroundColor: "{colors.red-soft}"
+  input:
+    backgroundColor: "{colors.rail}"
+    textColor: "{colors.text}"
+    rounded: "{rounded.control}"
+    padding: "9px 12px"
+  panel:
+    backgroundColor: "{colors.surface}"
+    rounded: "{rounded.panel}"
+    padding: "18px"
+  job-card:
+    backgroundColor: "{colors.raised}"
+    textColor: "{colors.text}"
+    rounded: "{rounded.card}"
+    padding: "10px"
+  job-card-hover:
+    backgroundColor: "{colors.hover}"
+  count:
+    backgroundColor: "{colors.raised}"
+    textColor: "{colors.muted}"
+    rounded: "{rounded.pill}"
+    padding: "2px 8px"
+  count-on:
+    backgroundColor: "{colors.amber}"
+    textColor: "{colors.amber-ink}"
+  header:
+    backgroundColor: "{colors.rail}"
+    padding: "14px 24px"
 ---
 
 # Design System: Shorts Studio
 
 ## Overview
 
-**Creative North Star: "The PC Storage Box"**
+**Creative North Star: "The Lantern-Lit Review Board"**
 
-The home page is a handheld RPG's PC storage box, the screen the user pinned with a screenshot. Jobs are the stored items, the job groups are boxes, and the picked item's details fill a slate data panel on the left. The scene has peach patterned wallpaper. Three rounded pixel pills sit top right, and an olive-and-cream plank carries the box name between two stepping arrows. Below it, a cream-framed grass box holds a 6-column grid of tinted pixel icons (a scroll for a story, a clapperboard for clips), each with a mini EXP bar. A bobbing hand points at the picked item. Pressing a pill turns the data panel into a form.
+A dark creator studio in the Lantern Tales channel's own colours: deep teal-black ground, two teal surface steps, 1px teal rules, and one warm amber that burns only where the creator has to act. The scene is dark because the creator reviews video at their PC; the dashboard should recede around the scene thumbnails, the stage tracks and the player.
 
-The job pages keep the earlier overworld-menu world: a dithered grass ground, a fire-red title bar, white dialog boxes with notched slate-and-sky frames, a command menu and the six-segment EXP bar. The two worlds share one font, one ink, the EXP bar, the status-text grammar and the button set. The title bar runs across every page, the home page included.
+The home is a board, not a table and not a game. Three lanes (Your turn, Working, Done) answer "what needs me, what is running" at a glance; each job card carries its own first scene as a 9:16 thumbnail. A rail beside the board holds planning: the Up next topic queue with its viral %, Suggest, and New clips. The job page is one progress card holding the next action, then the work, then the log. Density is moderate: 10px between cards, 16-24px between regions, everything a single click.
 
-Density stays low: one creator moves one or two jobs a day, and each screen answers what stage a job is at, what it is doing now, and what to press next. There is no JavaScript. Picking, box switching and the form sheets all work through links, `:target` and `:has()`, and all motion is CSS in whole-pixel steps. Every asset is original pixel art served from `/static/`. The game reference shapes materials and layout grammar only; no game's names, sprites, logos or fonts appear.
+The system is plain HTML forms with no JavaScript. Disclosure is native `<details>`; motion is limited to one running-state sweep and 0.15s colour transitions. The retired handheld-RPG pixel world (pixel fonts, crisp-edge SVG frames, grass and peach wallpaper) is gone and stays gone.
 
 **Key Characteristics:**
-- The home page sits on peach wallpaper (8×8 tile at 16px); job pages sit on dithered grass (12px tile).
-- Every frame is a nine-slice `crispEdges` SVG with stepped pixel corners. Nothing uses `border-radius`.
-- One composite pixel face, "Pixel Clear", falls back to Pixelify Sans for everything except digits and C/c.
-- Box titles use outlined lettering: gold on the slate strip, ink with a white outline on the plank.
-- The pointer has two forms: the bobbing hand over the picked tile on home, and the ▶ cursor on buttons on job pages.
-- The six-segment EXP bar comes in three sizes: mini on tiles, regular in the panel, big on job pages.
+- Teal-black ground with tonal surface steps; depth by tone and 1px lines, never shadow.
+- Amber means "you act here"; cyan running, green posted, coral stopped.
+- Segoe UI for the interface; the wordmark is the banner's own Georgia Bold caps.
+- The six-step stage track is the signature, repeated on every card and on the job page.
+- Gently rounded (8-12px), flat, no glow, no glass.
 
 ## Colors
 
-Two coordinated palettes share one ink. The home page is warm peach, slate blue, olive cream and grass green, with green, sun and blue pills. The job pages use fire red, leaf green and sun yellow on pale grass and panel white.
+A deep teal night with one warm lamp: cool neutrals carry everything, and colour is reserved for state.
 
 ### Primary
-- **Slate Panel** (slate-panel): the data panel's fill. It carries all panel text in white with a Slate Shadow drop.
-- **Slate Edge / Slate Light** (slate-edge, slate-light): the panel frame's outer line and its top-left highlight.
-- **Strip Blue** (strip-blue): the wavy title strip across the top of the panel and of each sheet.
-- **Title Gold** (title-gold): the strip's uppercase heading, outlined 2px in Charcoal Ink.
-- **Fire Red** (fire), **Ember Shadow** (fire-deep), **Brick Text** (fire-text): the title bar, the primary button (Start, Approve, Make clips), red text that means act or broken, and the alert frame.
-- **Coral Glint** (fire-pale), **Ember Wash** (ember-wash): the stopped EXP segment's highlight, and the pill behind flagged status text.
+- **Lantern Amber** (amber): the creator's turn. Used only on the Your turn count, primary and go buttons, the first Up next topic (its soft wash, "Starts next" line and score), the focus ring, the input caret and text selection. Text on amber is **Amber Ink** (amber-ink). **Amber Glow** (amber-hi) is its hover and the link hover. **Amber Wash** (amber-soft) tints the next topic row, the input focus ring and the notice box.
 
-### Secondary
-- **Pill Green / Sun / Blue** (pill-green, pill-sun, pill-blue) with their deep shades (pill-*-deep): the three home pills (New story, Daily topics, New clips). Each fill is deep enough for white caps. The deep shade draws the pill's outline and the 2px text drop.
-- **Leaf Green** (leaf), **Leaf Hover** (leaf-hover), **Forest Shadow** (leaf-deep): the go button (Open, Retry, Mark posted).
-- **EXP Green** (leaf-bar) with **Leaf Glint** (leaf-glint): completed EXP segments.
-
-### Tertiary
-- **Sun Yellow** (sun), **Pale Sun** (sun-pale): the current EXP segment, its marching stripes, text selection and the hover wash on default buttons.
-- **Turn Gold** (turn-gold): "Your turn" text on the slate panel, where Brick Text would not read.
-- **Delete Blush** (delete-blush): the Delete disclosure on the slate panel.
+### Secondary (state colours)
+- **Running Cyan** (cyan): work in progress. State text in the Working lane and the sweeping segment of the stage track, whose dark end is **Deep Cyan** (cyan-dim).
+- **Posted Green** (green): finished. A posted job's whole track turns green.
+- **Stop Coral** (red): stopped, failed or destructive. Stopped-state text and track segment, Reject, Drop, Delete, and the alert box. **Coral Wash** (red-soft) backs alerts and the quiet button's hover.
 
 ### Neutral
-- **Wall Peach** (wall-peach) with **Wall Glint** (wall-glint): the home wallpaper tile.
-- **Portrait Sky** (portrait-sky): the portrait well behind a pale blue checker, framed in slate and white.
-- **Plank Cream / Plank Olive** (plank-cream, plank-olive), **Bush Green** (bush-green): the box plank's frame and its hedge of bushes.
-- **Box Grass / Box Grass Dot** (box-grass, box-grass-dot), **Boxframe Cream / Olive** (boxframe-cream, boxframe-olive): the box body's grass tile and its 12px cream frame.
-- **Box Ink** (box-ink): "This box is empty." on the grass.
-- **List Row / List Row Edge** (list-row, list-row-edge): a job row in the phone list.
-- **Charcoal Ink** (ink), **Soft Ink** (ink-soft), **Parchment Shadow** (ink-shadow): body text, hints and the 1px glyph shadow on light surfaces.
-- **Slate Frame** (frame), **Sky Frame** (sky), **Panel White** (panel), **Paper White** (paper-white): dialog frames, focus rings, dialog and tip fills, and editable fields.
-- **Overworld Grass** (ground), **Grass Dither** (dither): the job-page ground and the scrollbar track.
-- **EXP Track** (track), **Empty Segment** (segment-empty), **Stop Red** (segment-err), **Rejected Grey** (segment-off): the EXP bar's well and its segment states.
+- **Night Teal** (ground): the page.
+- **Deep Rail** (rail): the header bar, input fields, empty thumbnail tiles and media backing; the darkest step, so fields read as wells.
+- **Panel Teal** (surface): panels, the New story bar, read-only fields.
+- **Card Teal** (raised): job cards, default buttons, the neutral count pill.
+- **Hover Teal** (hover): card and button hover.
+- **Hairline** (line) and **Firm Line** (line-strong): 1px borders and rules; line-strong also outlines controls and fills empty track segments. **Line Hover** (line-hover) is the control border on hover.
+- **Spent Teal** (done): completed track segments, deliberately quieter than any state colour.
+- **Pale Mist** (text), **Sage** (muted), **Faint Sage** (faint): primary text, secondary text and hints, then meta lines, placeholders and empty states.
+- **Lantern Cream** (lantern-cream): the wordmark and the lantern mark's outline only.
 
 ### Named Rules
-**The Red Means Act Rule.** Fire red as a fill belongs to the title bar and the one primary action in a menu or sheet. Red text means the creator has to act or that something broke. It never decorates.
+**The One Lamp Rule.** Amber marks the single place the creator acts next. It never decorates, never marks running work, and in the Up next queue only the first topic's score is amber; scores from the second topic on are Sage.
 
-**The Wash Means Broken Rule.** Flagged status (stalled, error or an error note) always gets the Ember Wash pill, and a flagged tile gets the red badge. "Your turn" gets the cursor or the gold badge, never the wash. A failure must never look like a job that is simply waiting.
-
-**The Light On Slate Rule.** On the slate panel, every role shifts to a light tone: white for text and links, Turn Gold for your turn, Delete Blush for Delete. The Ember Wash pill stays as it is and drops its glyph shadow.
+**The State Has One Colour Rule.** Cyan is running, green is posted, coral is stopped, amber is your turn. A job's state text, track and step labels always share one of these four, chosen by the same tone function; a stopped or error-noted job never reads as merely waiting.
 
 ## Typography
 
-**Display Font:** Pixel Clear (composite; falls back to Pixelify Sans, Segoe UI, sans-serif)
-**Body Font:** the same stack
+**Body Font:** Segoe UI Variable Text (with Segoe UI, system-ui, sans-serif)
+**Wordmark Font:** Georgia Bold (with Times New Roman, serif)
+**Mono Font:** Cascadia Mono (with Consolas, monospace)
 
-**Character:** One pixel voice. Pixelify Sans draws 5 like S, 2 like Z and C/c like O/o, so "Pixel Clear" uses `unicode-range` to take only digits (U+30–39), C (U+43) and c (U+63) from two other open-licence pixel faces. VT323 covers weights 400–500 at `size-adjust: 130%`. Jersey 10 covers 600–700 at 115% for digits and C, and unadjusted for c. Everything else falls through to Pixelify Sans (400–700, woff2). `font-synthesis-weight: none` stops the browser from faking bold. All three fonts are self-hosted with their OFL files.
+**Character:** The interface speaks in the creator's own Windows UI face, so it feels like a native studio tool; the only serif is the wordmark, and the only mono is machine output.
+
+**Wordmark provenance:** "Shorts Studio" is set in Georgia Bold, uppercase, tracked 0.16em, in Lantern Cream beside the lantern mark. This is the channel banner's own lettering: the banner's title was composited with `C:\Windows\Fonts\georgiab.ttf` (Georgia Bold) by a banner script on 2026-10-24. It is a brand asset carried over, not a substitute display face, and it is used nowhere else.
 
 ### Hierarchy
-- **Display** (700, 36px, 1.15; 29px under 860px): the job title on the job page nameplate.
-- **Headline** (700, 26px, 1.15): dialog headings and the SHORTS STUDIO wordmark (+0.04em, 22px under 640px).
-- **Box Title** (700, 26px, uppercase, +0.08em): the strip heading (Job data, New story, Daily topics, New clips) and the plank's box name (21px under 720px). The plank's job count is 18px.
-- **Title** (700, 21px, 1.15): the picked job's name in the panel, and scene and clip card headings.
-- **Body** (400, 18px, 1.5): the default text. Buttons and field labels use it at 700.
-- **Pill** (700, 18px, uppercase, +0.06em): pill labels (15px with no tracking under 720px).
-- **Body Small** (400, 16px, 1.5): hints, the panel's kind line, the activity log (tabular numerals), the tip's job name (700) and the Close link.
-- **Label** (700, 15px): the panel's stage line ("Stage 3 of 6 · Images"), the tip status, EXP ticks (400 except the current one) and Delete.
+- **Headline** (600, 28px, 1.25, -0.01em; 24px under 640px): the job page title.
+- **Status** (600, 18px; 17px under 640px): the job's one status line in the progress card, in its state colour.
+- **Title** (600, 17px, 1.25): panel headings (Up next, New clips, Script, Activity).
+- **Lane** (600, 16px): the three board lane headings; also the New story label.
+- **Card title** (600, 15px, 1.25): job card and scene/clip card headings. Buttons are 600 at 15px.
+- **Body** (400, 16px, 1.5): default text and fields.
+- **Script** (400, 17px, 1.65): the script editor, measured at 72ch.
+- **Label** (600, 14px, Sage): field labels, the Delete and fold summaries, the back link. State lines and hints are 14px regular.
+- **Meta** (400, 13px, Faint Sage): card meta lines, counts, queue numbers, step names; numerals tabular. The "Starts next" line is 12px 600 amber.
+- **Log** (400, 13px, 1.7, Cascadia Mono): the activity log; the latest line is Pale Mist 600.
 
 ### Named Rules
-**The Clear Glyph Rule.** Text always uses the Pixel Clear stack, so digits and C/c come from a face that draws them unambiguously. Never set Pixelify Sans alone on text that shows numbers.
+**The One Serif Rule.** Georgia appears only in the wordmark, because it is the banner's lettering. Headings, numbers and labels stay in Segoe UI.
 
-**The Ramp Rule.** Sizes come from 36, 26, 21, 18, 16 and 15. Only the breakpoint steps (29, 22, 12) are added. Do not add sizes in between.
-
-**The Outlined Title Rule.** Box titles use eight 2px hard text shadows to form a 1-pixel-art outline: gold on ink on the strip, and ink on white on the plank. This outline is reserved for box titles.
+**The Data Gets Mono Rule.** Monospace is for timestamped machine output (the activity log) and nothing else.
 
 ## Layout
 
-**Home (the PC box).** A two-column grid, `320px` and `minmax(0, 1fr)`, with areas "data pills" / "data box" and a 14px by 22px gap, inside the 1180px page column under the title bar. The data panel fills the left column. The pills are right-aligned with a 10px by 12px gap. The box section stacks the box bar (44px arrows, the plank and a 10px gap) above the box body (440px minimum height). The tile grid has 6 columns with an 8px row and 4px column gap.
-- Under 1060px: the panel narrows to 280px and the tiles drop to 4 columns.
-- Under 720px: one column, ordered pills, box, then panel. The pills form a 3-column grid and "Daily" is hidden. The box body padding tightens to 8px 6px. Tiles become full-width list rows that open the job directly (a 48px icon, then name, status and EXP bar). The portrait shrinks to 160px.
+The page is a 1440px max container with 24px gutters (16px under 640px) under a full-width header bar. Home is a two-column studio grid: the board (fluid) and a 340px rail, 24px apart. The board is three equal lanes 16px apart; each lane is a heading row with a count, a 1px rule under it, and a card stack with 10px gaps. The New story bar sits above the board, 20px clear of it. The job page narrows to 1180px and stacks its regions 18px apart.
 
-**Job pages.** A single 1180px column (padded 24px 20px 48px) of dialogs in a fixed order: nameplate, EXP dialog, command menu, alert, progress log, then the work area. Scene and clip cards auto-fill at least 240px wide with an 18px gap, and media is cropped to 9:16. Under 640px the page padding tightens to 18px 12px 40px and dialogs to 10px 12px.
+Responsive behaviour, from the CSS:
+- **≤1360px:** the rail narrows to 300px.
+- **≤1180px:** the studio grid collapses to one column and the rail moves under the board, its two panels side by side.
+- **≤900px:** the board becomes one lane per row; the script editor stacks with the word count below.
+- **≤720px:** the rail panels and the watch panel stack; the video caps at 70vh.
+- **≤640px:** header and page padding drop to 16px, the "Local" note hides, the New story bar wraps to full-width rows, the headline drops to 24px, step names to 11px.
 
-The spacing rhythm is 3, 6, 10, 12, 14, 18, 20 and 22px.
+Spacing rhythm: 6, 10, 12, 16, 24px, with 14px as the gap between a field and the next label or action row, and 18px panel padding.
 
 ## Elevation & Depth
 
-There are no blurred shadows. Depth is drawn in pixels. Frames carry a highlight line on top and left and a darker line on bottom and right (the slate panel, pills, plank and box frame). Text carries hard drop shadows. Pills press down 2px and darken, and buttons press down 1px.
-
-### Shadow Vocabulary
-- **Glyph** (`text-shadow: 1px 1px 0 #d8d0b8`): text on light surfaces.
-- **Glyph on slate** (`text-shadow: 2px 2px 0 #2c3040`): all data panel text.
-- **Glyph on pill** (`text-shadow: 2px 2px 0` plus the pill's deep shade): pill labels.
-- **Glyph on fire / leaf** (`1px 1px 0 #6a1408` or `#1a4a10`): button text. The title bar uses `2px 2px 0 #6a1408`.
-- **Outline** (eight 2px offsets, blur 0): box titles only.
-- **Tip ring** (`border: 2px solid #404858; box-shadow: inset 0 0 0 2px #6890c8`): the tip bubble, the dialog frame in miniature.
-- **Title bar ledge** (`border-bottom: 4px solid #6a1408; box-shadow: inset 0 -4px 0 #e8603c`).
+Flat. There are no drop shadows anywhere. Depth is tonal: the rail and fields are darkest, then the ground, then panels, then cards, then hover. Every container edge is a 1px line. The only `box-shadow` is the input focus ring (0 0 0 3px Amber Wash), which is a focus treatment, not elevation.
 
 ### Named Rules
-**The Pixel Depth Rule.** Every shadow has a blur radius of 0 and whole-pixel offsets.
+**The Tone Not Shadow Rule.** Lift a surface by stepping it one tone lighter and giving it a 1px line, never by shadow, glow or blur.
 
 ## Shapes
 
-Every corner is square in CSS (0px radius). Rounding is drawn into the frame asset as stepped pixels:
-- Pills: 12×12 SVG, slice 4, 8px wide.
-- Panel and plank: 12×12, 8px.
-- Box body: 12×12, 12px.
-- Portrait: slice 3, 6px.
-- Picked slot: 8×8, 2px corner cut, 4px, a translucent white fill inside a white ring.
-- Dialogs: 24×24, slice 4, 8px.
-- Buttons and fields: a 3×3 notch, 2px.
-
-Every SVG uses `shape-rendering="crispEdges"`. Icons are 16×16 `<symbol>`s in `icons.svg`, tinted through `--a`/`--b` from six hue pairs (red, green, blue, gold, violet, teal) chosen by hashing the job name.
-
-**The Drawn Corner Rule.** Never use `border-radius` to round anything. Draw the step into the nine-slice asset.
+Gently rounded and consistent: 8px on buttons, inputs, queue rows and media inside cards; 10px on job cards, alerts, notices and the video; 12px on panels and the New story bar. Thumbnails are 6px, track segments 2-3px, and the count is a full pill. Board lanes are not boxed: a lane is a heading over a 1px rule, never a bordered container. Media keeps a 9:16 portrait aspect. Disclosure chevrons are drawn with CSS borders, and icons are 20px stroked SVG (1.75 stroke, round caps) from an inline sprite.
 
 ## Components
 
-### Pills (home actions)
-Chunky rounded pixel lozenges with white caps.
-- **Shape:** a nine-slice pill frame: deep-shade outline, a light top band, the fill body.
-- **Variants:** green (New story), sun (Daily topics), blue (New clips). Each opens its sheet in the data panel through `href="#id"`.
-- **Hover / Focus:** `filter: brightness(1.12)`, with the global 3px Slate Frame focus outline.
-- **Pressed / Open:** shifted down 2px with `brightness(0.92)`. It stays pressed while its sheet is the `:target`.
-
-### Box Bar
-- **Arrows:** 44px cells holding an 18×28 white pixel arrow outlined in slate. Each links to the previous or next box (All jobs, Your turn, Working, Posted, Rejected, then wrapping round). They nudge 3px outward on a `steps(2)` 1s loop.
-- **Plank:** 66px tall (56px on phones), a cream-and-olive frame over Bush Green with a hedge of bushes along the bottom edge. The box name is in Box Title style with an 18px count, and it links to the current view to refresh it.
-
-### Box Body and Tiles (signature)
-- **Box body:** a cream-and-olive 12px frame around a 32px grass tile.
-- **Tile:** a 64px tinted icon above a mini EXP bar (66×9, 1px frame and gap). On hover or focus the icon lifts 3px. A 3px white inset outline marks focus.
-- **Picked:** the slot frame plus the hand pointer (32×34). The hand sits 24px above the slot and bobs 3px on `steps(2)` 0.8s. It stops under reduced motion. The picked link carries `aria-current`.
-- **Badges:** a 16×18 pixel badge at the icon's top right. The gold badge means your turn; the red badge means failed or stalled.
-- **Rejected:** a greyscale icon at 60% opacity.
-- **Tip:** off-screen until the tile is hovered or focused. It then appears below the tile (so the plank stays readable): a Panel White bubble, 240px maximum, holding the job name (16px 700) and status (15px, using the status-text grammar, without the cursor).
-- **Phone:** each tile becomes a List Row (2px List Row Edge border) that opens the job page. The tip is laid out inline.
-
-### Data Panel (signature)
-- **Frame:** a 320px slate nine-slice panel, white text with a Slate Shadow.
-- **Card:** the title strip ("Job data"), a 200px portrait (checker well, slate-and-white frame, 160px icon), then the info block with 16px side padding:
-  - the name as a Title link
-  - the kind line ("/Story · date")
-  - the stage line
-  - a regular EXP bar
-  - the status line
-  - actions: Open as the go button, then Delete as a `<details>` two-step disclosure, hidden while the job is busy
-- **Sheets:** New story, Daily topics and New clips are forms with the same strip. While a sheet is the `:target` (or `.open` after a server error), the card hides and the sheet takes over the panel. Each sheet ends with a Close link back to the current view.
-
-### Buttons (shared)
-- **Shape:** square, with a 2px notched pixel frame. Padding 6px 22px, 700 Body.
-- **Default** (Save topics, Suggest 5 topics, Regenerate, Save): Panel White fill, Charcoal Ink text.
-- **Primary** (Start, Make clips, Approve, Approve all images): Fire Red fill, white text, Ember Shadow frame. Hover and focus darken to Brick Text.
-- **Go** (Open, Retry, Mark posted): Leaf Green fill, white text, Forest Shadow frame. Hover and focus shift to Leaf Hover.
-- **Quiet** (Reject, Drop, Yes, delete): Brick Text label and frame.
-- **Hover / Focus:** a 7×10 ▶ cursor appears 10px from the left edge, dark on light fills and white on red or green. Light fills also wash to Pale Sun. Focus adds a 3px Slate Frame outline offset 2px. Pressed buttons drop 1px.
-
-### Command Menu (job pages)
-The action row is its own dialog under the EXP dialog. The ▶ cursor rests on the default primary or go action, and only one cursor shows at a time (`:has()`). Reject and Delete are pushed to the far end.
-
-### Dialog Box / Alert / Nameplate (job pages)
-- **Dialog:** an 8px slate-and-sky nine-slice frame on Panel White, padded 14px 18px, with a 20px gap below.
-- **Alert:** the same frame in Ember Shadow and Fire Red on warm white. Used only for errors.
-- **Nameplate:** a ◀ All jobs back link, the Display title and the folder name as a hint.
-
-### EXP Bar (shared signature)
-A six-column grid with a 3px gap, a 2px Slate Frame border and a 2px EXP Track well. Sizes: 14px tall (panel), 22px (job page, with a tick row of stage names) and mini (tiles).
-
-| State | Look |
-|---|---|
-| Done | EXP Green with a 30% glint |
-| Now | Sun with a Pale Sun glint |
-| Work | Sun and Pale Sun stripes marching `steps(8)` over 0.8s |
-| Err | Stop Red with a Coral Glint band |
-| Off (rejected) | All segments Rejected Grey |
-| Unreached | Empty Segment |
-
-Every bar carries `role="img"` and an aria-label such as "Stage 3 of 6: Images".
-
-### Status Text (shared)
-- **you:** Brick Text 700 led by the ▶ cursor. On the slate panel it uses Turn Gold and a light cursor.
-- **bad:** Brick Text 700 on the Ember Wash pill (1px 6px, `box-decoration-break: clone`).
-- **now:** plain text.
+### Buttons
+Solid, quiet and plainly named for their action.
+- **Shape:** gently rounded (8px), 40px minimum height, 0 16px padding, 15px 600 text, optional icon at 8px gap.
+- **Default:** Card Teal fill, Firm Line border, Pale Mist text. Hover steps to Hover Teal with Line Hover border; press nudges down 1px.
+- **Primary / Go:** Lantern Amber fill and border with Amber Ink text (Approve, Start story, Make clips, Mark posted, Retry). Hover to Amber Glow.
+- **Quiet:** transparent with Stop Coral text and a 45% coral border (Reject, Drop, Yes delete). Hover adds Coral Wash and a full coral border. In the progress card the Reject form is pushed to the right end of the action row.
+- **Focus:** a 2px amber outline at 2px offset, shared by every focusable element.
 
 ### Inputs / Fields
-- **Style:** Paper White, no glyph shadow, a 2px notched Slate Frame, padding 8px 10px, a Fire Red caret. Read-only fields use Panel White. Textareas resize vertically only.
-- **Focus:** a 3px Sky Frame outline with no offset.
-- **Labels:** 700 Body above the field, with a 12px gap above a label that follows a field.
+- **Style:** Deep Rail well, 1px Firm Line border, 8px radius, 9px 12px padding, amber caret. Labels sit above in 14px 600 Sage.
+- **Hover / Focus:** border to Line Hover on hover; on focus the outline is replaced by an amber border and a 3px Amber Wash ring.
+- **Read-only:** Panel Teal fill (post title and caption fields to copy from).
 
-### Progress Log (job pages)
-A 16px log in tabular numerals. The last line is bold. While the job is busy or waiting on the creator, a red ▼ blinks after the last line (`steps(2)`, 1s). Busy pages refresh with a 5s meta refresh.
+### Cards / Containers
+- **Panel:** Panel Teal, 1px Hairline, 12px radius, 18px padding. Holds rail sections, the progress card, scene and clip cards, the watch panel and the activity log.
+- **Alert:** Coral Wash, 40% coral border, pale coral text, 10px radius. **Notice:** Amber Wash, 35% amber border, pale amber text, 14px; carries the before-posting disclosure reminder.
+
+### Navigation
+- **Header bar:** Deep Rail with a Hairline bottom rule; the lantern mark (24px, cream outline, amber flame) and the Georgia wordmark at left link home; "Local · only this PC can open it" in 13px Faint Sage at right.
+- **Back link:** chevron icon plus "All jobs", 14px 600 Sage, 32px tall.
+
+### Job Card
+The board's unit. Card Teal, 1px Hairline, 10px radius, Hover Teal on hover. The whole card is a link laid out as a 54px column and a body, 12px apart, 10px padded: a 54x96 first-scene thumbnail (or a Deep Rail tile with the story or clip icon), the title, a state line in its tone colour clamped to three lines, the six-segment track, and a meta line ("Story · Oct 24 · Images 3/6"). A quiet Delete sits below, aligned to the body, as a `<details>` whose summary is Faint Sage and turns coral on hover or open; opening it shows a one-line warning and the quiet "Yes, delete". Rejected cards dim and greyscale the thumbnail.
+
+### Board Lanes and Rejected Fold
+Each lane heading is 16px 600 with a count pill; the Your turn count turns amber when it is non-zero. Empty lanes show a sentence in Faint Sage saying what lands there. Rejected jobs collect under the Done lane in a fold: a 14px Sage summary with a CSS chevron and count, opening to the same card stack.
+
+### Rail
+- **New story bar:** a panel-toned bar holding the label, the input and the primary Start story button on one line.
+- **Up next:** a numbered list (counter in 13px Faint Sage); each row has the title, a Sage hook and the % score at right. The first row is washed in Amber Wash with the "Starts next, at 09:00" line and an amber score. "Edit list" is an underlined summary opening the topics textarea; "Suggest 5 topics" is a default button.
+- **New clips:** a panel that is itself a `<details>`, its summary a heading plus hint with a chevron at right; opens to the inbox path, Video and Layout selects, rules and caption fields, and Make clips.
+
+### Job Page
+Back link, then the title with a meta line, then the progress card: the six-step stepper, the status line in its tone colour, a Retry hint when stalled, and the action row (primary first, Reject pushed right, Delete last). Then the work: the script editor (72ch column, `field-sizing: content`, min 16em, word count "aim for 130–160" beside it), the scene or clip grid (auto-fill 230px columns, 9:16 media, prompt textarea and Regenerate per scene; dropped clips struck through), or the watch panel (video up to 360px wide beside the title, caption and notice). The activity log panel closes the page. While busy the page refreshes every 5s.
+
+### Stage Track (signature)
+Six equal segments for the pipeline's six steps (Script, Scenes, Images, Render, Video, Posted; Source, Transcribe, Pick, Cut, Clips, Posted for clips). On cards each segment is 4px tall with 3px gaps; on the job page each step is a 6px bar above its 13px name. Completed segments are Spent Teal, future ones Firm Line. The current segment is amber at your step, coral when stopped, and a cyan sweep while running (a Deep Cyan to Running Cyan gradient at 300% width, background-position animated over 1.6s linear, disabled under reduced motion). A posted job's track is all green; a rejected one is all Hairline. The track carries an accessible label ("Step 3 of 6: Images").
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** put home content in the PC box grammar: data panel left, pills top right, plank with arrows, then the grass box of tiles. Put job-page content in framed dialog boxes on the grass ground.
-- **Do** open new home forms as `:target` sheets inside the data panel, with the strip header and a Close link, and show the matching pill pressed.
-- **Do** show every job's stage as the six-segment EXP bar (mini, regular or big) using the defined done, now, work, err and off states.
-- **Do** mark a waiting tile with the gold badge and a broken one with the red badge, and keep the tip status in the same you/bad/now grammar.
-- **Do** step all motion with `steps()` (march 0.8s steps(8), bob 0.8s steps(2), nudge 1s steps(2), blink 1s steps(2)), with 3px travel, and stop it under `prefers-reduced-motion: reduce`.
-- **Do** draw new ornaments, frames and icons as original `crispEdges` SVG in this palette, served from `/static/`.
-- **Do** set all text in the Pixel Clear stack with `font-synthesis-weight: none`.
+- **Do** keep amber for the creator's next action only: the Your turn count, primary/go buttons, the next topic and its score, focus and selection.
+- **Do** colour every job state through the same four tones (amber you, cyan running, green posted, coral stopped) on its text, track and stepper together.
+- **Do** build depth from the teal surface steps and 1px lines.
+- **Do** use native `<details>` for disclosure and confirmation (Delete, Edit list, New clips, Rejected); there is no JavaScript.
+- **Do** use radii between 8px and 12px for controls and containers.
+- **Do** give every button a label that names its action.
+- **Do** switch off the sweep and all transitions under `prefers-reduced-motion`.
 
 ### Don't:
-- **Don't** add JavaScript; the CSP blocks it. Use links, forms, `:target`, `:has()`, `<details>` and meta refresh.
-- **Don't** load fonts, images or styles from external hosts. The server stays on 127.0.0.1 only.
-- **Don't** use Nintendo or Pokémon names, trademarks, logos, character sprites or game font files. The handheld-RPG era is a material and layout reference, drawn fresh.
-- **Don't** round corners with `border-radius` or soften depth with blurred shadows.
-- **Don't** show a failure in plain red text without the Ember Wash pill or red badge, or put the wash on a job that is only waiting.
-- **Don't** use tweened or eased animation; the world moves in pixel steps.
-- **Don't** reintroduce the admin jobs table on the home page; jobs are stored items in a box.
+- **Don't** load fonts, images or scripts from any external host; the dashboard serves only from 127.0.0.1 and the system fonts above.
+- **Don't** bring back a game theme: no pixel fonts, crisp-edge frames, sprites or wallpaper.
+- **Don't** use glow, glass, blur or drop shadows.
+- **Don't** box the board lanes; a lane is a heading over a rule.
+- **Don't** use Georgia anywhere but the wordmark.
+- **Don't** mark running work or decoration in amber.
