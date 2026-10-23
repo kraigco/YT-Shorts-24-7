@@ -1,0 +1,9 @@
+.env
+jobs/
+mpt_home/
+voice/
+.venv/
+.mpt-venv/
+ref.png
+.superpowers/
+__pycache__/
