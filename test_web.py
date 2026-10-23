@@ -323,6 +323,15 @@ def test_progress_log_shown():
         assert "Image 3/8 done" in home
 
 
+def test_static_assets_served_and_contained():
+    with dashboard() as (call, started, port):
+        resp, data = call("GET", "/static/pixelify-sans.woff2")
+        assert resp.status == 200 and resp.getheader("Content-Type") == "font/woff2" and data[:4] == b"wOF2"
+        assert call("GET", "/static/frame.svg")[0].getheader("Content-Type") == "image/svg+xml"
+        for path in ("/static/..%2Fweb.py", "/static/%2e%2e%2f.env", "/static/missing.svg", "/static/a/b.svg"):
+            assert call("GET", path)[0].status == 404, path
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:
