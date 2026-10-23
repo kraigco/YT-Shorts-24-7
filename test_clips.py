@@ -25,6 +25,9 @@ def test_parse_moments():
     got = clips.parse_moments("```json\n" + raw + "\n```", duration=600)
     assert [(c["start"], c["end"]) for c in got] == [(10, 40), (100, 130), (450, 480), (570, 600)]
     assert got[2]["hook"] == "No tags" and got[2]["hashtags"] == [] and got[0]["hashtags"] == ["a"]
+    assert got[0]["caption"] == ""
+    one = json.dumps({"clips": [{**moment(0, 30), "caption": " He ran. The guard clapped. "}]})
+    assert clips.parse_moments(one, 60)[0]["caption"] == "He ran. The guard clapped."
     six = json.dumps({"clips": [moment(i * 100, i * 100 + 30) for i in range(6)]})
     assert [c["start"] for c in clips.parse_moments(six, 1000)] == [0, 100, 200, 300, 400]  # best 5 kept
     for bad in ["not json", "[]", '{"clips": "x"}', '{"clips": []}', json.dumps({"clips": [moment(0, 5)]})]:
@@ -196,7 +199,11 @@ def test_caption_drop_and_reset():
         {**moment(1, 20, "Big hook", ["fun", "#wow"]), "dropped": False}, {**moment(30, 50, "Plain", []), "dropped": False}]}))
     assert clips.caption(job, 2) == "Plain"
     (job / "extra.txt").write_text("#ad @me", encoding="utf-8")
-    assert clips.caption(job, 1) == "Big hook\n\n#fun #wow\n\n#ad @me"
+    assert clips.caption(job, 1) == "Big hook\n\n#fun #wow\n\n#ad @me"  # no caption line: the hook stands in
+    items = clips.moments(job)
+    items[0]["caption"] = "Wrong gate, right flight."
+    clips._save(job, items)
+    assert clips.caption(job, 1) == "Wrong gate, right flight.\n\n#fun #wow\n\n#ad @me"
     clips.toggle_drop(job, 1)
     assert clips.moments(job)[0]["dropped"] is True and clips.moments(job)[1]["dropped"] is False
     clips.toggle_drop(job, 1)

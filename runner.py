@@ -5,7 +5,9 @@ No UI code. Errors and quota hits are written to jobs/<job>/note.txt for the das
 import json
 import os
 import re
+import shutil
 import threading
+import time
 import traceback
 from datetime import datetime
 from pathlib import Path
@@ -21,6 +23,7 @@ ALLOWED: dict[str, set[str]] = {
     "drop": {"clips_ready"}, "repick": {"clips_ready"},
     "posted": {"rendered", "clips_ready"},
     "reject": {"drafted", "script_ok", "images_ok", "rendered", "clipping", "clips_ready"},
+    "delete": {"done", "rejected"},
 }
 
 TOPICS: Path = p.ROOT / "topics.txt"
@@ -188,6 +191,20 @@ def regen_scene(job: Path, n: int, prompt: str | None = None) -> None:
         _release(job)
 
 
+def delete(job: Path) -> None:
+    """Remove a posted or rejected job's folder. It is renamed first, so a file in use leaves the job whole."""
+    if not allowed("delete", p.get_status(job)) or not _claim(job):
+        return
+    trash = job.with_name(f".deleted-{job.name}-{time.time_ns()}")
+    try:
+        job.rename(trash)
+    except OSError as e:
+        return note(job, f"Couldn't delete: {e}. Close the video if it is playing, then try again.")
+    finally:
+        _release(job)
+    shutil.rmtree(trash, ignore_errors=True)
+
+
 def start(fn, *args) -> None:
     threading.Thread(target=fn, args=args, daemon=True).start()
 
@@ -202,7 +219,7 @@ def pop_topic(path: Path | None = None) -> str | None:
 
 
 def jobs() -> list[Path]:
-    return sorted(j for j in p.JOBS.glob("*") if (j / "status").exists())
+    return sorted(j for j in p.JOBS.glob("*") if not j.name.startswith(".") and (j / "status").exists())
 
 
 def stalled(job: Path) -> bool:

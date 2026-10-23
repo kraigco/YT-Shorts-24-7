@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import wave
@@ -16,6 +17,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 JOBS = ROOT / "jobs"
 CREDIT = "Voice: Kyutai Pocket TTS (CC-BY-4.0)"
+# Who every viewer-facing text is written for: tier-1 countries pay the highest ad rates.
+AUDIENCE = "viewers in the United States, Canada, the UK and Australia"
 STATUSES = ("drafted", "script_ok", "images_ok", "rendered", "clipping", "clips_ready", "done", "rejected")
 
 
@@ -84,7 +87,8 @@ def set_status(job: Path, status: str) -> None:
 
 
 SCRIPT_PROMPT = """Write a 130-160 word spoken story about: {topic}
-It is the narration for a vertical short video.
+It is the narration for a vertical short video for """ + AUDIENCE + """.
+- American English spelling and phrasing; US units (miles, feet, pounds, degrees Fahrenheit).
 - Hook the viewer in the first sentence.
 - Plain narration only: no headings, emojis, scene directions or speaker labels.
 - No health, financial or legal advice.
@@ -94,9 +98,11 @@ Return only the story text."""
 SCENES_PROMPT = """Split this exact script into 6 to 8 consecutive scenes of similar length.
 Keep the original wording; every sentence must appear in exactly one scene, in order.
 For each scene write an image_prompt describing one vertical illustration of that moment, with no text or lettering in the image.
-Also write a title (max 70 characters) and 3 to 5 hashtags without the # sign.
+Also write a title (max 70 characters), a caption for the post (one or two sentences that make people want to
+watch, no hashtags) and 3 to 5 hashtags without the # sign, all in American English for """ + AUDIENCE + """,
+using hashtags they search for.
 Return only JSON shaped like:
-{{"title": "...", "hashtags": ["..."], "scenes": [{{"narration": "...", "image_prompt": "..."}}]}}
+{{"title": "...", "caption": "...", "hashtags": ["..."], "scenes": [{{"narration": "...", "image_prompt": "..."}}]}}
 
 Script:
 {script}"""
@@ -130,6 +136,66 @@ def gemini(prompt: str, json_mode: bool = False) -> str:
     raise RuntimeError(f"Gemini unavailable, tried: {errors}")
 
 
+TOPICS_PROMPT = """Suggest {n} topics for 45-second storytelling videos for """ + AUDIENCE + """:
+true, documented mysteries, legends, unexplained events and strange stories from history.
+- About half are set in the United States; the rest are stories those viewers know or would search for.
+- Each topic is one specific story that names its place, person, ship or event.
+- Pick stories with a strong hook and an eerie or surprising ending, known enough to look up but not overused.
+- No murders, violent crime or gore (they limit ads), no recent tragedies, no living private people, nothing needing health, financial or legal advice.
+- Each must have its own English Wikipedia article about that exact story (not just about a place or person
+  in it); give the article's exact title.
+- None of these stories, which are already used, in any wording:
+{avoid}
+Each topic line is the article title, a colon, then a short hook with no dates or numbers,
+under 90 characters in all.
+Return only JSON shaped like:
+[{{"topic": "Article title: short hook", "wikipedia": "exact article title"}}]"""
+
+
+def wikipedia_titles(titles: list[str]) -> set[str]:
+    """The given English Wikipedia titles that are real articles (after case fixes and redirects)."""
+    if not titles:
+        return set()
+    req = urllib.request.Request(
+        "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode(
+            {"action": "query", "format": "json", "redirects": 1, "titles": "|".join(titles)}),
+        headers={"User-Agent": "YT-Shorts-24-7/1.0 (local dashboard)"})  # Wikimedia asks every client for one
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        q = json.load(resp).get("query", {})
+    found = {pg["title"] for pg in q.get("pages", {}).values() if "missing" not in pg and "invalid" not in pg}
+    real = set()
+    for t in titles:
+        name = t
+        for step in ("normalized", "redirects"):
+            name = next((m["to"] for m in q.get(step, []) if m["from"] == name), name)
+        if name in found:
+            real.add(t)
+    return real
+
+
+def suggest_topics(avoid: list[str], n: int = 5) -> list[str]:
+    """Up to n fresh topics from Gemini. Each must name a real Wikipedia article: Gemini sometimes invents
+    "true" stories, and narrating one as fact is misinformation."""
+    raw = gemini(TOPICS_PROMPT.format(n=n * 2, avoid="\n".join(f"- {a}" for a in avoid) or "- (none)"), json_mode=True)
+    items = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))
+    used, picks = [a.casefold() for a in avoid], []
+    for item in items if isinstance(items, list) else []:
+        topic, wiki = (item.get("topic"), item.get("wikipedia")) if isinstance(item, dict) else (None, None)
+        if not isinstance(topic, str) or not isinstance(wiki, str):
+            continue
+        topic, wiki = topic.strip(), wiki.strip()
+        if not topic or not wiki or "\n" in topic + wiki or "|" in wiki:
+            continue
+        if wiki.casefold() not in topic.casefold():  # the title in the line is what later repeats are caught by
+            topic = f"{wiki}: {topic.split(':', 1)[-1].strip()}"  # "Bannack: ..." -> "Bannack, Montana: ..."
+        title = re.compile(rf"(?<!\w){re.escape(wiki.casefold())}(?!\w)")
+        if len(topic) <= 100 and not any(title.search(u) for u in used):  # same story, any wording
+            used.append(topic.casefold())
+            picks.append((topic, wiki))
+    real = wikipedia_titles([wiki for _, wiki in picks])
+    return [topic for topic, wiki in picks if wiki in real][:n]
+
+
 def write_script(topic: str) -> str:
     return gemini(SCRIPT_PROMPT.format(topic=topic)).strip()
 
@@ -148,6 +214,7 @@ def parse_scenes(raw: str) -> dict:
         if not isinstance(s, dict) or not all(isinstance(s.get(k), str) and s[k].strip()
                                               for k in ("narration", "image_prompt")):
             raise ValueError("each scene needs narration and image_prompt")
+    data["caption"] = data["caption"].strip() if isinstance(data.get("caption"), str) else ""  # optional
     return data
 
 
@@ -279,9 +346,14 @@ def hashtags(tags: list[str]) -> str:
     return " ".join("#" + t.strip().lstrip("#").replace(" ", "") for t in tags if t.strip().lstrip("#"))
 
 
+def post_title(job: Path) -> str:
+    return _scenes(job)["title"].strip()
+
+
 def caption(job: Path) -> str:
+    """Post description / Instagram caption. Jobs from before captions existed use the title."""
     data = _scenes(job)
-    text = f"{data['title'].strip()}\n\n{hashtags(data['hashtags'])}\n\n{CREDIT}"
+    text = f"{(data.get('caption') or data['title']).strip()}\n\n{hashtags(data['hashtags'])}\n\n{CREDIT}"
     (job / "caption.txt").write_text(text, encoding="utf-8")
     return text
 

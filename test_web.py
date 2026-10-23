@@ -399,7 +399,7 @@ def test_clip_review():
             clips.clip_path(job, c).write_bytes(b"v")
         text = call("GET", f"/job/{job.name}")[1].decode()
         assert f'src="/files/{job.name}/clips/12000-40000.mp4?v=' in text and "&lt;i&gt;Hook" in text
-        assert "<i>Hook" not in text and "#fun" in text and "#ad @me" in text and "0:12" in text and "1:15" in text
+        assert "<i>Hook" not in text and 'readonly value="&lt;i&gt;Hook&lt;/i&gt;"' in text and "#fun" in text and "#ad @me" in text and "0:12" in text and "1:15" in text
         assert "Paid promotion" in text and "Your turn" in text and "<span>Cut</span>" in text
         for action in ("drop", "repick", "posted", "reject"):
             assert f"/job/{job.name}/{action}" in text, action
@@ -433,6 +433,55 @@ def test_clip_repick():
         call("POST", f"/job/{job.name}/repick", {})
         assert get_status(job) == "clipping" and not (job / "moments.json").exists()
         assert started == [(runner.advance, job)]
+
+
+def test_title_and_caption():
+    with dashboard() as (call, started, port):
+        job = new_job("x")
+        set_status(job, "rendered")
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "title": '<b>"T"</b>', "caption": "Cap line"}))
+        text = call("GET", f"/job/{job.name}")[1].decode()
+        assert 'id="title" type="text" readonly value="&lt;b&gt;&quot;T&quot;&lt;/b&gt;"' in text
+        assert ">Cap line\n\n#a\n\n" in text and "<b>" not in text.split('id="title"')[1][:80]
+
+
+def test_suggest_topics():
+    with dashboard() as (call, started, port):
+        new_job("Old story")
+        calls, orig = [], web.p.suggest_topics
+        web.p.suggest_topics = lambda avoid, n=5: (calls.append(avoid), ["New one", "Two"])[1]
+        try:
+            runner.TOPICS.write_text("A\n", encoding="utf-8")
+            page = call("GET", "/")[1]
+            assert 'formaction="/topics/suggest"' in page.decode()
+            resp, _ = call("POST", "/topics/suggest", {"topics": "A\nTyped", "version": version(page)})
+            assert resp.status == 303 and runner.TOPICS.read_text(encoding="utf-8") == "A\nTyped\nNew one\nTwo\n"
+            assert calls == [["A", "Typed", "Old story"]]
+            def down(avoid, n=5):
+                raise pipeline.QuotaError("Gemini free-tier quota hit")
+            web.p.suggest_topics = down
+            resp, body = call("POST", "/topics/suggest", {"topics": "Kept\n", "version": version(call("GET", "/")[1])})
+            assert resp.status == 503 and "quota hit" in body.decode()
+            assert runner.TOPICS.read_text(encoding="utf-8") == "Kept\n"  # typed text saved even when Gemini fails
+            resp, _ = call("POST", "/topics/suggest", {"topics": "x", "version": "stale"})
+            assert resp.status == 409 and runner.TOPICS.read_text(encoding="utf-8") == "Kept\n" and len(calls) == 1
+        finally:
+            web.p.suggest_topics = orig
+
+
+def test_delete_from_list():
+    with dashboard() as (call, started, port):
+        gone, active = new_job("gone"), new_job("active")
+        set_status(gone, "rejected")
+        text = call("GET", "/")[1].decode()
+        assert text.count('/delete"') == 1 and f'action="/job/{gone.name}/delete"' in text and "<details" in text
+        resp, _ = call("POST", f"/job/{active.name}/delete", {})
+        assert resp.status == 303 and resp.getheader("Location") == "/" and active.exists()
+        resp, _ = call("POST", f"/job/{gone.name}/delete", {}, Origin="http://evil.example")
+        assert resp.status == 403 and gone.exists()
+        resp, _ = call("POST", f"/job/{gone.name}/delete", {})
+        assert resp.status == 303 and resp.getheader("Location") == "/" and not gone.exists()
+        assert runner.jobs() == [active]
 
 
 def test_static_assets_served_and_contained():

@@ -140,6 +140,32 @@ def test_cancel_after_last_image_needs_no_retry():
     assert "Cancelled" in " | ".join(runner.read_log(job))
 
 
+def test_delete_job():
+    orig = pipeline.JOBS
+    try:
+        pipeline.JOBS = Path(tempfile.mkdtemp())
+        done, active, busy, locked = new_job("d"), new_job("a"), new_job("b"), new_job("l")
+        for j in (done, busy, locked):
+            set_status(j, "rejected")
+        (done / "video.mp4").write_bytes(b"v")
+        runner.delete(done)
+        runner.delete(active)  # still in progress: Reject it first
+        runner.BUSY.add(busy.name)
+        try:
+            runner.delete(busy)
+        finally:
+            runner._release(busy)
+        with open(locked / "topic.txt", encoding="utf-8"):  # e.g. a video still streaming to the browser
+            runner.delete(locked)
+        assert not done.exists() and active.exists() and busy.exists() and (locked / "topic.txt").exists()
+        assert runner.read_note(locked).startswith("Couldn't delete") and not runner.is_busy(locked)
+        (pipeline.JOBS / ".deleted-x").mkdir()  # leftovers of a delete that couldn't finish
+        (pipeline.JOBS / ".deleted-x" / "status").write_text("rejected")
+        assert runner.jobs() == [active, busy, locked]
+    finally:
+        pipeline.JOBS = orig
+
+
 def test_resume_all_skips_cancelled():
     orig, started = (pipeline.JOBS, runner.advance), []
     try:

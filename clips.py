@@ -43,10 +43,10 @@ Pick up to 5 moments, best first:
 - It starts at the start of a sentence with a strong hook and ends right after the payoff.
 - Moments do not overlap. Use the transcript's timestamps for start and end.
 - Follow the campaign rules below.
-For each, write a hook: a short title (max 70 characters) in the video's language that makes people watch,
-and 3 to 5 hashtags without the # sign.
+For each, write in the video's language: a hook, a short title (max 70 characters) that makes people watch;
+a caption for the post (one or two sentences, no hashtags); and 3 to 5 hashtags without the # sign.
 Return only JSON shaped like:
-{{"clips": [{{"start": 12.3, "end": 48.9, "hook": "...", "hashtags": ["..."]}}]}}
+{{"clips": [{{"start": 12.3, "end": 48.9, "hook": "...", "caption": "...", "hashtags": ["..."]}}]}}
 
 Campaign rules:
 {rules}
@@ -156,12 +156,13 @@ def parse_moments(raw: str, duration: float) -> list[dict]:
     for c in items:
         try:
             start, end = max(0.0, float(c["start"])), min(float(duration), float(c["end"]))
-            hook, tags = str(c["hook"]).strip(), c.get("hashtags")
+            hook, tags, caption = str(c["hook"]).strip(), c.get("hashtags"), c.get("caption")
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
         if not hook or not 15 <= end - start <= 90 or any(start < k["end"] and k["start"] < end for k in kept):
             continue
         kept.append({"start": start, "end": end, "hook": hook,
+                     "caption": caption.strip() if isinstance(caption, str) else "",
                      "hashtags": [str(t) for t in tags] if isinstance(tags, list) else []})
         if len(kept) == 5:
             break
@@ -263,8 +264,10 @@ def cut_clips(job: Path, on_step=None, cancelled=None) -> None:
 
 
 def caption(job: Path, n: int) -> str:
+    """Post caption; the hook is the title. Moments picked before captions existed use the hook."""
     c = moments(job)[n - 1]
-    return "\n\n".join(x for x in (c["hook"], p.hashtags(c["hashtags"]), _read(job / "extra.txt")) if x)
+    return "\n\n".join(x for x in (c.get("caption") or c["hook"], p.hashtags(c["hashtags"]), _read(job / "extra.txt"))
+                       if x)
 
 
 def toggle_drop(job: Path, n: int) -> None:

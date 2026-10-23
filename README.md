@@ -64,8 +64,9 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
 
 ## Daily use
 
-- **Start the dashboard:** run `run_web.bat`. It opens http://127.0.0.1:8765 in your browser. Set `DASHBOARD_PORT` in `.env` to use another port.
-- **To start it automatically at login,** press Win+R, type `shell:startup`, and put a shortcut to `run_web.bat` in the folder that opens. No admin rights are needed, and unlike a scheduled task it has no 72-hour run limit.
+- **Start the dashboard:** double-click `run_web.vbs`. It runs with no console window and opens http://127.0.0.1:8765 in your browser; double-click it again any time to reopen the page. Output and errors go to `dashboard.log`. Set `DASHBOARD_PORT` in `.env` to use another port.
+- **Stop it:** double-click `stop_web.bat`. A running step stops too and resumes on the next start. (`run_web.bat` still starts it with a console window, if you want to watch the output.)
+- **To start it automatically at login,** press Win+R, type `shell:startup`, and put a shortcut to `run_web.vbs` in the folder that opens. No admin rights are needed, and unlike a scheduled task it has no 72-hour run limit.
 - **Topics:** start one now with the new-topic form on the dashboard, or add them to `topics.txt` (editable on the dashboard too), one per line. Once a day, at or after `DAILY_TIME`, the dashboard takes the next one. If the PC was off at that time, it catches up when the dashboard starts.
 - **Review each job on its page.** Click a job in the list:
   - **Script:** edit it if needed, then Approve or Reject.
@@ -75,6 +76,7 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
   - **Finished video:** watch it, copy the caption, then Mark posted or Reject.
   - Errors and quota messages show on the job page. A Retry button appears whenever a job is stalled.
 - **Before posting,** turn on YouTube "Altered content" and Meta "AI info". Keep the voice credit line in the caption; it's a license requirement.
+- **Audience:** scripts, titles, captions and topic suggestions are written for viewers in the United States, Canada, the UK and Australia (American English, US units, about half the stories set in the US); change `AUDIENCE` in `pipeline.py` to retarget. Schedule uploads for US afternoon or evening (roughly 12–9 PM Eastern), then check YouTube Studio → Analytics → Audience → top geographies and "when your viewers are on YouTube" after a few weeks and adjust.
 
 ## Clip mode (clipping campaigns)
 

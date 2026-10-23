@@ -1,4 +1,4 @@
-import json, os
+import io, json, os
 from datetime import date
 from pathlib import Path
 
@@ -125,8 +125,70 @@ def test_caption():
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / "scenes.json").write_text(json.dumps(GOOD))
-        c = caption(Path(d))
+        c = caption(Path(d))  # older jobs have no caption line: the title stands in
         assert c.startswith("T\n\n#a #b") and c.endswith("Voice: Kyutai Pocket TTS (CC-BY-4.0)")
+        (Path(d) / "scenes.json").write_text(json.dumps({**GOOD, "caption": "Three men vanished. Nobody knows why."}))
+        assert caption(Path(d)) == f"Three men vanished. Nobody knows why.\n\n#a #b\n\n{CREDIT}"
+        assert post_title(Path(d)) == "T"
+    assert parse_scenes(json.dumps({**GOOD, "caption": " Hook. "}))["caption"] == "Hook."
+    assert parse_scenes(json.dumps({**GOOD, "caption": 5}))["caption"] == ""
+
+
+def test_suggest_topics():
+    import pipeline
+    prompts, checked = [], []
+    t = lambda topic, wiki: {"topic": topic, "wikipedia": wiki}
+    reply = "```json\n" + json.dumps([
+        t("The ghost ship found drifting with no crew", "Mary Celeste"),  # same story as an avoid line, reworded
+        t(" Dyatlov Pass incident: nine hikers died in the Urals ", "Dyatlov Pass incident"),
+        t("An invented disappearance", "Made Up Person"),  # no such article: dropped
+        "junk", t("", "Empty"), t("x" * 120, "X Article"), t("Line\nbreak", "L"), t("Pipe", "A|B"),
+        t("Hikers who died in a snowy pass", "Dyatlov pass incident"),  # same article twice in one reply
+        t("A low hum only some people hear", "Taos Hum"),  # title missing from the line: it gets prefixed
+        t("Tunguska event: a blast flattened a forest", "Tunguska event"),
+        t("Bermuda Triangle: ships and planes vanish", "Bermuda Triangle")]) + "\n```"
+    orig = (pipeline.gemini, pipeline.wikipedia_titles)
+    pipeline.gemini = lambda prompt, json_mode=False: (prompts.append(prompt), reply)[1]
+    pipeline.wikipedia_titles = lambda titles: (checked.append(titles), set(titles) - {"Made Up Person"})[1]
+    try:
+        got = suggest_topics(["The ship found sailing with no crew: the Mary Celeste", "Old one"], n=3)
+    finally:
+        pipeline.gemini, pipeline.wikipedia_titles = orig
+    assert got == ["Dyatlov Pass incident: nine hikers died in the Urals", "Taos Hum: A low hum only some people hear",
+                   "Tunguska event: a blast flattened a forest"]
+    assert checked == [["Dyatlov Pass incident", "Made Up Person", "Taos Hum", "Tunguska event", "Bermuda Triangle"]]
+    assert "- Old one" in prompts[0] and "6 topics" in prompts[0] and "no dates or numbers" in prompts[0]
+
+
+def test_suggest_topics_replaces_short_title():
+    import pipeline
+    reply = json.dumps([{"topic": "Bannack: A ghost town ruled by its own sheriff", "wikipedia": "Bannack, Montana"}])
+    orig = (pipeline.gemini, pipeline.wikipedia_titles)
+    pipeline.gemini = lambda prompt, json_mode=False: reply
+    pipeline.wikipedia_titles = lambda titles: set(titles)
+    try:
+        assert suggest_topics([]) == ["Bannack, Montana: A ghost town ruled by its own sheriff"]
+    finally:
+        pipeline.gemini, pipeline.wikipedia_titles = orig
+
+
+def test_wikipedia_titles_follows_redirects():
+    import pipeline
+    reply = {"query": {"normalized": [{"from": "somerton man", "to": "Somerton man"}],
+                       "redirects": [{"from": "Somerton man", "to": "Tamam Shud case"}],
+                       "pages": {"1": {"title": "Tamam Shud case"}, "-1": {"title": "Made Up Person", "missing": ""}}}}
+    class Resp(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+    seen = []
+    orig = pipeline.urllib.request.urlopen
+    pipeline.urllib.request.urlopen = lambda req, timeout=None: (seen.append(req), Resp(json.dumps(reply).encode()))[1]
+    try:
+        assert pipeline.wikipedia_titles(["somerton man", "Made Up Person"]) == {"somerton man"}
+        assert pipeline.wikipedia_titles([]) == set() and len(seen) == 1
+    finally:
+        pipeline.urllib.request.urlopen = orig
+    assert seen[0].full_url.startswith("https://en.wikipedia.org/w/api.php?") and seen[0].get_header("User-agent")
 
 
 def test_next_action():
@@ -249,6 +311,13 @@ def test_gen_images_reports_each_image():
     finally:
         g.generate = orig
     assert calls == [(1, 2, 1), (2, 2, 2)]
+
+
+def test_prompts_target_tier1_viewers():
+    # US/tier-1 viewers earn the highest ad rates: every prompt that writes viewer-facing text aims at them.
+    script = SCRIPT_PROMPT.format(topic="x")
+    assert "American English" in script and "United States" in script
+    assert "United States" in TOPICS_PROMPT and "United States" in SCENES_PROMPT
 
 
 if __name__ == "__main__":

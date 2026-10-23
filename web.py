@@ -78,7 +78,7 @@ input[type=text], textarea, select { width: 100%; font: inherit; color: var(--in
        border: 2px solid transparent; border-image: url(/static/btn.svg) 1 / 2px stretch; background-clip: padding-box;
        border-radius: 0; padding: 8px 10px; caret-color: var(--fire); }
 textarea { resize: vertical; line-height: 1.45; }
-textarea[readonly] { background: var(--panel); }
+textarea[readonly], input[readonly] { background: var(--panel); }
 input[type=text]:focus, textarea:focus, select:focus { outline: 3px solid var(--sky); outline-offset: 0; }
 :is(input, textarea, select) + label { margin-top: 12px; }
 ::placeholder { color: #6a655c; }
@@ -156,6 +156,11 @@ video { display: block; max-width: 100%; max-height: 72vh; margin: 0 auto 12px; 
         no-repeat 0 50% / 7px 10px; }
 .empty { color: var(--ink-soft); padding: 18px 0; }
 .path { overflow-wrap: anywhere; }
+.del { margin-top: 6px; font-size: 15px; }
+.del summary { display: inline-block; list-style: none; cursor: pointer; color: var(--fire-text);
+               text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.del summary::-webkit-details-marker { display: none; }
+.del form { margin-top: 6px; } .del p { margin: 0 0 8px; font-size: 15px; }
 ::-webkit-scrollbar { width: 14px; height: 14px; }
 ::-webkit-scrollbar-track { background: var(--dither); }
 ::-webkit-scrollbar-thumb { background: var(--sky); border: 3px solid var(--dither); border-radius: 3px; }
@@ -269,16 +274,24 @@ def exp_bar(job: Path, big: bool = False) -> str:
     return f'<div class="{cls}" role="img" aria-label="{label}">{segs}</div>'
 
 
-def home(unsaved: str | None = None, clip_error: str = "") -> str:
+def home(unsaved: str | None = None, clip_error: str = "", topics_error: str = "") -> str:
     """unsaved: topics text that wasn't saved because topics.txt changed after the form was loaded."""
     topics = read(runner.TOPICS)
     stale = "" if unsaved is None else f'<p class="bad">{esc(STALE_TOPICS)}</p>'
+    if topics_error:
+        stale += f'<p class="bad">{esc(topics_error)}</p>'
     rows = []
     for j in runner.jobs()[::-1]:
         index, state = stage(j)
         label = "Rejected" if index < 0 else "Posted" if index > 5 else stages(j)[index]
+        delete = ""
+        if runner.allowed("delete", p.get_status(j)) and state != "busy":  # <details>: a second click confirms
+            what = "including the source video" if clips.is_clip(j) else "including the video"
+            delete = (f'<details class="del"><summary>Delete</summary><form method="post" action="/job/{j.name}/delete">'
+                      f'<p class="hint">Removes the job and all its files, {what}. This can\'t be undone.</p>'
+                      '<button class="quiet">Yes, delete</button></form></details>')
         rows.append(f'<tr><td class="name"><a href="/job/{esc(j.name)}">{esc(read(j / "topic.txt") or j.name)}</a>'
-                    f'<div class="stage">{label}</div></td><td>{exp_bar(j)}</td>'
+                    f'<div class="stage">{label}</div>{delete}</td><td>{exp_bar(j)}</td>'
                     f'<td class="now"><span class="{text_class(j, state)}">{esc(status_text(j))}</span></td></tr>')
     table = ("<table><thead><tr><th>Job</th><th>Progress</th><th>Now</th></tr></thead>"
              f"<tbody>{''.join(rows)}</tbody></table>" if rows
@@ -293,7 +306,10 @@ def home(unsaved: str | None = None, clip_error: str = "") -> str:
         f'<p class="hint">One per line. Each day at {daily} the first one starts by itself.</p>{stale}'
         f'<input type="hidden" name="version" value="{fingerprint(topics)}">'
         f'<textarea name="topics" rows="8" aria-label="Daily topics">{esc(topics if unsaved is None else unsaved)}</textarea>'
-        f'<div class="actions"><button>Save topics</button></div></form>{clip_form(clip_error)}</div>'
+        '<div class="actions"><button>Save topics</button>'
+        '<button formaction="/topics/suggest">Suggest 5 topics</button></div>'
+        '<p class="hint" style="margin:8px 0 0">Suggest asks Gemini for fresh true stories; it takes a few seconds.</p>'
+        f'</form>{clip_form(clip_error)}</div>'
         f'<section class="box"><h2>Jobs <a class="hint" href="/">refresh</a></h2>{table}</section></div>')
 
 
@@ -347,7 +363,9 @@ def clip_grid(job: Path, review: bool) -> str:
         else:
             body = (f'<video controls preload="metadata" src="/files/{job.name}/clips/{path.name}'
                     f'?v={path.stat().st_mtime_ns}"></video>' if path.exists() else '<p class="bad">Clip file missing</p>')
-            body += (f'<label for="cap{n}">Caption</label>'
+            body += (f'<label for="title{n}">Title</label>'
+                     f'<input id="title{n}" type="text" readonly value="{esc(c["hook"])}">'
+                     f'<label for="cap{n}">Caption</label>'
                      f'<textarea id="cap{n}" readonly rows="5">{esc(clips.caption(job, n))}</textarea>')
         label = "<button>Restore</button>" if dropped else '<button class="quiet">Drop</button>'
         toggle = (f'<form method="post" action="/job/{job.name}/drop"><input type="hidden" name="n" value="{n}">'
@@ -399,7 +417,9 @@ def job_page(job: Path) -> str:
             work.append(scene_grid(job))
             actions.insert(0, button(job, "approve_images", "Approve all images", "primary"))
         elif status == "rendered":
-            work.append(f'<div class="box"><h2>Video</h2>{video(job)}<label for="caption">Caption</label>'
+            work.append(f'<div class="box"><h2>Video</h2>{video(job)}<label for="title">Title</label>'
+                        f'<input id="title" type="text" readonly value="{esc(p.post_title(job))}">'
+                        '<label for="caption">Caption</label>'
                         f'<textarea id="caption" readonly rows="6">{esc(p.caption(job))}</textarea>'
                         f'<p class="bad" style="margin:12px 0 0">{esc(REMINDER)}</p></div>')
             actions.insert(0, button(job, "posted", "Mark posted", "go"))
@@ -510,11 +530,20 @@ class Handler(BaseHTTPRequestHandler):
             job = p.new_job(topic)
             runner.start(runner.advance, job)
             self.redirect(f"/job/{job.name}")
-        elif parts == ["topics"]:
+        elif parts in (["topics"], ["topics", "suggest"]):
             topics = self.form.get("topics", "")
             if self.form.get("version") != fingerprint(read(runner.TOPICS)):  # don't re-queue a popped topic
                 return self.send_html(home(topics), 409)
             runner.TOPICS.write_text(topics, encoding="utf-8")
+            if parts[-1] == "suggest":
+                lines = [l.strip() for l in topics.splitlines() if l.strip()]
+                try:
+                    new = p.suggest_topics(lines + [t for j in runner.jobs() if (t := read(j / "topic.txt"))])
+                except Exception as e:  # quota, network or a bad reply; the typed list is already saved
+                    return self.send_html(home(topics_error=f"Couldn't get suggestions: {e}"), 503)
+                # appended to the file as it is now: the daily run may have taken a topic while Gemini worked
+                current = [l.strip() for l in read(runner.TOPICS).splitlines() if l.strip()]
+                runner.TOPICS.write_text("".join(l + "\n" for l in current + new), encoding="utf-8")
             self.redirect("/")
         elif parts == ["clips"]:
             try:
@@ -526,6 +555,9 @@ class Handler(BaseHTTPRequestHandler):
                                                       "or open in a player, wait or close it, then try again."), 409)
             runner.start(runner.advance, job)
             self.redirect(f"/job/{job.name}")
+        elif job and parts[2] == "delete":
+            runner.delete(job)
+            self.redirect("/")
         elif job:
             act(job, parts[2], self.form)
             self.redirect(f"/job/{job.name}")
@@ -607,7 +639,7 @@ def main(browser=webbrowser.open) -> None:
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     threading.Thread(target=runner.scheduler, args=(threading.Event(),), daemon=True).start()
     runner.start(runner.resume_all)
-    print(f"Shorts Dashboard: {url}  (Ctrl+C to stop)")
+    print(f"Shorts Dashboard: {url}  (stop: Ctrl+C or stop_web.bat)")
     browser(url)
     try:
         server.serve_forever()
