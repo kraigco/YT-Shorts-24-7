@@ -25,6 +25,21 @@ def test_job_status():
         except ValueError: pass
 
 
+GOOD = {"title": "T", "hashtags": ["a", "b"],
+        "scenes": [{"narration": f"n{i}", "image_prompt": f"p{i}"} for i in range(6)]}
+
+
+def test_parse_scenes():
+    assert parse_scenes(json.dumps(GOOD))["title"] == "T"
+    fenced = "```json\n" + json.dumps(GOOD) + "\n```"
+    assert len(parse_scenes(fenced)["scenes"]) == 6
+    for bad in ["not json", json.dumps({**GOOD, "scenes": GOOD["scenes"][:5]}),
+                json.dumps({**GOOD, "scenes": GOOD["scenes"] * 2}),
+                json.dumps({**GOOD, "scenes": [{"narration": "", "image_prompt": "p"}] * 6})]:
+        try: parse_scenes(bad); assert False, bad
+        except ValueError: pass
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:
