@@ -16,6 +16,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import clips
 import pipeline as p
 import runner
 
@@ -30,9 +31,12 @@ CHUNK = 256 * 1024
 MAX_BODY = 1_000_000  # forms are a script or a topic list, a few KB
 REMINDER = ("Before posting: YouTube → Altered content = Yes. Instagram/Facebook → AI info on. "
             "Keep the voice credit line.")
+CLIP_REMINDER = ("Before posting: turn on Paid promotion (YouTube) or Branded content / #ad (Instagram, TikTok), "
+                 "follow the campaign's rules, then submit each post link to the campaign.")
 STALE_TOPICS = ("The daily run took a topic since you opened this page — your text is below; "
                 "check it and save again.")
-NEXT_STATUS = {"approve_script": "script_ok", "approve_images": "images_ok", "posted": "done", "reject": "rejected"}
+NEXT_STATUS = {"approve_script": "script_ok", "approve_images": "images_ok", "repick": "clipping",
+               "posted": "done", "reject": "rejected"}
 # No scripts at all, and no framing, so another site can't overlay the buttons (clickjacking).
 CSP = "default-src 'self'; style-src 'unsafe-inline'; script-src 'none'; frame-ancestors 'none'"
 CSS = """
@@ -70,12 +74,13 @@ p { margin: 0 0 12px; }
 @media (max-width: 860px) { .home { grid-template-columns: minmax(0, 1fr); } h1 { font-size: 29px; } }
 .hint { color: var(--ink-soft); font-size: 16px; }
 label { display: block; font-weight: 700; margin-bottom: 6px; }
-input[type=text], textarea { width: 100%; font: inherit; color: var(--ink); background: #fff; text-shadow: none;
+input[type=text], textarea, select { width: 100%; font: inherit; color: var(--ink); background: #fff; text-shadow: none;
        border: 2px solid transparent; border-image: url(/static/btn.svg) 1 / 2px stretch; background-clip: padding-box;
        border-radius: 0; padding: 8px 10px; caret-color: var(--fire); }
 textarea { resize: vertical; line-height: 1.45; }
 textarea[readonly] { background: var(--panel); }
-input[type=text]:focus, textarea:focus { outline: 3px solid var(--sky); outline-offset: 0; }
+input[type=text]:focus, textarea:focus, select:focus { outline: 3px solid var(--sky); outline-offset: 0; }
+:is(input, textarea, select) + label { margin-top: 12px; }
 ::placeholder { color: #6a655c; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; align-items: center; }
 form.inline { display: inline; }
@@ -142,12 +147,15 @@ td.name a { font-weight: 700; word-break: break-word; }
 .grid img { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border: 2px solid var(--frame); border-radius: 0;
             background: var(--track); image-rendering: auto; }
 .grid p { margin: 0; font-size: 16px; }
+.grid video { width: 100%; max-height: none; aspect-ratio: 9 / 16; margin: 0; }
+.grid .dropped h3 { text-decoration: line-through; color: var(--ink-soft); }
 video { display: block; max-width: 100%; max-height: 72vh; margin: 0 auto 12px; border: 2px solid var(--frame);
         border-radius: 0; background: #000; }
 .plate h1 { margin: 8px 0 4px; } .plate .hint { margin: 0; }
 .back { display: inline-block; padding-left: 22px; background: url(/static/cursor-left.svg)
         no-repeat 0 50% / 7px 10px; }
 .empty { color: var(--ink-soft); padding: 18px 0; }
+.path { overflow-wrap: anywhere; }
 ::-webkit-scrollbar { width: 14px; height: 14px; }
 ::-webkit-scrollbar-track { background: var(--dither); }
 ::-webkit-scrollbar-thumb { background: var(--sky); border: 3px solid var(--dither); border-radius: 3px; }
@@ -177,7 +185,13 @@ def next_step(job: Path) -> str:
 
 
 STAGES = ("Script", "Scenes", "Images", "Render", "Video", "Posted")
-YOUR_TURN = {0: "Your turn: review the script", 2: "Your turn: review the images", 4: "Your turn: watch it and post"}
+CLIP_STAGES = ("Source", "Transcribe", "Pick", "Cut", "Clips", "Posted")
+YOUR_TURN = {"drafted": "Your turn: review the script", "script_ok": "Your turn: review the images",
+             "rendered": "Your turn: watch it and post", "clips_ready": "Your turn: watch the clips and post"}
+
+
+def stages(job: Path) -> tuple[str, ...]:
+    return CLIP_STAGES if clips.is_clip(job) else STAGES
 
 
 def page(body: str, refresh: int = 0) -> str:
@@ -213,7 +227,9 @@ def stage(job: Path) -> tuple[int, str]:
     status, action = p.get_status(job), next_step(job)
     if status in ("done", "rejected"):
         return (6, "done") if status == "done" else (-1, "rejected")
-    index = {"drafted": 0, "images_ok": 3, "rendered": 4}.get(status, 1 if action == "make_scenes" else 2)
+    index = {"drafted": 0, "images_ok": 3, "rendered": 4, "clips_ready": 4}.get(status)
+    if index is None:  # script_ok and clipping: the next step says where it is
+        index = {"make_scenes": 1, "transcribe": 1, "pick_moments": 2, "cut_clips": 3}.get(action, 2)
     if runner.is_busy(job):
         return index, "busy"
     if action.startswith("error"):
@@ -230,7 +246,7 @@ def status_text(job: Path) -> str:
         return current_step(job) or "working…"
     if note:
         return note
-    return {"you": YOUR_TURN.get(index, ""), "done": "Posted", "rejected": "Rejected",
+    return {"you": YOUR_TURN.get(p.get_status(job), ""), "done": "Posted", "rejected": "Rejected",
             "stalled": "Stopped. Open it and press Retry.", "error": next_step(job)}[state]
 
 
@@ -248,25 +264,25 @@ def exp_bar(job: Path, big: bool = False) -> str:
     index, state = stage(job)
     now = "work" if state == "busy" else "err" if flagged(job, state) else "now"
     segs = "".join(f'<i class="{"done" if i < index else now if i == index else ""}"></i>' for i in range(6))
-    label = "Rejected" if index < 0 else "Posted" if index > 5 else f"Stage {index + 1} of 6: {STAGES[index]}"
+    label = "Rejected" if index < 0 else "Posted" if index > 5 else f"Stage {index + 1} of 6: {stages(job)[index]}"
     cls = "exp" + (" big" if big else "") + (" off" if index < 0 else "")
     return f'<div class="{cls}" role="img" aria-label="{label}">{segs}</div>'
 
 
-def home(unsaved: str | None = None) -> str:
+def home(unsaved: str | None = None, clip_error: str = "") -> str:
     """unsaved: topics text that wasn't saved because topics.txt changed after the form was loaded."""
     topics = read(runner.TOPICS)
     stale = "" if unsaved is None else f'<p class="bad">{esc(STALE_TOPICS)}</p>'
     rows = []
     for j in runner.jobs()[::-1]:
         index, state = stage(j)
-        label = "Rejected" if index < 0 else "Posted" if index > 5 else STAGES[index]
+        label = "Rejected" if index < 0 else "Posted" if index > 5 else stages(j)[index]
         rows.append(f'<tr><td class="name"><a href="/job/{esc(j.name)}">{esc(read(j / "topic.txt") or j.name)}</a>'
                     f'<div class="stage">{label}</div></td><td>{exp_bar(j)}</td>'
                     f'<td class="now"><span class="{text_class(j, state)}">{esc(status_text(j))}</span></td></tr>')
-    table = ("<table><thead><tr><th>Story</th><th>Progress</th><th>Now</th></tr></thead>"
+    table = ("<table><thead><tr><th>Job</th><th>Progress</th><th>Now</th></tr></thead>"
              f"<tbody>{''.join(rows)}</tbody></table>" if rows
-             else '<p class="empty">No stories yet. Start one on the left.</p>')
+             else '<p class="empty">Nothing yet. Start a story or clips on the left.</p>')
     daily = esc(os.environ.get("DAILY_TIME") or "09:00")
     return page(  # no auto-refresh on home: it would wipe half-typed input
         '<div class="home"><div>'
@@ -277,8 +293,30 @@ def home(unsaved: str | None = None) -> str:
         f'<p class="hint">One per line. Each day at {daily} the first one starts by itself.</p>{stale}'
         f'<input type="hidden" name="version" value="{fingerprint(topics)}">'
         f'<textarea name="topics" rows="8" aria-label="Daily topics">{esc(topics if unsaved is None else unsaved)}</textarea>'
-        '<div class="actions"><button>Save topics</button></div></form></div>'
-        f'<section class="box"><h2>Stories <a class="hint" href="/">refresh</a></h2>{table}</section></div>')
+        f'<div class="actions"><button>Save topics</button></div></form>{clip_form(clip_error)}</div>'
+        f'<section class="box"><h2>Jobs <a class="hint" href="/">refresh</a></h2>{table}</section></div>')
+
+
+def clip_form(error: str = "") -> str:
+    """Clip mode starts from a video the user dropped into the inbox folder, never from a typed path or URL."""
+    files = clips.inbox_files()
+    where = (f'<p class="hint">Only footage a clipping campaign gave you. Put the video file in '
+             f'<b class="path">{esc(clips.INBOX)}</b>, then <a href="/">refresh</a>.</p>')
+    if error:
+        where += f'<p class="bad">{esc(error)}</p>'
+    if not files:
+        return f'<div class="box"><h2>New clips</h2>{where}</div>'
+    options = "".join(f'<option value="{esc(f)}">{esc(f)}</option>' for f in files)
+    return ('<form class="box" method="post" action="/clips"><h2>New clips</h2>' + where +
+            f'<label for="source">Video</label><select id="source" name="source">{options}</select>'
+            '<label for="layout">Layout</label><select id="layout" name="layout">'
+            '<option value="fit">Whole frame on a blurred background</option>'
+            '<option value="fill">Fill the screen (crops the sides)</option></select>'
+            '<label for="rules">Campaign rules (optional)</label>'
+            '<textarea id="rules" name="rules" rows="3" placeholder="What to clip, what is banned"></textarea>'
+            '<label for="extra">Add to every caption (optional)</label>'
+            '<input id="extra" type="text" name="extra" placeholder="#ad @creator">'
+            '<div class="actions"><button class="primary">Make clips</button></div></form>')
 
 
 def scene_grid(job: Path) -> str:
@@ -296,18 +334,43 @@ def scene_grid(job: Path) -> str:
     return f'<div class="grid">{"".join(cards)}</div>'
 
 
+def clip_grid(job: Path, review: bool) -> str:
+    """Each clip with its caption. review adds Drop/Restore; otherwise dropped clips are left out."""
+    cards = []
+    for n, c in enumerate(clips.moments(job), 1):
+        dropped = bool(c.get("dropped"))
+        if dropped and not review:
+            continue
+        path = clips.clip_path(job, c)
+        if dropped:
+            body = '<p class="hint">Dropped: you won\'t post this one.</p>'
+        else:
+            body = (f'<video controls preload="metadata" src="/files/{job.name}/clips/{path.name}'
+                    f'?v={path.stat().st_mtime_ns}"></video>' if path.exists() else '<p class="bad">Clip file missing</p>')
+            body += (f'<label for="cap{n}">Caption</label>'
+                     f'<textarea id="cap{n}" readonly rows="5">{esc(clips.caption(job, n))}</textarea>')
+        label = "<button>Restore</button>" if dropped else '<button class="quiet">Drop</button>'
+        toggle = (f'<form method="post" action="/job/{job.name}/drop"><input type="hidden" name="n" value="{n}">'
+                  f'<div class="actions">{label}</div></form>') if review else ""
+        cards.append(f'<div class="box{" dropped" if dropped else ""}">'
+                     f'<h3>Clip {n} · {clips.mmss(c["start"])}–{clips.mmss(c["end"])}</h3>{body}{toggle}</div>')
+    return f'<div class="grid clips">{"".join(cards)}</div>'
+
+
 def job_page(job: Path) -> str:
     """Nameplate, stage dialog, then the command menu, so the next action is always in the first viewport."""
     status, note = p.get_status(job), runner.read_note(job)
     busy, lines = runner.is_busy(job), runner.read_log(job)
     index, state = stage(job)
     ticks = "".join(f'<span class="cur">{s}</span>' if i == index else f"<span>{s}</span>"
-                    for i, s in enumerate(STAGES))
+                    for i, s in enumerate(stages(job)))
     line = esc(status_text(job))
     if busy:
         since = int(time.time() - (job / "log.txt").stat().st_mtime) if lines else 0
         line = f"Working: {esc(current_step(job) or 'starting…')} ({since} s)"
-    head = [f'<div class="box plate"><a class="back" href="/">All stories</a>'
+        if runner.cancelled(job):
+            line = f"Stopping: finishing the current step first… ({since} s)"
+    head = [f'<div class="box plate"><a class="back" href="/">All jobs</a>'
             f'<h1>{esc(read(job / "topic.txt") or job.name)}</h1><p class="hint">{esc(job.name)}</p></div>',
             f'<div class="box">{exp_bar(job, big=True)}<div class="ticks">{ticks}</div>'
             f'<p class="{text_class(job, state)}" style="margin:10px 0 0">{line}</p></div>']
@@ -318,7 +381,9 @@ def job_page(job: Path) -> str:
         shown[-1] = f'<span class="last">{shown[-1]}</span>{more}'
         tail.append(f'<div class="box"><h2>Progress</h2><pre class="log">{chr(10).join(shown)}</pre></div>')
     if busy:
-        return page("".join(head + tail), refresh=5)
+        stop = "" if runner.cancelled(job) else button(job, "cancel", "Cancel")
+        menu = [f'<div class="box menu"><div class="actions">{stop}</div></div>'] if stop else []
+        return page("".join(head + menu + tail), refresh=5)
     actions, work = [], []
     try:
         if runner.stalled(job):
@@ -338,6 +403,13 @@ def job_page(job: Path) -> str:
                         f'<textarea id="caption" readonly rows="6">{esc(p.caption(job))}</textarea>'
                         f'<p class="bad" style="margin:12px 0 0">{esc(REMINDER)}</p></div>')
             actions.insert(0, button(job, "posted", "Mark posted", "go"))
+        elif status == "clips_ready":
+            work += ['<div class="box"><h2>Clips</h2><p class="hint">Watch each one and drop the weak ones. '
+                     'Pick again asks Gemini for new moments.</p>'
+                     f'<p class="bad" style="margin:0">{esc(CLIP_REMINDER)}</p></div>', clip_grid(job, review=True)]
+            actions[:0] = [button(job, "posted", "Mark posted", "go"), button(job, "repick", "Pick again")]
+        elif status == "done" and (job / "moments.json").exists():
+            work.append(clip_grid(job, review=False))
         elif status in ("done", "rejected") and (job / "video.mp4").exists():
             work.append(f'<div class="box">{video(job)}</div>')
     except Exception as e:  # e.g. a corrupt scenes.json: say why, and keep Reject reachable
@@ -351,7 +423,10 @@ def job_page(job: Path) -> str:
 
 def act(job: Path, action: str, form: dict[str, str]) -> None:
     """Apply one button press. Stale or double submits (the status already moved on) do nothing,
-    and so does anything but Reject while a step runs: advance couldn't claim the job, so it would stall."""
+    and so does anything but Cancel or Reject while a step runs: advance couldn't claim the job, so it would stall."""
+    if action == "cancel":
+        runner.cancel(job)
+        return
     if action != "reject" and runner.is_busy(job):
         return
     if action == "retry":
@@ -369,9 +444,18 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
         n = form.get("n", "")
         if n.isdecimal() and 1 <= int(n) <= len(p._scenes(job)["scenes"]):
             runner.start(runner.regen_scene, job, int(n), form.get("prompt", "").strip() or None)
+    if action == "drop":
+        n = form.get("n", "")
+        if n.isdecimal() and 1 <= int(n) <= len(clips.moments(job)):
+            clips.toggle_drop(job, int(n))
+    if action == "repick":
+        clips.reset(job)
     if action in NEXT_STATUS:
         p.set_status(job, NEXT_STATUS[action])
-    if action in ("approve_script", "approve_images"):
+    if action == "reject":
+        runner.note(job, "")  # an old "press Retry" note would outlive the job
+        runner.cancel(job)  # a running step stops at its next safe point
+    if action in ("approve_script", "approve_images", "repick"):
         runner.start(runner.advance, job)
 
 
@@ -432,6 +516,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_html(home(topics), 409)
             runner.TOPICS.write_text(topics, encoding="utf-8")
             self.redirect("/")
+        elif parts == ["clips"]:
+            try:
+                job = clips.new_clip_job(*(self.form.get(k, "") for k in ("source", "layout", "rules", "extra")))
+            except ValueError:  # stale form: the file already left the inbox
+                return self.redirect("/")
+            except OSError as e:  # still downloading or open in a player: Windows locks it
+                return self.send_html(home(clip_error=f"Couldn't take that video ({e}). If it is still downloading "
+                                                      "or open in a player, wait or close it, then try again."), 409)
+            runner.start(runner.advance, job)
+            self.redirect(f"/job/{job.name}")
         elif job:
             act(job, parts[2], self.form)
             self.redirect(f"/job/{job.name}")

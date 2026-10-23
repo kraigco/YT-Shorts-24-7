@@ -205,7 +205,7 @@ A warm handheld palette: fire red for the header and the one action that matters
 
 ### Hierarchy
 - **Display** (700, 36px, 1.15; 29px under 860px): the job title on the job page nameplate.
-- **Headline** (700, 26px, 1.15): dialog headings (New story, Daily topics, Stories, Progress, Script, Video) and the SHORTS STUDIO wordmark in the title bar (+0.04em tracking, 22px under 640px).
+- **Headline** (700, 26px, 1.15): dialog headings (New story, Daily topics, New clips, Jobs, Progress, Script, Video, Clips) and the SHORTS STUDIO wordmark in the title bar (+0.04em tracking, 22px under 640px).
 - **Title** (700, 21px, 1.15): scene card headings.
 - **Body** (400, 18px, 1.5): the default. Buttons and field labels use it at 700.
 - **Body Small** (400, 16px, 1.5): hints, the activity log (tabular numerals; the last line in 700), the "now" column and scene narration.
@@ -218,11 +218,11 @@ A warm handheld palette: fire red for the header and the one action that matters
 
 ## Layout
 
-The page is a centred column with a maximum width of 1180px, padded 24px 20px 48px. The title bar spans the full width, and its inner row is held to the same 1180px. The home page uses a two-column grid: a left column of `minmax(280px, 360px)` holds New story above Daily topics, and the Stories dialog takes the rest, with a 20px gap. Below 860px the columns stack. The job page is a single column of dialogs in a fixed order: nameplate, EXP dialog, command menu, alert (if any), progress log, then the work area. The scene grid auto-fills cards at least 240px wide with an 18px column gap, and images are cropped to 9:16.
+The page is a centred column with a maximum width of 1180px, padded 24px 20px 48px. The title bar spans the full width, and its inner row is held to the same 1180px. The home page uses a two-column grid: a left column of `minmax(280px, 360px)` holds New story, Daily topics and New clips, and the Jobs dialog takes the rest, with a 20px gap. Below 860px the columns stack. The job page is a single column of dialogs in a fixed order: nameplate, EXP dialog, command menu, alert (if any), progress log, then the work area. The scene grid auto-fills cards at least 240px wide with an 18px column gap, and images are cropped to 9:16.
 
 The spacing rhythm is 3, 6, 10, 12 and 20px. Dialogs are padded 14px 18px and sit 20px apart. Action rows use a 10px gap.
 
-Below 640px the page padding tightens to 18px 12px 40px and dialogs to 10px 12px. The Stories table becomes stacked blocks: the header row is hidden, each row is a block separated by a dotted divider, the cells stack, and the EXP bar drops its 150px minimum width.
+Below 640px the page padding tightens to 18px 12px 40px and dialogs to 10px 12px. The Jobs table becomes stacked blocks: the header row is hidden, each row is a block separated by a dotted divider, the cells stack, and the EXP bar drops its 150px minimum width.
 
 ## Elevation & Depth
 
@@ -259,7 +259,7 @@ The job page's action row is its own dialog, placed directly under the EXP dialo
 ### Dialog Box / Alert Box / Nameplate
 - **Dialog box:** an 8px nine-slice frame (Slate Frame outer line, Sky Frame inner line, Panel White fill), padded 14px 18px, 20px bottom margin. It holds all content.
 - **Alert box:** the same frame recoloured, with Ember Shadow outer, Fire Red inner and a warm white fill (#fffaf0, inside the asset only). It carries job error notes and the "can't show this step" message.
-- **Nameplate:** the job page's first dialog. A ◀ "All stories" back link (a pixel cursor SVG, 22px indent), the job title at Display size, and the job folder name as a hint.
+- **Nameplate:** the job page's first dialog. A ◀ "All jobs" back link (a pixel cursor SVG, 22px indent), the job title at Display size, and the job folder name as a hint.
 
 ### EXP Bar (signature)
 A six-column grid with a 3px gap inside a 2px Slate Frame border, a 2px EXP Track well, 14px tall (22px on the job page), at least 150px wide in the table.
@@ -284,7 +284,7 @@ A Progress dialog with a preformatted log at Body Small, using tabular numerals.
 - **Focus:** a 3px Sky Frame outline with no offset.
 - **Labels:** 700 Body, set above the field with a 6px gap.
 
-### Stories Table
+### Jobs Table
 Full width with collapsed borders. Header cells are soft ink and sit on a 2px Slate Frame rule. Rows are split by 2px dotted Parchment Shadow lines and wash to Pale Sun on hover. Columns are Story (a bold link, then the stage label), Progress (the EXP bar) and Now (status text). Below 640px each row stacks as a block.
 
 ### Title Bar

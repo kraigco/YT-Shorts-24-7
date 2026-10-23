@@ -2,7 +2,7 @@ import contextlib, http.client, io, json, os, pathlib, re, tempfile, threading, 
 from contextlib import contextmanager
 from pathlib import Path
 
-import pipeline, runner, web
+import clips, pipeline, runner, web
 from pipeline import get_status, new_job, set_status
 
 
@@ -228,10 +228,32 @@ def test_actions_ignored_while_busy():
             assert resp.status == 303 and get_status(job) == "script_ok"
             call("POST", f"/job/{job.name}/regen", {"n": "2", "prompt": "lost edit"})
             assert started == []
-            call("POST", f"/job/{job.name}/reject", {})  # reject must still work mid-step
-            assert get_status(job) == "rejected"
+            call("POST", f"/job/{job.name}/reject", {})  # reject must still work mid-step, and stop it
+            assert get_status(job) == "rejected" and runner.cancelled(job)
         finally:
-            runner.BUSY.discard(job.name)
+            runner._release(job)
+
+
+def test_cancel_while_busy():
+    with dashboard() as (call, started, port):
+        job = new_job("x")
+        runner.BUSY.add(job.name)
+        try:
+            page = call("GET", f"/job/{job.name}")[1].decode()
+            assert f"/job/{job.name}/cancel" in page and "/reject" not in page
+            call("POST", f"/job/{job.name}/cancel", {})
+            assert runner.cancelled(job)
+            page = call("GET", f"/job/{job.name}")[1].decode()
+            assert "Stopping" in page and "/cancel" not in page and 'http-equiv="refresh"' in page
+        finally:
+            runner._release(job)
+        call("POST", f"/job/{job.name}/cancel", {})  # idle: nothing to cancel
+        assert not runner.cancelled(job)
+        assert "/cancel" not in call("GET", f"/job/{job.name}")[1].decode()
+        runner.note(job, runner.CANCELLED_NOTE)
+        call("POST", f"/job/{job.name}/reject", {})  # its "press Retry" note must not outlive the job
+        assert get_status(job) == "rejected" and runner.read_note(job) == ""
+        assert "Press Retry" not in call("GET", "/")[1].decode()
 
 
 def test_unc_path_never_resolved():
@@ -321,6 +343,96 @@ def test_progress_log_shown():
             runner.BUSY.discard(job.name)
         assert "Image 3/8 done &lt;b&gt;" in page and "<b>" not in page.split("Image 3/8")[1][:20]
         assert "Image 3/8 done" in home
+
+
+@contextmanager
+def inbox():
+    orig, clips.INBOX = clips.INBOX, Path(tempfile.mkdtemp()) / "inbox"
+    try:
+        yield clips.INBOX
+    finally:
+        clips.INBOX = orig
+
+
+def test_new_clips_from_inbox():
+    with dashboard() as (call, started, port), inbox() as box:
+        text = call("GET", "/")[1].decode()
+        assert "New clips" in text and str(box) in text and 'action="/clips"' not in text  # empty inbox: no form
+        (box / "a&b talk.mp4").write_bytes(b"v")
+        text = call("GET", "/")[1].decode()
+        assert 'action="/clips"' in text and 'value="a&amp;b talk.mp4"' in text and "a&b" not in text
+        for form in ({"source": "../secret.mp4", "layout": "fit"}, {"source": "a&b talk.mp4", "layout": "zoom"},
+                     {"source": "a&b talk.mp4"}):
+            resp, _ = call("POST", "/clips", form)
+            assert resp.status == 303 and resp.getheader("Location") == "/"
+        assert runner.jobs() == [] and started == []
+        move = clips.shutil.move
+        def locked(*a):
+            raise PermissionError(32, "The process cannot access the file because it is being used by another process")
+        clips.shutil.move = locked
+        try:
+            resp, body = call("POST", "/clips", {"source": "a&b talk.mp4", "layout": "fill"})
+        finally:
+            clips.shutil.move = move
+        assert resp.status == 409 and "being used by another process" in body.decode() and "try again" in body.decode()
+        assert runner.jobs() == [] and started == [] and (box / "a&b talk.mp4").exists()
+        resp, _ = call("POST", "/clips", {"source": "a&b talk.mp4", "layout": "fill", "rules": "r", "extra": "#ad"})
+        [job] = runner.jobs()
+        assert resp.status == 303 and resp.getheader("Location") == f"/job/{job.name}"
+        assert started == [(runner.advance, job)] and get_status(job) == "clipping"
+        assert (job / "source.mp4").exists() and (job / "extra.txt").read_text() == "#ad"
+        page = call("GET", f"/job/{job.name}")[1].decode()
+        assert "Transcribe" in page and f"/job/{job.name}/retry" in page and f"/job/{job.name}/reject" in page
+        assert "Transcribe" in call("GET", "/")[1].decode()
+
+
+def test_clip_review():
+    with dashboard() as (call, started, port):
+        job = new_job("talk", status="clips_ready")
+        (job / "layout.txt").write_text("fit")  # no source.mp4: the clip pages must not need it
+        (job / "extra.txt").write_text("#ad @me")
+        (job / "moments.json").write_text(json.dumps({"clips": [
+            {"start": 12.0, "end": 40.0, "hook": "<i>Hook</i>", "hashtags": ["fun"], "dropped": False},
+            {"start": 75.5, "end": 100.0, "hook": "Two", "hashtags": [], "dropped": False}]}))
+        for c in clips.moments(job):
+            clips.clip_path(job, c).parent.mkdir(exist_ok=True)
+            clips.clip_path(job, c).write_bytes(b"v")
+        text = call("GET", f"/job/{job.name}")[1].decode()
+        assert f'src="/files/{job.name}/clips/12000-40000.mp4?v=' in text and "&lt;i&gt;Hook" in text
+        assert "<i>Hook" not in text and "#fun" in text and "#ad @me" in text and "0:12" in text and "1:15" in text
+        assert "Paid promotion" in text and "Your turn" in text and "<span>Cut</span>" in text
+        for action in ("drop", "repick", "posted", "reject"):
+            assert f"/job/{job.name}/{action}" in text, action
+        assert call("GET", f"/files/{job.name}/clips/75500-100000.mp4")[1] == b"v"
+        call("POST", f"/job/{job.name}/drop", {"n": "2"})
+        call("POST", f"/job/{job.name}/drop", {"n": "9"})
+        call("POST", f"/job/{job.name}/drop", {"n": "x"})
+        assert [c["dropped"] for c in clips.moments(job)] == [False, True]
+        text = call("GET", f"/job/{job.name}")[1].decode()
+        assert "Restore" in text and "75500-100000.mp4" not in text
+        call("POST", f"/job/{job.name}/posted", {})
+        assert get_status(job) == "done"
+        text = call("GET", f"/job/{job.name}")[1].decode()
+        assert "12000-40000.mp4" in text and "75500-100000.mp4" not in text and f"/job/{job.name}/drop" not in text
+        call("POST", f"/job/{job.name}/repick", {})  # too late once posted
+        assert get_status(job) == "done" and (job / "moments.json").exists() and started == []
+
+
+def test_clip_repick():
+    with dashboard() as (call, started, port):
+        job = new_job("talk", status="clips_ready")
+        (job / "source.mp4").write_bytes(b"v")
+        (job / "moments.json").write_text(json.dumps({"clips": [
+            {"start": 12.0, "end": 40.0, "hook": "Hook", "hashtags": [], "dropped": False}]}))
+        runner.BUSY.add(job.name)
+        try:
+            call("POST", f"/job/{job.name}/repick", {})  # never while a step runs
+            assert get_status(job) == "clips_ready" and started == []
+        finally:
+            runner._release(job)
+        call("POST", f"/job/{job.name}/repick", {})
+        assert get_status(job) == "clipping" and not (job / "moments.json").exists()
+        assert started == [(runner.advance, job)]
 
 
 def test_static_assets_served_and_contained():

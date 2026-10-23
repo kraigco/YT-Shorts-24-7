@@ -24,6 +24,36 @@ def test_allowed():
     assert allowed("posted", "rendered") and not allowed("posted", "script_ok")
     assert not allowed("reject", "done") and not allowed("regen", "drafted")
     assert not allowed("bogus", "drafted")
+    assert allowed("posted", "clips_ready") and allowed("reject", "clipping") and allowed("reject", "clips_ready")
+    assert allowed("drop", "clips_ready") and allowed("repick", "clips_ready")
+    assert not allowed("drop", "clipping") and not allowed("repick", "rendered") and not allowed("posted", "clipping")
+
+
+def test_advance_runs_clip_steps():
+    job, calls = tmp_job("clipping"), []
+    def transcribe(j, on_step=None, cancelled=None):
+        calls.append("transcribe")
+        on_step("Transcribed 100% (0:40 of 0:40)")
+        assert cancelled() is False
+        (j / "transcript.json").write_text("{}")
+    def pick(j):
+        calls.append("pick")
+        (j / "moments.json").write_text("{}")
+        return [{}, {}]
+    def cut(j, on_step=None, cancelled=None):
+        calls.append("cut")
+        on_step("Cutting clip 1/2…")
+    orig = (runner.clips.transcribe, runner.clips.pick_moments, runner.clips.cut_clips)
+    runner.clips.transcribe, runner.clips.pick_moments, runner.clips.cut_clips = transcribe, pick, cut
+    try:
+        runner.advance(job)
+    finally:
+        runner.clips.transcribe, runner.clips.pick_moments, runner.clips.cut_clips = orig
+    assert calls == ["transcribe", "pick", "cut"] and get_status(job) == "clips_ready", runner.read_note(job)
+    text = " | ".join(runner.read_log(job))
+    for part in ("Transcribing", "Transcribed 100%", "2 moments picked", "Cutting clip 1/2", "Clips ready"):
+        assert part in text, (part, text)
+    assert runner.stalled(tmp_job("clipping")) and not runner.stalled(job)
 
 
 def test_advance_skips_busy_job():
@@ -55,6 +85,73 @@ def test_reject_during_render_wins():
         runner.p.render = orig
     assert get_status(rejected) == "rejected" and get_status(ok) == "rendered"
     assert not runner.is_busy(rejected) and not runner.is_busy(ok)
+
+
+def test_cancel_stops_at_next_step():
+    job = tmp_job("images_ok")
+    def render(j, on_step=None, cancelled=None):
+        on_step("one")
+        assert runner.cancel(j) and cancelled()
+        on_step("two")
+        raise AssertionError("not stopped")
+    orig, runner.p.render = runner.p.render, render
+    try:
+        runner.advance(job)
+    finally:
+        runner.p.render = orig
+    text = " | ".join(runner.read_log(job))
+    assert "one" in text and "two" not in text and "Cancelled" in text
+    assert get_status(job) == "images_ok" and runner.read_note(job) == runner.CANCELLED_NOTE
+    assert not runner.is_busy(job) and not runner.cancelled(job)
+    assert not runner.cancel(job)  # idle: nothing to cancel, and no flag left to cancel the next run
+
+
+def test_reject_mid_step_leaves_no_note():
+    job = tmp_job("images_ok")
+    def render(j, on_step=None, cancelled=None):
+        set_status(j, "rejected")
+        runner.cancel(j)
+        on_step("x")
+    orig, runner.p.render = runner.p.render, render
+    try:
+        runner.advance(job)
+    finally:
+        runner.p.render = orig
+    assert get_status(job) == "rejected" and runner.read_note(job) == "" and not runner.cancelled(job)
+
+
+def test_cancel_after_last_image_needs_no_retry():
+    # The step finished into a human gate: no "press Retry" note on a page that shows no Retry.
+    job = tmp_job("script_ok")
+    (job / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
+    (job / "scenes").mkdir()
+    for n in range(1, 6):
+        (job / "scenes" / f"{n:02d}.png").write_bytes(b"png")
+    def last_image(path, only=None, on_image=None):
+        (job / "scenes" / "06.png").write_bytes(b"png")
+        runner.cancel(job)
+        on_image(1, 1, 6)
+    orig, runner.gen_images = runner.gen_images, last_image
+    try:
+        runner.advance(job)
+    finally:
+        runner.gen_images = orig
+    assert pipeline.next_action(job) == "await_images" and runner.read_note(job) == ""
+    assert "Cancelled" in " | ".join(runner.read_log(job))
+
+
+def test_resume_all_skips_cancelled():
+    orig, started = (pipeline.JOBS, runner.advance), []
+    try:
+        pipeline.JOBS = Path(tempfile.mkdtemp())
+        stopped, failed = new_job("c"), new_job("f")  # drafted with no script: both stalled
+        runner.note(stopped, runner.CANCELLED_NOTE)
+        runner.note(failed, "Failed: boom")
+        runner.advance = started.append
+        runner.resume_all()
+    finally:
+        pipeline.JOBS, runner.advance = orig
+    assert started == [failed]
 
 
 def test_regen_notes_quota():

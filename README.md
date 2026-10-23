@@ -12,7 +12,7 @@ You post each video yourself. Nothing is uploaded automatically, because the You
 
 Everything is reviewed in a local web dashboard at http://127.0.0.1:8765. It only listens on 127.0.0.1, so only this PC can open it.
 
-Design: `docs/superpowers/specs/2026-10-23-shorts-pipeline-design.md` and `docs/superpowers/specs/2026-10-23-web-dashboard-design.md`
+Design: `docs/superpowers/specs/2026-10-23-shorts-pipeline-design.md`, `docs/superpowers/specs/2026-10-23-web-dashboard-design.md` and `docs/superpowers/specs/2026-10-24-cancel-and-clips-design.md`
 
 ## Setup (Windows, one time)
 
@@ -59,6 +59,7 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
    .venv\Scripts\python test_pipeline.py
    .venv\Scripts\python test_runner.py
    .venv\Scripts\python test_web.py
+   .venv\Scripts\python test_clips.py
    ```
 
 ## Daily use
@@ -70,9 +71,19 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
   - **Script:** edit it if needed, then Approve or Reject.
   - **Scene images:** edit a scene's prompt and press Regenerate to redo it. Then Approve all images or Reject.
   - **Rendering:** the page shows progress. If the render fails, press Retry.
+  - **Cancel:** any running step can be stopped with Cancel. It stops at the next safe point and keeps finished work; press Retry to continue or Reject. A cancelled job is never restarted by itself.
   - **Finished video:** watch it, copy the caption, then Mark posted or Reject.
   - Errors and quota messages show on the job page. A Retry button appears whenever a job is stalled.
 - **Before posting,** turn on YouTube "Altered content" and Meta "AI info". Keep the voice credit line in the caption; it's a license requirement.
+
+## Clip mode (clipping campaigns)
+
+For official clipping campaigns (e.g. Whop Content Rewards) that give you their footage and pay per view. Use only footage a campaign gave you, and post clips on separate accounts from your storytelling channel.
+
+1. Put the campaign's video file in the `inbox` folder (the dashboard shows its path).
+2. On the dashboard, under **New clips**, pick the video and a layout: whole frame on a blurred background, or fill the screen (crops the sides). Optionally paste the campaign's rules and text to add to every caption (e.g. `#ad @creator`). The file moves into the job folder.
+3. The dashboard transcribes it with Whisper on the CPU, Gemini picks up to 5 moments of 20–60 s, and ffmpeg cuts 1080×1920 clips with burned-in captions.
+4. Watch each clip. Drop the weak ones, or press Pick again for new moments. Then post them yourself, turn on the platform's paid-promotion label, submit the links to the campaign, and press Mark posted.
 
 ## Claude Code skill
 

@@ -16,11 +16,32 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 JOBS = ROOT / "jobs"
 CREDIT = "Voice: Kyutai Pocket TTS (CC-BY-4.0)"
-STATUSES = ("drafted", "script_ok", "images_ok", "rendered", "done", "rejected")
+STATUSES = ("drafted", "script_ok", "images_ok", "rendered", "clipping", "clips_ready", "done", "rejected")
 
 
 class QuotaError(Exception):
     """A free-tier quota is used up; retry on the next daily run."""
+
+
+class Cancelled(Exception):
+    """The user pressed Cancel; the step stopped at a safe point."""
+
+
+def run_cmd(args: list[str], cancelled=None, **kwargs) -> subprocess.CompletedProcess:
+    """subprocess.run with captured output that kills the whole process tree once cancelled() is true."""
+    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs) as proc:
+        while True:
+            try:
+                out, err = proc.communicate(timeout=1)  # retrying after a timeout loses no output
+                return subprocess.CompletedProcess(args, proc.returncode, out, err)
+            except subprocess.TimeoutExpired:
+                if cancelled and cancelled():
+                    if os.name == "nt":  # kill() alone would leave the launcher's children running
+                        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+                    else:  # ponytail: direct child only; start_new_session + killpg if needed off Windows
+                        proc.kill()
+                    proc.communicate()
+                    raise Cancelled("cancelled")
 
 
 def load_env(path: Path = ROOT / ".env") -> None:
@@ -38,7 +59,8 @@ def slugify(text: str) -> str:
     return slug or "untitled"
 
 
-def new_job(topic: str, today: date | None = None) -> Path:
+def new_job(topic: str, today: date | None = None, status: str | None = "drafted") -> Path:
+    """status None leaves the folder invisible to the dashboard until the caller sets one."""
     base = JOBS / f"{(today or date.today()):%Y-%m-%d}-{slugify(topic)}"
     job, n = base, 1
     while job.exists():
@@ -46,7 +68,8 @@ def new_job(topic: str, today: date | None = None) -> Path:
         job = base.with_name(f"{base.name}-{n}")
     job.mkdir(parents=True)
     (job / "topic.txt").write_text(topic, encoding="utf-8")
-    set_status(job, "drafted")
+    if status:
+        set_status(job, status)
     return job
 
 
@@ -222,8 +245,8 @@ def build_render_args(job: Path, clips: list[Path], clip_seconds: int, task_id: 
     return args + (["--bgm-file", bgm] if bgm else ["--bgm-type", "none"])
 
 
-def render(job: Path, on_step=None) -> Path:
-    """on_step(text) reports progress for the dashboard."""
+def render(job: Path, on_step=None, cancelled=None) -> Path:
+    """on_step(text) reports progress for the dashboard; cancelled() stops MoneyPrinterTurbo mid-render."""
     say = on_step or (lambda text: None)
     if not (job / "narration.wav").exists():
         say("Narrating with your voice (CPU)…")
@@ -238,10 +261,10 @@ def render(job: Path, on_step=None) -> Path:
         image_clip(image, seconds, clips[-1])
     say("Rendering with MoneyPrinterTurbo (subtitles + music), a few minutes…")
     mpt_home = ROOT / os.environ["MPT_HOME"]
-    proc = subprocess.run(
+    proc = run_cmd(
         # clip limit above the longest scene, so mpt never trims a scene clip
         build_render_args(job, clips, math.ceil(max(durations)) + 1, str(uuid.uuid4()), narration_text(job)),
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        cancelled, text=True, encoding="utf-8", errors="replace",
         env={**os.environ, "MPT_HOME": str(mpt_home), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
     )
     if proc.returncode != 0:
@@ -252,20 +275,28 @@ def render(job: Path, on_step=None) -> Path:
     return out
 
 
+def hashtags(tags: list[str]) -> str:
+    return " ".join("#" + t.strip().lstrip("#").replace(" ", "") for t in tags if t.strip().lstrip("#"))
+
+
 def caption(job: Path) -> str:
     data = _scenes(job)
-    tags = " ".join("#" + t.strip().lstrip("#").replace(" ", "") for t in data["hashtags"])
-    text = f"{data['title'].strip()}\n\n{tags}\n\n{CREDIT}"
+    text = f"{data['title'].strip()}\n\n{hashtags(data['hashtags'])}\n\n{CREDIT}"
     (job / "caption.txt").write_text(text, encoding="utf-8")
     return text
 
 
 def next_action(job: Path) -> str:
     status = get_status(job)
+    if status == "clipping":  # clip mode; the steps live in clips.py
+        if not (job / "transcript.json").exists():
+            return "transcribe"
+        return "pick_moments" if not (job / "moments.json").exists() else "cut_clips"
     if status == "script_ok":
         if not (job / "scenes.json").exists():
             return "make_scenes"
         if len(scene_images(job)) < len(_scenes(job)["scenes"]):
             return "make_images"
         return "await_images"
-    return {"drafted": "await_script", "images_ok": "render", "rendered": "await_post"}.get(status, "none")
+    return {"drafted": "await_script", "images_ok": "render", "rendered": "await_post",
+            "clips_ready": "await_clips"}.get(status, "none")

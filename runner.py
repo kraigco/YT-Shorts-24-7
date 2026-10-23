@@ -10,6 +10,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
+import clips
 import pipeline as p
 from tools.gen_images import run as gen_images
 
@@ -17,14 +18,18 @@ from tools.gen_images import run as gen_images
 ALLOWED: dict[str, set[str]] = {
     "approve_script": {"drafted"}, "save_script": {"drafted"},
     "regen": {"script_ok"}, "approve_images": {"script_ok"},
-    "posted": {"rendered"}, "reject": {"drafted", "script_ok", "images_ok", "rendered"},
+    "drop": {"clips_ready"}, "repick": {"clips_ready"},
+    "posted": {"rendered", "clips_ready"},
+    "reject": {"drafted", "script_ok", "images_ok", "rendered", "clipping", "clips_ready"},
 }
 
 TOPICS: Path = p.ROOT / "topics.txt"
 BUSY: set[str] = set()  # jobs with a step running; guarded by _lock
+CANCEL: set[str] = set()  # busy jobs whose step should stop at its next safe point; guarded by _lock
 _lock = threading.Lock()
 NOTE_LIMIT = 1500
 SCHEDULER_INTERVAL = 30  # seconds between scheduler checks
+CANCELLED_NOTE = "Cancelled. Press Retry to pick up where it stopped, or Reject."
 
 
 def allowed(action: str, status: str) -> bool:
@@ -42,11 +47,30 @@ def _claim(job: Path) -> bool:
 def _release(job: Path) -> None:
     with _lock:
         BUSY.discard(job.name)
+        CANCEL.discard(job.name)  # a late Cancel must not stop the next run
 
 
 def is_busy(job: Path) -> bool:
     with _lock:
         return job.name in BUSY
+
+
+def cancel(job: Path) -> bool:
+    """Ask the running step to stop; False if nothing is running."""
+    with _lock:
+        if job.name in BUSY:
+            CANCEL.add(job.name)
+        return job.name in CANCEL
+
+
+def cancelled(job: Path) -> bool:
+    with _lock:
+        return job.name in CANCEL
+
+
+def _check(job: Path) -> None:
+    if cancelled(job):
+        raise p.Cancelled("cancelled")
 
 
 def note(job: Path, text: str) -> None:
@@ -85,33 +109,54 @@ def advance(job: Path) -> None:
     """Run automatic steps until the job needs a human. Blocks; use start() from request handlers."""
     if not _claim(job):
         return
+
+    def say(text: str) -> None:  # every progress line is also a Cancel point; finished work is kept
+        _check(job)
+        log(job, text)
+
     try:
         note(job, "")
         while True:
             action = p.next_action(job)
             if action == "await_script":
                 if not (job / "script.txt").exists():
-                    log(job, "Writing script with Gemini…")
+                    say("Writing script with Gemini…")
                     script = p.write_script((job / "topic.txt").read_text(encoding="utf-8"))
                     (job / "script.txt").write_text(script, encoding="utf-8")
                     log(job, "Script ready: review and approve it")
                 return
             if action == "make_scenes":
-                log(job, "Splitting the script into scenes with Gemini…")
+                say("Splitting the script into scenes with Gemini…")
                 _save_scenes(job, p.split_scenes((job / "script.txt").read_text(encoding="utf-8")))
-                log(job, f"{len(p._scenes(job)['scenes'])} scenes ready")
+                say(f"{len(p._scenes(job)['scenes'])} scenes ready")
             elif action == "make_images":
-                log(job, "Generating scene images with Cloudflare…")
-                gen_images(job / "scenes.json", on_image=lambda done, total, n: log(job, f"Image {done}/{total} done"))
+                say("Generating scene images with Cloudflare…")
+                gen_images(job / "scenes.json", on_image=lambda done, total, n: say(f"Image {done}/{total} done"))
                 log(job, "Images ready: review and approve them")
             elif action == "render":
-                p.render(job, on_step=lambda text: log(job, text))
+                p.render(job, on_step=say, cancelled=lambda: cancelled(job))
                 if p.get_status(job) != "images_ok":  # rejected while rendering
                     return
                 p.set_status(job, "rendered")
                 log(job, "Video ready")
+            elif action == "transcribe":
+                say("Transcribing with Whisper (CPU); long videos take a while…")
+                clips.transcribe(job, on_step=say, cancelled=lambda: cancelled(job))
+            elif action == "pick_moments":
+                say("Picking the best moments with Gemini…")
+                say(f"{len(clips.pick_moments(job))} moments picked")
+            elif action == "cut_clips":
+                clips.cut_clips(job, on_step=say, cancelled=lambda: cancelled(job))
+                if p.get_status(job) != "clipping":  # rejected while cutting
+                    return
+                p.set_status(job, "clips_ready")
+                log(job, "Clips ready: watch them and post")
             else:
                 return
+    except p.Cancelled:
+        log(job, "Cancelled")
+        if stalled(job):  # not when it reached a human step or was rejected: their pages offer no Retry
+            note(job, CANCELLED_NOTE)
     except p.QuotaError as e:
         note(job, f"{e}. Retrying on the next daily run.")
         log(job, f"Stopped: {e}")
@@ -162,15 +207,15 @@ def jobs() -> list[Path]:
 
 def stalled(job: Path) -> bool:
     action = p.next_action(job)
-    return action in ("make_scenes", "make_images", "render") or (
+    return action in ("make_scenes", "make_images", "render", "transcribe", "pick_moments", "cut_clips") or (
         action == "await_script" and not (job / "script.txt").exists())
 
 
 def resume_all() -> None:
-    """Continue every job that stopped mid-step (startup recovery and the daily run)."""
+    """Continue every job that stopped mid-step (startup recovery and the daily run), except cancelled ones."""
     for job in jobs():
         try:
-            if stalled(job):
+            if stalled(job) and read_note(job) != CANCELLED_NOTE:
                 advance(job)
         except Exception as e:  # one broken job folder must not block the rest
             note(job, f"Skipped: {e}")

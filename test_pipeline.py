@@ -25,6 +25,31 @@ def test_job_status():
         except ValueError: pass
 
 
+def test_run_cmd_output():
+    import sys, pipeline
+    r = pipeline.run_cmd([sys.executable, "-c", "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)"],
+                         text=True)
+    assert r.returncode == 3 and r.stdout.strip() == "out" and r.stderr.strip() == "err"
+
+
+def test_run_cmd_cancel_kills_tree():
+    # mpt.exe is a launcher: killing only it would leave python and ffmpeg rendering in the background.
+    import sys, tempfile, time, pipeline
+    beat = Path(tempfile.mkdtemp()) / "beat"
+    child = f"import time\nwhile True:\n    open({str(beat)!r}, 'a').write('.')\n    time.sleep(0.05)"
+    parent = f"import subprocess, sys\nsubprocess.run([sys.executable, '-c', {child!r}])"
+    t0 = time.time()
+    try:
+        pipeline.run_cmd([sys.executable, "-c", parent], cancelled=lambda: beat.exists() and time.time() - t0 > 1)
+        assert False, "not cancelled"
+    except pipeline.Cancelled:
+        pass
+    size = beat.stat().st_size
+    time.sleep(0.5)
+    assert beat.stat().st_size == size, "grandchild still running"
+    assert time.time() - t0 < 10
+
+
 GOOD = {"title": "T", "hashtags": ["a", "b"],
         "scenes": [{"narration": f"n{i}", "image_prompt": f"p{i}"} for i in range(6)]}
 
@@ -125,6 +150,28 @@ def test_next_action():
     assert next_action(job_with("rendered")) == "await_post"
     assert next_action(job_with("done")) == "none"
     assert next_action(job_with("rejected")) == "none"
+
+
+def test_clip_job_actions():
+    import tempfile, pipeline
+    orig = pipeline.JOBS
+    try:
+        pipeline.JOBS = Path(tempfile.mkdtemp())
+        job = new_job("A talk", date(2026, 10, 24), status="clipping")
+        assert job.name == "2026-10-24-a-talk" and get_status(job) == "clipping"
+        assert next_action(job) == "transcribe"
+        (job / "transcript.json").write_text("{}")
+        assert next_action(job) == "pick_moments"
+        (job / "moments.json").write_text("{}")
+        assert next_action(job) == "cut_clips"
+        set_status(job, "clips_ready")
+        assert next_action(job) == "await_clips"
+    finally:
+        pipeline.JOBS = orig
+
+
+def test_hashtags():
+    assert hashtags(["fun", "#wow", "two words", " ", "#"]) == "#fun #wow #twowords"
 
 
 def test_split_scenes_rejects_rewritten_script():
