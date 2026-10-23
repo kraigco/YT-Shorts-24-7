@@ -127,116 +127,6 @@ def test_next_action():
     assert next_action(job_with("rejected")) == "none"
 
 
-def test_callback_fits():
-    from bot import cb
-    longest = "2026-10-23-" + "a" * 40 + "-99"
-    for action in ("ok", "edit", "no", "regen", "prompt", "imgs_ok", "done"):
-        assert len(cb(action, longest, 8).encode()) <= 64
-
-
-def test_stale_buttons_ignored():
-    from bot import allowed
-    assert allowed("ok", "drafted") and not allowed("ok", "images_ok")
-    assert allowed("imgs_ok", "script_ok") and not allowed("imgs_ok", "rendered")
-    assert allowed("done", "rendered") and not allowed("done", "script_ok")
-    assert not allowed("no", "done") and not allowed("regen", "drafted")
-
-
-def test_pop_topic():
-    import tempfile
-    from bot import pop_topic
-    f = Path(tempfile.mkdtemp()) / "topics.txt"
-    f.write_text("First\n\n Second \n", encoding="utf-8")
-    assert pop_topic(f) == "First"
-    assert pop_topic(f) == "Second"
-    assert pop_topic(f) is None
-    assert pop_topic(f.with_name("missing.txt")) is None
-
-
-class FakeBot:
-    def __init__(self):
-        self.sent = []
-
-    async def send_message(self, chat, text, **kw):
-        self.sent.append(text)
-
-
-def test_advance_skips_busy_job():
-    import asyncio, tempfile, bot
-    job = Path(tempfile.mkdtemp())
-    set_status(job, "drafted")
-    (job / "script.txt").write_text("s")
-    fake = FakeBot()
-    bot.BUSY.add(job.name)
-    try:
-        asyncio.run(bot.advance(fake, job))
-    finally:
-        bot.BUSY.discard(job.name)
-    assert fake.sent == []
-    asyncio.run(bot.advance(fake, job))
-    assert len(fake.sent) == 1 and job.name not in bot.BUSY
-
-
-def test_reject_during_render_wins():
-    import asyncio, tempfile, bot
-    job = Path(tempfile.mkdtemp())
-    set_status(job, "images_ok")
-    orig = bot.p.render
-    bot.p.render = lambda j: set_status(j, "rejected")  # user taps Reject mid-render
-    try:
-        asyncio.run(bot.advance(FakeBot(), job))
-    finally:
-        bot.p.render = orig
-    assert get_status(job) == "rejected"
-
-
-def test_button_runs_in_background():
-    import asyncio, tempfile, types, bot, pipeline
-    pipeline.JOBS = Path(tempfile.mkdtemp())
-    job = new_job("bg test")
-    created = []
-
-    class Query:
-        data = bot.cb("ok", job.name)
-        async def answer(self, *a, **k): pass
-
-    ctx = types.SimpleNamespace(bot=FakeBot(), user_data={}, application=types.SimpleNamespace(
-        create_task=lambda coro: (created.append(coro), coro.close())))
-    asyncio.run(bot.on_button(types.SimpleNamespace(callback_query=Query()), ctx))
-    assert get_status(job) == "script_ok" and len(created) == 1
-
-
-def test_regen_reports_quota():
-    import asyncio, tempfile, bot
-    def boom(*a, **k): raise QuotaError("Cloudflare Workers AI free allocation used up")
-    orig, bot.gen_images = bot.gen_images, boom
-    fake = FakeBot()
-    try:
-        asyncio.run(bot.regen_scene(fake, Path(tempfile.mkdtemp()), 2))
-    finally:
-        bot.gen_images = orig
-    assert any("quota" in m.lower() for m in fake.sent)
-
-
-def test_daily_survives_bad_job():
-    import asyncio, tempfile, types, bot, pipeline
-    pipeline.JOBS = Path(tempfile.mkdtemp())
-    bad = new_job("bad")
-    set_status(bad, "script_ok")
-    (bad / "scenes.json").write_text("{corrupt")
-    topics = pipeline.JOBS / "topics.txt"
-    topics.write_text("Next topic\n")
-    started = []
-    async def fake_start(b, topic): started.append(topic)
-    orig = (bot.TOPICS, bot.start_topic)
-    bot.TOPICS, bot.start_topic = topics, fake_start
-    try:
-        asyncio.run(bot.daily(types.SimpleNamespace(bot=FakeBot())))
-    finally:
-        bot.TOPICS, bot.start_topic = orig
-    assert started == ["Next topic"]
-
-
 def test_split_scenes_rejects_rewritten_script():
     import pipeline
     script = " ".join(f"word{i}" for i in range(60))
@@ -257,21 +147,6 @@ def test_split_scenes_rejects_rewritten_script():
         except ValueError: pass
     finally:
         pipeline.gemini = orig
-
-
-def test_start_replies():
-    import asyncio, types, bot
-    replies = []
-    async def reply_text(text, **k): replies.append(text)
-    update = types.SimpleNamespace(effective_message=types.SimpleNamespace(reply_text=reply_text))
-    asyncio.run(bot.cmd_start(update, None))
-    assert replies and "/new" in replies[0]
-
-
-def test_upload_timeouts():
-    from bot import build_app
-    request = build_app("1:a").bot.request
-    assert request.read_timeout >= 60 and request._media_write_timeout >= 300
 
 
 if __name__ == "__main__":

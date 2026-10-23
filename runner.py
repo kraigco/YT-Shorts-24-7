@@ -1,0 +1,178 @@
+"""Job orchestration for the dashboard: runs automatic steps until a job needs a human.
+
+No UI code. Errors and quota hits are written to jobs/<job>/note.txt for the dashboard to show.
+"""
+import json
+import os
+import threading
+import traceback
+from datetime import datetime
+from pathlib import Path
+
+import pipeline as p
+from tools.gen_images import run as gen_images
+
+# Which job status each dashboard action is valid in; anything else is stale or a double submit.
+ALLOWED: dict[str, set[str]] = {
+    "approve_script": {"drafted"}, "save_script": {"drafted"},
+    "regen": {"script_ok"}, "approve_images": {"script_ok"},
+    "posted": {"rendered"}, "reject": {"drafted", "script_ok", "images_ok", "rendered"},
+}
+
+TOPICS: Path = p.ROOT / "topics.txt"
+BUSY: set[str] = set()  # jobs with a step running; guarded by _lock
+_lock = threading.Lock()
+NOTE_LIMIT = 1500
+
+
+def allowed(action: str, status: str) -> bool:
+    return status in ALLOWED.get(action, set())
+
+
+def _claim(job: Path) -> bool:
+    with _lock:
+        if job.name in BUSY:
+            return False
+        BUSY.add(job.name)
+        return True
+
+
+def _release(job: Path) -> None:
+    with _lock:
+        BUSY.discard(job.name)
+
+
+def is_busy(job: Path) -> bool:
+    with _lock:
+        return job.name in BUSY
+
+
+def note(job: Path, text: str) -> None:
+    """Message for the job page; empty text clears it."""
+    if text:
+        (job / "note.txt").write_text(text[-NOTE_LIMIT:], encoding="utf-8")
+    else:
+        (job / "note.txt").unlink(missing_ok=True)
+
+
+def read_note(job: Path) -> str:
+    try:
+        return (job / "note.txt").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ""
+
+
+def _save_scenes(job: Path, data: dict) -> None:
+    (job / "scenes.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def advance(job: Path) -> None:
+    """Run automatic steps until the job needs a human. Blocks; use start() from request handlers."""
+    if not _claim(job):
+        return
+    try:
+        note(job, "")
+        while True:
+            action = p.next_action(job)
+            if action == "await_script":
+                if not (job / "script.txt").exists():
+                    script = p.write_script((job / "topic.txt").read_text(encoding="utf-8"))
+                    (job / "script.txt").write_text(script, encoding="utf-8")
+                return
+            if action == "make_scenes":
+                _save_scenes(job, p.split_scenes((job / "script.txt").read_text(encoding="utf-8")))
+            elif action == "make_images":
+                gen_images(job / "scenes.json")
+            elif action == "render":
+                p.render(job)
+                if p.get_status(job) != "images_ok":  # rejected while rendering
+                    return
+                p.set_status(job, "rendered")
+            else:
+                return
+    except p.QuotaError as e:
+        note(job, f"{e}. Retrying on the next daily run.")
+    except Exception as e:  # status is unchanged, so a retry resumes from the failed step
+        note(job, f"Failed: {e}")
+    finally:
+        _release(job)
+
+
+def regen_scene(job: Path, n: int, prompt: str | None = None) -> None:
+    """Redo scene n's image, first saving a new prompt if one is given."""
+    if not _claim(job):
+        return note(job, "Busy, try again in a moment.")
+    try:
+        note(job, "")
+        if prompt and prompt.strip():
+            data = p._scenes(job)
+            data["scenes"][n - 1]["image_prompt"] = prompt.strip()
+            _save_scenes(job, data)
+        gen_images(job / "scenes.json", {n})
+    except p.QuotaError as e:
+        note(job, f"Scene {n}: {e}. Quota resets at 00:00 UTC.")
+    except Exception as e:
+        note(job, f"Scene {n} failed: {e}")
+    finally:
+        _release(job)
+
+
+def start(fn, *args) -> None:
+    threading.Thread(target=fn, args=args, daemon=True).start()
+
+
+def pop_topic(path: Path | None = None) -> str | None:
+    path = path or TOPICS
+    lines = [l.strip() for l in path.read_text(encoding="utf-8").splitlines() if l.strip()] if path.exists() else []
+    if not lines:
+        return None
+    path.write_text("".join(l + "\n" for l in lines[1:]), encoding="utf-8")
+    return lines[0]
+
+
+def jobs() -> list[Path]:
+    return sorted(j for j in p.JOBS.glob("*") if (j / "status").exists())
+
+
+def stalled(job: Path) -> bool:
+    action = p.next_action(job)
+    return action in ("make_scenes", "make_images", "render") or (
+        action == "await_script" and not (job / "script.txt").exists())
+
+
+def resume_all() -> None:
+    """Continue every job that stopped mid-step (startup recovery and the daily run)."""
+    for job in jobs():
+        try:
+            if stalled(job):
+                advance(job)
+        except Exception as e:  # one broken job folder must not block the rest
+            note(job, f"Skipped: {e}")
+
+
+def daily() -> None:
+    resume_all()
+    topic = pop_topic()
+    if topic:
+        advance(p.new_job(topic))
+
+
+def daily_due(now: datetime, last: str, daily_time: str) -> bool:
+    hour, minute = map(int, daily_time.split(":"))
+    return f"{now:%Y-%m-%d}" != last and (now.hour, now.minute) >= (hour, minute)
+
+
+def scheduler(stop: threading.Event) -> None:
+    """Run daily() once per day at or after DAILY_TIME, so a PC that was off still gets its run."""
+    while not stop.is_set():
+        marker = p.JOBS / ".last_daily"
+        last = marker.read_text(encoding="utf-8").strip() if marker.exists() else ""
+        now = datetime.now()
+        if daily_due(now, last, os.environ.get("DAILY_TIME", "09:00")):
+            p.JOBS.mkdir(parents=True, exist_ok=True)
+            marker.write_text(f"{now:%Y-%m-%d}", encoding="utf-8")  # first, so a crash can't rerun it today
+            try:
+                daily()
+            except Exception:  # keep the scheduler alive; the console shows why
+                traceback.print_exc()
+        stop.wait(30)

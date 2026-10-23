@@ -49,7 +49,7 @@ Not used: ElevenLabs (paid), Upload-Post (paid), Supabase (no benefit while rend
 
 - `pipeline.py`: env loading, job folders and status, Gemini calls, scene parsing, narration, render, and `next_action()` for resuming.
 - `tools/gen_images.py`: Cloudflare image generation, both a CLI and importable. `python tools/gen_images.py jobs/<slug>/scenes.json [--only 3,5]` skips existing images unless named in `--only`.
-- `bot.py`: Telegram bot (`python-telegram-bot` with JobQueue). It answers only `TELEGRAM_USER_ID` and runs slow steps in a worker thread.
+- `bot.py`: the Telegram bot was replaced by the local web dashboard (`web.py`); see `2026-10-23-web-dashboard-design.md`.
 - `.claude/skills/scene-images/SKILL.md`: a Claude Code skill. Given a script, Claude writes `scenes.json`, runs `gen_images.py`, shows the images, and regenerates rejected scenes.
 - `style.txt`: fixed art style and character descriptions, shared by the bot and the skill. `ref.png` is an optional character reference image, under 512×512.
 - `topics.txt`: topic backlog, one per line.

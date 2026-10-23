@@ -5,7 +5,7 @@ description: Generate 9:16 scene images for a storytelling Short from a script o
 
 # Scene images
 
-Turns a script into 6–8 scene images in `jobs/<job>/scenes/`. The Telegram bot (`bot.py`) uses the same files, so a job prepared here can be rendered by the bot.
+Turns a script into 6–8 scene images in `jobs/<job>/scenes/`. The web dashboard (`web.py`) uses the same files, so a job prepared here can be rendered from the dashboard.
 
 Run every command from the repo root with the project venv: `.venv\Scripts\python`.
 
@@ -38,7 +38,7 @@ Run every command from the repo root with the project venv: `.venv\Scripts\pytho
 
 7. **Hand off for rendering.** When the user approves every image:
    `.venv\Scripts\python -c "import pipeline as p; p.set_status(p.Path(r'<job>'), 'images_ok')"`
-   The bot renders the job on its next `/retry <job name>` or restart.
+   Then tell the user to open the job on the dashboard (http://127.0.0.1:8765) and click Retry to render it, or restart the dashboard, which resumes stalled jobs.
 
 ## Rules
 
