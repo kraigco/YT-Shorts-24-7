@@ -43,8 +43,10 @@ Pick up to 5 moments, best first:
 - It starts at the start of a sentence with a strong hook and ends right after the payoff.
 - Moments do not overlap. Use the transcript's timestamps for start and end.
 - Follow the campaign rules below.
-For each, write in the video's language: a hook, a short title (max 70 characters) that makes people watch;
-a caption for the post (one or two sentences, no hashtags); and 3 to 5 hashtags without the # sign.
+For each, write in the video's language: a hook, a title under 60 characters that starts with the main subject
+people would search for and makes them watch, with no clickbait the clip doesn't pay off; a caption for the post
+(one or two sentences whose first words name that subject, no hashtags); and 3 to 5 hashtags without the # sign
+that viewers search for.
 Return only JSON shaped like:
 {{"clips": [{{"start": 12.3, "end": 48.9, "hook": "...", "caption": "...", "hashtags": ["..."]}}]}}
 

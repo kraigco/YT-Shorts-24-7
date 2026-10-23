@@ -137,16 +137,16 @@ def test_caption():
 def test_suggest_topics():
     import pipeline
     prompts, checked = [], []
-    t = lambda topic, wiki: {"topic": topic, "wikipedia": wiki}
+    t = lambda topic, wiki, viral=50: {"topic": topic, "wikipedia": wiki, "viral": viral}
     reply = "```json\n" + json.dumps([
         t("The ghost ship found drifting with no crew", "Mary Celeste"),  # same story as an avoid line, reworded
-        t(" Dyatlov Pass incident: nine hikers died in the Urals ", "Dyatlov Pass incident"),
-        t("An invented disappearance", "Made Up Person"),  # no such article: dropped
+        t(" Dyatlov Pass incident: nine hikers died in the Urals ", "Dyatlov Pass incident", "high"),  # bad score
+        t("An invented disappearance", "Made Up Person", 99),  # no such article: dropped
         "junk", t("", "Empty"), t("x" * 120, "X Article"), t("Line\nbreak", "L"), t("Pipe", "A|B"),
         t("Hikers who died in a snowy pass", "Dyatlov pass incident"),  # same article twice in one reply
-        t("A low hum only some people hear", "Taos Hum"),  # title missing from the line: it gets prefixed
-        t("Tunguska event: a blast flattened a forest", "Tunguska event"),
-        t("Bermuda Triangle: ships and planes vanish", "Bermuda Triangle")]) + "\n```"
+        t("A low hum only some people hear", "Taos Hum", 104.6),  # title missing from the line: it gets prefixed
+        t("Tunguska event: a blast flattened a forest", "Tunguska event", 70),
+        t("Bermuda Triangle: ships and planes vanish", "Bermuda Triangle", 88)]) + "\n```"
     orig = (pipeline.gemini, pipeline.wikipedia_titles)
     pipeline.gemini = lambda prompt, json_mode=False: (prompts.append(prompt), reply)[1]
     pipeline.wikipedia_titles = lambda titles: (checked.append(titles), set(titles) - {"Made Up Person"})[1]
@@ -154,10 +154,13 @@ def test_suggest_topics():
         got = suggest_topics(["The ship found sailing with no crew: the Mary Celeste", "Old one"], n=3)
     finally:
         pipeline.gemini, pipeline.wikipedia_titles = orig
-    assert got == ["Dyatlov Pass incident: nine hikers died in the Urals", "Taos Hum: A low hum only some people hear",
-                   "Tunguska event: a blast flattened a forest"]
+    # highest estimated virality first; unscored topics last
+    assert got == ["Taos Hum: A low hum only some people hear [100% viral]",
+                   "Bermuda Triangle: ships and planes vanish [88% viral]",
+                   "Tunguska event: a blast flattened a forest [70% viral]"]
     assert checked == [["Dyatlov Pass incident", "Made Up Person", "Taos Hum", "Tunguska event", "Bermuda Triangle"]]
     assert "- Old one" in prompts[0] and "6 topics" in prompts[0] and "no dates or numbers" in prompts[0]
+    assert '"viral"' in prompts[0]
 
 
 def test_suggest_topics_replaces_short_title():

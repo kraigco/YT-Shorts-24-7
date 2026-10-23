@@ -89,7 +89,11 @@ def set_status(job: Path, status: str) -> None:
 SCRIPT_PROMPT = """Write a 130-160 word spoken story about: {topic}
 It is the narration for a vertical short video for """ + AUDIENCE + """.
 - American English spelling and phrasing; US units (miles, feet, pounds, degrees Fahrenheit).
-- Hook the viewer in the first sentence.
+- The first sentence is the hook: under 15 words, a strange fact or a question the story answers.
+  Never open with a date, "Have you ever" or "Imagine".
+- Name the place, person, ship or event in the first two sentences: viewers search for it by that name.
+- Short spoken sentences. Each one adds a new detail; save the strangest for the end.
+- Stick to documented facts; say "legend says" or "some claim" for anything unproven.
 - Plain narration only: no headings, emojis, scene directions or speaker labels.
 - No health, financial or legal advice.
 - End with one line inviting the viewer to follow for the next story.
@@ -98,9 +102,13 @@ Return only the story text."""
 SCENES_PROMPT = """Split this exact script into 6 to 8 consecutive scenes of similar length.
 Keep the original wording; every sentence must appear in exactly one scene, in order.
 For each scene write an image_prompt describing one vertical illustration of that moment, with no text or lettering in the image.
-Also write a title (max 70 characters), a caption for the post (one or two sentences that make people want to
-watch, no hashtags) and 3 to 5 hashtags without the # sign, all in American English for """ + AUDIENCE + """,
-using hashtags they search for.
+Also write, all in American English for """ + AUDIENCE + """:
+- a title under 60 characters that starts with the name people search for (the place, person, ship or event)
+  and adds a curiosity hook the video pays off; no clickbait, all caps or emojis;
+- a caption for the post: one or two sentences whose first words repeat that name and tease the mystery,
+  no hashtags;
+- 3 to 5 hashtags without the # sign: one for the story's name, the rest broad ones these viewers follow
+  and search (like history, mystery, unsolved).
 Return only JSON shaped like:
 {{"title": "...", "caption": "...", "hashtags": ["..."], "scenes": [{{"narration": "...", "image_prompt": "..."}}]}}
 
@@ -141,6 +149,9 @@ true, documented mysteries, legends, unexplained events and strange stories from
 - About half are set in the United States; the rest are stories those viewers know or would search for.
 - Each topic is one specific story that names its place, person, ship or event.
 - Pick stories with a strong hook and an eerie or surprising ending, known enough to look up but not overused.
+- Give each a "viral" score, a whole number from 0 to 100: your honest estimate of how well it would do as a
+  Short with these viewers, judged by hook strength, how many of them search for the story and how rarely
+  YouTube has covered it. Be strict: most topics score 40 to 75.
 - No murders, violent crime or gore (they limit ads), no recent tragedies, no living private people, nothing needing health, financial or legal advice.
 - Each must have its own English Wikipedia article about that exact story (not just about a place or person
   in it); give the article's exact title.
@@ -149,7 +160,8 @@ true, documented mysteries, legends, unexplained events and strange stories from
 Each topic line is the article title, a colon, then a short hook with no dates or numbers,
 under 90 characters in all.
 Return only JSON shaped like:
-[{{"topic": "Article title: short hook", "wikipedia": "exact article title"}}]"""
+[{{"topic": "Article title: short hook", "wikipedia": "exact article title", "viral": 60}}]"""
+VIRAL = re.compile(r"\s*\[\d{1,3}% viral\]$")  # the score suffix on a topics.txt line
 
 
 def wikipedia_titles(titles: list[str]) -> set[str]:
@@ -174,8 +186,9 @@ def wikipedia_titles(titles: list[str]) -> set[str]:
 
 
 def suggest_topics(avoid: list[str], n: int = 5) -> list[str]:
-    """Up to n fresh topics from Gemini. Each must name a real Wikipedia article: Gemini sometimes invents
-    "true" stories, and narrating one as fact is misinformation."""
+    """Up to n fresh topics from Gemini, highest estimated virality first, each ending "[82% viral]". Each must
+    name a real Wikipedia article: Gemini sometimes invents "true" stories, and narrating one as fact is
+    misinformation."""
     raw = gemini(TOPICS_PROMPT.format(n=n * 2, avoid="\n".join(f"- {a}" for a in avoid) or "- (none)"), json_mode=True)
     items = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))
     used, picks = [a.casefold() for a in avoid], []
@@ -191,9 +204,11 @@ def suggest_topics(avoid: list[str], n: int = 5) -> list[str]:
         title = re.compile(rf"(?<!\w){re.escape(wiki.casefold())}(?!\w)")
         if len(topic) <= 100 and not any(title.search(u) for u in used):  # same story, any wording
             used.append(topic.casefold())
-            picks.append((topic, wiki))
-    real = wikipedia_titles([wiki for _, wiki in picks])
-    return [topic for topic, wiki in picks if wiki in real][:n]
+            viral = item.get("viral")
+            picks.append((topic, wiki, round(min(max(viral, 0), 100)) if isinstance(viral, (int, float)) else None))
+    real = wikipedia_titles([wiki for _, wiki, _ in picks])
+    picks.sort(key=lambda pick: -1 if pick[2] is None else pick[2], reverse=True)
+    return [topic if viral is None else f"{topic} [{viral}% viral]" for topic, wiki, viral in picks if wiki in real][:n]
 
 
 def write_script(topic: str) -> str:

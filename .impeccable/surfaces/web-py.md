@@ -8,20 +8,20 @@ related_targets: []
 # Surface brief: Shorts dashboard (web.py)
 
 Scope: home page and job page of the local review dashboard. Mode: Operate.
-Audience and task: one solo creator at their PC moving 1-2 jobs a day through script, images, video, posted. Each visit asks "what stage is this at, what is it doing now, what do I press next".
-Constraints: no JavaScript (CSP), local assets only, standard web controls, no Pokemon trademarks, sprites or game fonts.
+Audience and task: one solo creator at their PC moving 1-2 jobs a day through script, images, video, posted, plus clip jobs. Each visit asks "what stage is this at, what is it doing now, what do I press next".
+Constraints: no JavaScript (CSP), local assets only, standard web controls, no Pokemon trademarks, names, sprites, logos or game fonts.
 Build path: code-led (no image generation on this machine).
 
 ## Direction contract
 
-THESIS: A pipeline dashboard that plays like a GBA-era handheld RPG menu: every job carries an EXP bar through its six stages. It refuses the grey admin table with status pills.
+THESIS: The home page is a handheld RPG's PC storage box: jobs are the stored items, groups are boxes, the picked item's data fills a side panel. It refuses the admin table with status pills.
 
-OWN-WORLD: FireRed and LeafGreen palette: fire red #E83820 header and primary actions, leaf green #48A830 progress and success, sunny yellow #F8C838 warnings, pale overworld-grass ground #B8E098 with a 1px dot dither. White dialog panels with a dark slate outer frame and a sky-blue inner frame, dark grey pixel text with a pale drop shadow. Pixelify Sans (OFL, self-hosted). A pixel ▶ cursor marks the focused or hovered control.
+OWN-WORLD: Peach patterned wallpaper; a slate-blue data panel with a wavy title strip in yellow outlined letters; green, sun and blue pill buttons with white outlined text; an olive-and-cream box plank with bushes and stepping arrows; a cream-framed grass box holding tinted pixel icons (scroll = story, clapperboard = clips) with mini EXP bars. Pixelify Sans, crispEdges SVG, square pixel steps, no radius.
 
-STORY: The creator sees every job's stage at a glance, opens the one waiting on them, reads what the machine is doing in a dialog box, and presses the single highlighted action.
+STORY: The creator scans the box, sees each job's stage on its mini EXP bar, picks one to read its data, opens it, or steps to the Your turn box.
 
-FIRST VIEWPORT: A red title bar across the top. Below it on desktop: a left column with the New story dialog (topic field and Start) above the Daily topics dialog; a wider right column with the Jobs panel, one row per job: name, stage label, EXP bar with stage ticks, current step. The job page opens on title, stage, EXP bar, the activity-log dialog with a blinking ▼, then the stage's work area and its action buttons. Phone width stacks everything.
+FIRST VIEWPORT: Desktop: left 320px data panel (strip, 200px checkered portrait, name, kind, stage, EXP bar, status, Open/Delete); right column: three pills top-right, the box plank with ◀ name ▶, then the 6-column grass box. Phone: pills, box as a list that opens jobs, then the panel.
 
-FORM: User-pinned direction, in the user's words: "make the dashboard look good as well pokemon theme gameboy quality" and, asked which screen, "firered and leafgreen gameboy advance". No seed key: concept-seed not run because the user pinned the direction. Signature move: the six-segment EXP bar, with the active segment animating in stepped pixels while a job works.
+FORM: User-pinned direction (the user's PC-box screenshot: "that is the design I want"); concept-seed not run because the user pinned the direction. Signature move: the bobbing pointer over the picked job and the panel that becomes a form when a pill is pressed (:target).
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

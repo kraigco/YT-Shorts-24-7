@@ -469,12 +469,42 @@ def test_suggest_topics():
             web.p.suggest_topics = orig
 
 
+def test_pc_box_home():
+    with dashboard() as (call, started, port):
+        waiting, done, gone = new_job("<b>Wait</b>"), new_job("Done one"), new_job("Gone one")
+        (waiting / "script.txt").write_text("s")
+        set_status(done, "done")
+        set_status(gone, "rejected")
+        busy = new_job("Busy one")
+        runner.BUSY.add(busy.name)
+        try:
+            home = call("GET", "/")[1].decode()
+            turn = call("GET", "/?box=turn")[1].decode()
+            posted = call("GET", f"/?box=posted&job={done.name}")[1].decode()
+            working = call("GET", "/?box=busy")[1].decode()
+            odd = call("GET", "/?box=zzz&job=..%2Fx")[1].decode()
+        finally:
+            runner.BUSY.discard(busy.name)
+        names = lambda page: re.findall(r'class="pick" href="/\?box=\w+&amp;job=([\w-]+)"', page)
+        assert sorted(names(home)) == sorted(j.name for j in (waiting, done, gone, busy))
+        assert names(turn) == [waiting.name] and names(posted) == [done.name] and names(working) == [busy.name]
+        assert "&lt;b&gt;Wait&lt;/b&gt;" in turn and "<b>Wait" not in turn
+        assert f'class="open" href="/job/{waiting.name}"' in turn  # phones open the job straight from the list
+        assert f'href="/job/{done.name}"' in posted and f'action="/job/{done.name}/delete"' in posted
+        assert 'href="/?box=busy"' in turn and 'href="/?box=all"' in turn  # arrows: next and previous box
+        assert names(odd) == names(home)  # an unknown box and a bad job name fall back to All and the first job
+        for sheet in ("story", "topics", "clips"):
+            assert f'id="{sheet}"' in home and f'href="#{sheet}"' in home, sheet
+
+
 def test_delete_from_list():
     with dashboard() as (call, started, port):
         gone, active = new_job("gone"), new_job("active")
         set_status(gone, "rejected")
         text = call("GET", "/")[1].decode()
         assert text.count('/delete"') == 1 and f'action="/job/{gone.name}/delete"' in text and "<details" in text
+        assert f'action="/job/{gone.name}/delete"' in call("GET", f"/job/{gone.name}")[1].decode()
+        assert '/delete"' not in call("GET", f"/job/{active.name}")[1].decode()
         resp, _ = call("POST", f"/job/{active.name}/delete", {})
         assert resp.status == 303 and resp.getheader("Location") == "/" and active.exists()
         resp, _ = call("POST", f"/job/{gone.name}/delete", {}, Origin="http://evil.example")

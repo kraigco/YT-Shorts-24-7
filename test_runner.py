@@ -242,8 +242,8 @@ def test_daily_survives_bad_job():
 def test_pop_topic():
     assert runner.TOPICS == pipeline.ROOT / "topics.txt"
     f = Path(tempfile.mkdtemp()) / "topics.txt"
-    f.write_text("First\n\n Second \n", encoding="utf-8")
-    assert runner.pop_topic(f) == "First"
+    f.write_text("First [82% viral]\n\n Second \n", encoding="utf-8")
+    assert runner.pop_topic(f) == "First"  # the virality estimate is for the creator, not the script writer
     assert runner.pop_topic(f) == "Second"
     assert runner.pop_topic(f) is None
     assert runner.pop_topic(f.with_name("missing.txt")) is None

@@ -215,7 +215,7 @@ def pop_topic(path: Path | None = None) -> str | None:
     if not lines:
         return None
     path.write_text("".join(l + "\n" for l in lines[1:]), encoding="utf-8")
-    return lines[0]
+    return p.VIRAL.sub("", lines[0])
 
 
 def jobs() -> list[Path]:
