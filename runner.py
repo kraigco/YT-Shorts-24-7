@@ -4,6 +4,7 @@ No UI code. Errors and quota hits are written to jobs/<job>/note.txt for the das
 """
 import json
 import os
+import re
 import threading
 import traceback
 from datetime import datetime
@@ -23,6 +24,7 @@ TOPICS: Path = p.ROOT / "topics.txt"
 BUSY: set[str] = set()  # jobs with a step running; guarded by _lock
 _lock = threading.Lock()
 NOTE_LIMIT = 1500
+SCHEDULER_INTERVAL = 30  # seconds between scheduler checks
 
 
 def allowed(action: str, status: str) -> bool:
@@ -162,17 +164,27 @@ def daily_due(now: datetime, last: str, daily_time: str) -> bool:
     return f"{now:%Y-%m-%d}" != last and (now.hour, now.minute) >= (hour, minute)
 
 
+def parse_daily_time(value: str | None) -> str:
+    """24h H:MM or HH:MM -> zero-padded HH:MM; None or blank -> 09:00."""
+    v = (value or "").strip() or "09:00"
+    m = re.fullmatch(r"([0-9]{1,2}):([0-9]{2})", v)
+    if not m or int(m[1]) > 23 or int(m[2]) > 59:
+        raise ValueError(f"DAILY_TIME must be HH:MM (24h), got {value!r}")
+    return f"{int(m[1]):02d}:{m[2]}"
+
+
 def scheduler(stop: threading.Event) -> None:
     """Run daily() once per day at or after DAILY_TIME, so a PC that was off still gets its run."""
     while not stop.is_set():
-        marker = p.JOBS / ".last_daily"
-        last = marker.read_text(encoding="utf-8").strip() if marker.exists() else ""
-        now = datetime.now()
-        if daily_due(now, last, os.environ.get("DAILY_TIME", "09:00")):
-            p.JOBS.mkdir(parents=True, exist_ok=True)
-            marker.write_text(f"{now:%Y-%m-%d}", encoding="utf-8")  # first, so a crash can't rerun it today
-            try:
+        try:  # nothing in a pass may kill the thread; the console shows why
+            daily_time = parse_daily_time(os.environ.get("DAILY_TIME"))
+            marker = p.JOBS / ".last_daily"
+            last = marker.read_text(encoding="utf-8").strip() if marker.exists() else ""
+            now = datetime.now()
+            if daily_due(now, last, daily_time):
+                p.JOBS.mkdir(parents=True, exist_ok=True)
+                marker.write_text(f"{now:%Y-%m-%d}", encoding="utf-8")  # first, so a crash can't rerun it today
                 daily()
-            except Exception:  # keep the scheduler alive; the console shows why
-                traceback.print_exc()
-        stop.wait(30)
+        except Exception:
+            traceback.print_exc()
+        stop.wait(SCHEDULER_INTERVAL)

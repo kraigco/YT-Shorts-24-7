@@ -1,4 +1,4 @@
-import http.client, json, tempfile, threading, urllib.parse
+import contextlib, http.client, io, json, os, pathlib, re, tempfile, threading, urllib.parse
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -37,6 +37,11 @@ def dashboard():
         server.shutdown()
         server.server_close()
         pipeline.JOBS, runner.TOPICS, runner.start = orig
+
+
+def version(page: bytes) -> str:
+    """The topics fingerprint the home page's form will post back."""
+    return re.search(r'name="version" value="(\w*)"', page.decode())[1]
 
 
 GOOD = {"title": "T", "hashtags": ["a"],
@@ -184,7 +189,7 @@ def test_posted_reject_and_topics():
         other = new_job("y")
         call("POST", f"/job/{other.name}/reject", {})
         assert get_status(other) == "rejected"
-        call("POST", "/topics", {"topics": "One\r\nTwo\r\n"})
+        call("POST", "/topics", {"topics": "One\r\nTwo\r\n", "version": version(call("GET", "/")[1])})
         assert runner.TOPICS.read_text(encoding="utf-8") == "One\nTwo\n"
 
 
@@ -209,6 +214,99 @@ def test_second_server_cannot_share_port():
         pass
     finally:
         a.server_close()
+
+
+def test_actions_ignored_while_busy():
+    # approve_images while a regen runs would set images_ok but advance couldn't claim the job: stuck, no render.
+    with dashboard() as (call, started, port):
+        job = new_job("x")
+        set_status(job, "script_ok")
+        (job / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
+        runner.BUSY.add(job.name)
+        try:
+            resp, _ = call("POST", f"/job/{job.name}/approve_images", {})
+            assert resp.status == 303 and get_status(job) == "script_ok"
+            call("POST", f"/job/{job.name}/regen", {"n": "2", "prompt": "lost edit"})
+            assert started == []
+            call("POST", f"/job/{job.name}/reject", {})  # reject must still work mid-step
+            assert get_status(job) == "rejected"
+        finally:
+            runner.BUSY.discard(job.name)
+
+
+def test_unc_path_never_resolved():
+    # Resolving \\host\share makes Windows open an SMB connection (leaks the NTLM hash) even if we then 404.
+    with dashboard() as (call, started, port):
+        job = new_job("x")
+        (job / "scenes").mkdir()
+        (job / "scenes" / "01.png").write_bytes(b"png")
+        (job / "video.mp4").write_bytes(b"v")
+        seen, resolve = [], pathlib.Path.resolve
+        def spy(self, *args, **kwargs):
+            seen.append(str(self))
+            return self if "evil.example" in str(self) else resolve(self, *args, **kwargs)  # no real SMB in tests
+        pathlib.Path.resolve = spy
+        try:
+            for rel in ("%2F%2Fevil.example%2Fshare%2Fx.png", "%5C%5Cevil.example%5Cshare%5Cx.png"):
+                assert call("GET", f"/files/{job.name}/{rel}")[0].status == 404, rel
+            assert call("GET", f"/files/{job.name}/scenes/01.png")[1] == b"png"
+            assert call("GET", f"/files/{job.name}/video.mp4")[1] == b"v"
+        finally:
+            pathlib.Path.resolve = resolve
+        assert seen and not [s for s in seen if "evil.example" in s], seen
+
+
+def test_stale_topics_form_not_saved():
+    # The daily run pops topic A after the page loaded; saving the stale form must not put A back.
+    with dashboard() as (call, started, port):
+        runner.TOPICS.write_text("A\nB\n", encoding="utf-8")
+        old = version(call("GET", "/")[1])
+        runner.TOPICS.write_text("B\n", encoding="utf-8")
+        resp, body = call("POST", "/topics", {"topics": "A\nB\n<i>C</i>\n", "version": old})
+        text = body.decode()
+        assert resp.status == 409 and runner.TOPICS.read_text(encoding="utf-8") == "B\n"
+        assert "The daily run took a topic" in text and "A\nB\n&lt;i&gt;C&lt;/i&gt;" in text and "<i>C" not in text
+        resp, _ = call("POST", "/topics", {"topics": "B\nC\n", "version": version(body)})
+        assert resp.status == 303 and runner.TOPICS.read_text(encoding="utf-8") == "B\nC\n"
+
+
+def test_corrupt_scenes_still_rejectable():
+    with dashboard() as (call, started, port):
+        bad = new_job("x")
+        set_status(bad, "script_ok")
+        (bad / "scenes.json").write_text("{bad", encoding="utf-8")
+        resp, body = call("GET", f"/job/{bad.name}")
+        text = body.decode()
+        assert resp.status == 200 and "Expecting property name" in text, text
+        assert f"/job/{bad.name}/reject" in text and f"/job/{bad.name}/retry" in text
+        job = new_job("y")
+        set_status(job, "rendered")
+        (job / "scenes.json").write_text(json.dumps({"title": "T", "scenes": []}), encoding="utf-8")  # no hashtags
+        resp, body = call("GET", f"/job/{job.name}")
+        assert resp.status == 200 and "hashtags" in body.decode() and f"/job/{job.name}/reject" in body.decode()
+        call("POST", f"/job/{job.name}/reject", {})
+        assert get_status(job) == "rejected"
+
+
+def test_second_launch_opens_running_dashboard():
+    # run_web.bat autostarts; running it again to open the dashboard must open the browser, not crash.
+    first, env, opened = web.make_server(0), dict(os.environ), []
+    url = f"http://127.0.0.1:{first.server_address[1]}/"
+    try:
+        os.environ.update(DASHBOARD_PORT=str(first.server_address[1]), DAILY_TIME="9:00")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            web.main(browser=opened.append)  # returns instead of serving
+        assert opened == [url] and f"already running at {url}" in out.getvalue()
+        os.environ["DAILY_TIME"] = "9am"
+        try:
+            web.main(browser=opened.append)
+            assert False, "a bad DAILY_TIME must stop startup"
+        except SystemExit as e:
+            assert "DAILY_TIME" in str(e.code) and len(opened) == 1
+    finally:
+        first.server_close()
+        os.environ.clear()
+        os.environ.update(env)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,8 @@
 Server-rendered HTML forms that POST and then redirect; no JavaScript. Every action goes through runner,
 and slow steps run in background threads.
 """
+import errno
+import hashlib
 import html
 import mimetypes
 import os
@@ -17,11 +19,15 @@ import pipeline as p
 import runner
 
 JOB_NAME = re.compile(r"[0-9a-z-]+")
+# Checked before any filesystem call: no "..", "\", ":" or leading "/", so never a UNC path that leaks the NTLM hash.
+FILE_PATH = re.compile(r"[\w-]+(/[\w-]+)*\.\w+", re.ASCII)
 RANGE = re.compile(r"bytes=(\d+)-(\d*)")
 CHUNK = 256 * 1024
 MAX_BODY = 1_000_000  # forms are a script or a topic list, a few KB
 REMINDER = ("Before posting: YouTube → Altered content = Yes. Instagram/Facebook → AI info on. "
             "Keep the voice credit line.")
+STALE_TOPICS = ("The daily run took a topic since you opened this page — your text is below; "
+                "check it and save again.")
 NEXT_STATUS = {"approve_script": "script_ok", "approve_images": "images_ok", "posted": "done", "reject": "rejected"}
 # No scripts at all, and no framing, so another site can't overlay the buttons (clickjacking).
 CSP = "default-src 'self'; style-src 'unsafe-inline'; script-src 'none'; frame-ancestors 'none'"
@@ -78,7 +84,14 @@ def video(job: Path) -> str:
     return f'<p><video controls src="/files/{job.name}/video.mp4"></video></p>' if (job / "video.mp4").exists() else ""
 
 
-def home() -> str:
+def fingerprint(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def home(unsaved: str | None = None) -> str:
+    """unsaved: topics text that wasn't saved because topics.txt changed after the form was loaded."""
+    topics = read(runner.TOPICS)
+    stale = "" if unsaved is None else f'<div class="note">{esc(STALE_TOPICS)}</div>'
     jobs = runner.jobs()[::-1]
     rows = "".join(
         f'<tr><td><a href="/job/{esc(j.name)}">{esc(j.name)}</a></td><td>{esc(p.get_status(j))}</td>'
@@ -92,7 +105,8 @@ def home() -> str:
         "<table><tr><th>Job</th><th>Status</th><th>Next step</th><th>Busy</th><th>Note</th></tr>"
         f"{rows}</table>"
         "<h2>Daily topics</h2><p>One per line. The daily run takes the first one.</p>"
-        f'<form method="post" action="/topics"><textarea name="topics" rows="8">{esc(read(runner.TOPICS))}</textarea>'
+        f'{stale}<form method="post" action="/topics"><input type="hidden" name="version" value="{fingerprint(topics)}">'
+        f'<textarea name="topics" rows="8">{esc(topics if unsaved is None else unsaved)}</textarea>'
         "<button>Save topics</button></form>")  # no auto-refresh: it would wipe half-typed input
 
 
@@ -120,28 +134,35 @@ def job_page(job: Path) -> str:
     if runner.is_busy(job):
         out.append(f'<p class="busy">{"Rendering…" if status == "images_ok" else "Working…"}</p>')
         return page("".join(out), refresh=5)
-    if runner.stalled(job):
-        out.append(button(job, "retry", "Retry"))
-    if status == "drafted" and (job / "script.txt").exists():
-        out.append(f'<form method="post" action="/job/{job.name}/approve_script">'
-                   f'<textarea name="script" rows="14">{esc(read(job / "script.txt"))}</textarea>'
-                   f'<button>Approve</button><button formaction="/job/{job.name}/save_script">Save</button></form>')
-    elif status == "script_ok" and next_step(job) == "await_images":
-        out += [scene_grid(job), button(job, "approve_images", "Approve all images")]
-    elif status == "rendered":
-        out += [video(job), f'<textarea readonly rows="6">{esc(p.caption(job))}</textarea>',
-                f"<p><b>{esc(REMINDER)}</b></p>", button(job, "posted", "Mark posted")]
-    elif status in ("done", "rejected"):
-        out.append(video(job))
+    mark = len(out)
+    try:
+        if runner.stalled(job):
+            out.append(button(job, "retry", "Retry"))
+        if status == "drafted" and (job / "script.txt").exists():
+            out.append(f'<form method="post" action="/job/{job.name}/approve_script">'
+                       f'<textarea name="script" rows="14">{esc(read(job / "script.txt"))}</textarea>'
+                       f'<button>Approve</button><button formaction="/job/{job.name}/save_script">Save</button></form>')
+        elif status == "script_ok" and next_step(job) == "await_images":
+            out += [scene_grid(job), button(job, "approve_images", "Approve all images")]
+        elif status == "rendered":
+            out += [video(job), f'<textarea readonly rows="6">{esc(p.caption(job))}</textarea>',
+                    f"<p><b>{esc(REMINDER)}</b></p>", button(job, "posted", "Mark posted")]
+        elif status in ("done", "rejected"):
+            out.append(video(job))
+    except Exception as e:  # e.g. a corrupt scenes.json: say why, and keep Reject reachable
+        out[mark:] = [f'<div class="note">Can\'t show this step: {esc(repr(e))}</div>', button(job, "retry", "Retry")]
     if runner.allowed("reject", status):
         out.append(button(job, "reject", "Reject"))
     return page("".join(out))
 
 
 def act(job: Path, action: str, form: dict[str, str]) -> None:
-    """Apply one button press. Stale or double submits (the status already moved on) do nothing."""
+    """Apply one button press. Stale or double submits (the status already moved on) do nothing,
+    and so does anything but Reject while a step runs: advance couldn't claim the job, so it would stall."""
+    if action != "reject" and runner.is_busy(job):
+        return
     if action == "retry":
-        if not runner.is_busy(job) and runner.stalled(job):
+        if runner.stalled(job):
             runner.start(runner.advance, job)
         return
     if not runner.allowed(action, p.get_status(job)):
@@ -211,7 +232,10 @@ class Handler(BaseHTTPRequestHandler):
             runner.start(runner.advance, job)
             self.redirect(f"/job/{job.name}")
         elif parts == ["topics"]:
-            runner.TOPICS.write_text(self.form.get("topics", ""), encoding="utf-8")
+            topics = self.form.get("topics", "")
+            if self.form.get("version") != fingerprint(read(runner.TOPICS)):  # don't re-queue a popped topic
+                return self.send_html(home(topics), 409)
+            runner.TOPICS.write_text(topics, encoding="utf-8")
             self.redirect("/")
         elif job:
             act(job, parts[2], self.form)
@@ -219,9 +243,9 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_error(404)
 
-    def send_html(self, body: str) -> None:
+    def send_html(self, body: str, status: int = 200) -> None:
         data = body.encode("utf-8")
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Security-Policy", CSP)
         self.send_header("Content-Length", str(len(data)))
@@ -236,6 +260,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_file(self, job: Path, rel: str) -> None:
         """Serve a file from inside the job folder only, honouring one byte range so video seeking works."""
+        if not FILE_PATH.fullmatch(rel):
+            return self.send_error(404)
         path = (job / rel).resolve()
         if not path.is_relative_to(job.resolve()) or not path.is_file():
             return self.send_error(404)
@@ -273,14 +299,27 @@ def make_server(port: int = 0) -> ThreadingHTTPServer:
     return Server(("127.0.0.1", port), Handler)
 
 
-def main() -> None:
+def main(browser=webbrowser.open) -> None:
     p.load_env()
-    server = make_server(int(os.environ.get("DASHBOARD_PORT") or 8765))
+    try:
+        runner.parse_daily_time(os.environ.get("DAILY_TIME"))
+    except ValueError as e:
+        raise SystemExit(e)  # prints the message, exits 1; run_web.bat pauses so it stays readable
+    port = int(os.environ.get("DASHBOARD_PORT") or 8765)
+    try:
+        server = make_server(port)
+    except OSError as e:  # autostart already runs it, and the README says to run run_web.bat to open it
+        if e.errno != errno.EADDRINUSE:
+            raise
+        url = f"http://127.0.0.1:{port}/"
+        print(f"Dashboard already running at {url}")
+        browser(url)
+        return
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     threading.Thread(target=runner.scheduler, args=(threading.Event(),), daemon=True).start()
     runner.start(runner.resume_all)
     print(f"Shorts Dashboard: {url}  (Ctrl+C to stop)")
-    webbrowser.open(url)
+    browser(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

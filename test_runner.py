@@ -1,4 +1,4 @@
-import json, os, tempfile, threading
+import contextlib, io, json, os, tempfile, threading
 from datetime import date, datetime
 from pathlib import Path
 
@@ -133,6 +133,42 @@ def test_daily_due():
     assert due(datetime(2026, 10, 24, 9, 0), "2026-10-23", "09:00")
     assert due(datetime(2026, 10, 24, 23, 30), "", "09:00")
     assert due(datetime(2026, 10, 24, 10, 0), "", "9:00")  # unpadded hour still compares as a time
+
+
+def test_parse_daily_time():
+    parse = runner.parse_daily_time
+    assert parse("9:00") == "09:00" and parse(" 21:30 ") == "21:30" and parse("00:00") == "00:00"
+    assert parse(None) == "09:00" and parse("") == "09:00" and parse("  ") == "09:00"
+    for bad in ["9am", "09:00:00", "21.30", "24:00", "09:60", "09:00 # morning", "9:0", "123:00"]:
+        try:
+            parse(bad)
+        except ValueError as e:
+            assert repr(bad) in str(e)
+        else:
+            raise AssertionError(f"accepted {bad!r}")
+
+
+def test_scheduler_survives_bad_daily_time():
+    stop, calls = threading.Event(), []
+    orig = (pipeline.JOBS, runner.daily, getattr(runner, "SCHEDULER_INTERVAL", 30), os.environ.get("DAILY_TIME"))
+    try:
+        pipeline.JOBS = Path(tempfile.mkdtemp()) / "jobs"
+        runner.daily = lambda: calls.append(1)
+        runner.SCHEDULER_INTERVAL = 0.01
+        os.environ["DAILY_TIME"] = "9am"
+        t = threading.Thread(target=runner.scheduler, args=(stop,), daemon=True)
+        with contextlib.redirect_stderr(io.StringIO()) as err:  # one traceback per pass
+            t.start()
+            t.join(0.2)
+            alive = t.is_alive()
+            stop.set()
+            t.join(2)
+        assert "DAILY_TIME must be HH:MM (24h), got '9am'" in err.getvalue()
+    finally:
+        pipeline.JOBS, runner.daily, runner.SCHEDULER_INTERVAL = orig[:3]
+        if orig[3] is None: os.environ.pop("DAILY_TIME", None)
+        else: os.environ["DAILY_TIME"] = orig[3]
+    assert alive and not t.is_alive() and calls == []
 
 
 def test_scheduler_marks_day_before_daily():
