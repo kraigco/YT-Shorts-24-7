@@ -710,6 +710,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_html(home(topics_error=f"Couldn't get suggestions: {e}"), 503)
                 # appended to the file as it is now: the daily run may have taken a topic while Gemini worked
                 current = [l.strip() for l in read(runner.TOPICS).splitlines() if l.strip()]
+                have = {l.split(":", 1)[0].strip().casefold() for l in current}  # each line starts "Article title:"
+                new = [l for l in new if l.split(":", 1)[0].strip().casefold() not in have]
                 runner.TOPICS.write_text("".join(l + "\n" for l in current + new), encoding="utf-8")
             self.redirect("/")
         elif parts == ["clips"]:

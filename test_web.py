@@ -458,6 +458,12 @@ def test_suggest_topics():
             resp, _ = call("POST", "/topics/suggest", {"topics": "A\nTyped", "version": version(page)})
             assert resp.status == 303 and runner.TOPICS.read_text(encoding="utf-8") == "A\nTyped\nNew one\nTwo\n"
             assert calls == [["A", "Typed", "Old story"]]
+            # A story already in the file is never appended twice. A double-clicked Suggest runs two requests on
+            # the same list, so neither can tell Gemini to avoid the other's picks.
+            web.p.suggest_topics = lambda avoid, n=5: ["two: again", "Fresh: y [70% viral]"]
+            now = runner.TOPICS.read_text(encoding="utf-8")
+            call("POST", "/topics/suggest", {"topics": now, "version": web.fingerprint(now)})
+            assert runner.TOPICS.read_text(encoding="utf-8") == "A\nTyped\nNew one\nTwo\nFresh: y [70% viral]\n"
             def down(avoid, n=5):
                 raise pipeline.QuotaError("Gemini free-tier quota hit")
             web.p.suggest_topics = down

@@ -96,7 +96,8 @@ It is the narration for a vertical short video for """ + AUDIENCE + """.
   Never open with a date, "Have you ever" or "Imagine".
 - Name the place, person, ship or event in the first two sentences: viewers search for it by that name.
 - Short spoken sentences. Each one adds a new detail; save the strangest for the end.
-- Stick to documented facts; say "legend says" or "some claim" for anything unproven.
+- Stick to documented facts; say "legend says" or "some claim" for anything unproven. The topic's hook is only
+  a teaser: where it conflicts with the documented story, follow the documented story.
 - Plain narration only: no headings, emojis, scene directions or speaker labels.
 - No health, financial or legal advice.
 - End with one line inviting the viewer to follow for the next story.
