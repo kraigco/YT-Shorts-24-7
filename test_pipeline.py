@@ -40,6 +40,29 @@ def test_parse_scenes():
         except ValueError: pass
 
 
+def test_image_ext():
+    from tools.gen_images import image_ext
+    assert image_ext(b"\x89PNG\r\n\x1a\n...") == ".png"
+    assert image_ext(b"\xff\xd8\xff\xe0...") == ".jpg"
+    try: image_ext(b"GIF89a"); assert False
+    except ValueError: pass
+
+
+def test_todo():
+    from tools.gen_images import todo
+    assert todo(8, {1, 2, 3}, None) == [4, 5, 6, 7, 8]
+    assert todo(8, {1, 2, 3, 4, 5, 6, 7, 8}, None) == []
+    assert todo(8, set(range(1, 9)), {3, 5, 99}) == [3, 5]
+
+
+def test_is_quota():
+    from tools.gen_images import is_quota
+    assert is_quota(429, "")
+    assert is_quota(400, '{"errors":[{"message":"daily free allocation exceeded"}]}')
+    assert not is_quota(200, '{"result":{"image":"abcQuOtAxyz"}}')
+    assert not is_quota(500, "internal error")
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:
