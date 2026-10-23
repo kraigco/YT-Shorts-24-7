@@ -38,7 +38,7 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
 3. **Get the free API keys and put them in `.env`.**
    - **Gemini:** create a key at https://aistudio.google.com and set `GEMINI_API_KEY`.
    - **Cloudflare:** create a free account. Copy the Account ID into `CF_ACCOUNT_ID`. Create an API token with the "Workers AI" permission and put it in `CF_API_TOKEN`.
-   - **Telegram:** message `@BotFather`, send `/newbot`, and put the token in `TELEGRAM_BOT_TOKEN`. Message `@userinfobot` to get your numeric ID for `TELEGRAM_USER_ID`.
+   - **Telegram:** message `@BotFather`, send `/newbot`, and put the token in `TELEGRAM_BOT_TOKEN`. Message `@userinfobot` to get your numeric ID for `TELEGRAM_USER_ID`. Then open your new bot and press **Start**. Telegram doesn't let a bot message you first, so skipping this means the bot can't send you anything.
 
 4. **Clone your voice.**
    1. Record 10–15 seconds of clear speech in a quiet room as `voice\me.wav`. Cleaning it first (e.g. with Adobe Podcast Enhance) improves the clone.
@@ -58,10 +58,7 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
 ## Daily use
 
 - **Start the bot:** run `run_bot.bat`.
-- **To start it automatically at login,** run this once from a `cmd` prompt in this folder:
-  ```
-  schtasks /create /tn ShortsBot /tr "\"%CD%\run_bot.bat\"" /sc onlogon
-  ```
+- **To start it automatically at login,** press Win+R, type `shell:startup`, and put a shortcut to `run_bot.bat` in the folder that opens. No admin rights are needed, and unlike a scheduled task it has no 72-hour run limit.
 - **Topics:** add them to `topics.txt`, one per line. Each day at `DAILY_TIME` the bot takes the next one.
 - **Telegram commands:**
   - `/new <topic>`: start a video now.

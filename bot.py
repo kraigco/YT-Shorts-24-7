@@ -26,6 +26,9 @@ ALLOWED = {
 }
 
 OWNER = 0  # set in main()
+TOPICS = p.ROOT / "topics.txt"
+BUSY: set[str] = set()  # jobs with a step running; JobQueue tasks and handlers must not overlap on one job
+USAGE = "Commands: /new <topic>, /status, /retry <job>. Topics in topics.txt start daily."
 
 
 def cb(action: str, slug: str, n: int | None = None) -> str:
@@ -36,7 +39,8 @@ def allowed(action: str, status: str) -> bool:
     return status in ALLOWED.get(action, set())
 
 
-def pop_topic(path: Path = p.ROOT / "topics.txt") -> str | None:
+def pop_topic(path: Path | None = None) -> str | None:
+    path = path or TOPICS
     lines = [l.strip() for l in path.read_text(encoding="utf-8").splitlines() if l.strip()] if path.exists() else []
     if not lines:
         return None
@@ -83,6 +87,9 @@ async def send_video(bot, job: Path) -> None:
 
 async def advance(bot, job: Path) -> None:
     """Run automatic steps until the job needs a human, then ask for it."""
+    if job.name in BUSY:
+        return
+    BUSY.add(job.name)
     try:
         while True:
             action = p.next_action(job)
@@ -103,6 +110,8 @@ async def advance(bot, job: Path) -> None:
             elif action == "render":
                 await bot.send_message(OWNER, f"{job.name}: rendering, this takes a few minutes…")
                 await asyncio.to_thread(p.render, job)
+                if p.get_status(job) != "images_ok":  # rejected while rendering
+                    return
                 p.set_status(job, "rendered")
             elif action == "await_post":
                 return await send_video(bot, job)
@@ -112,6 +121,23 @@ async def advance(bot, job: Path) -> None:
         await bot.send_message(OWNER, f"{job.name}: {e}. Quota hit, retrying tomorrow.")
     except Exception as e:  # status is unchanged, so /retry resumes from the failed step
         await bot.send_message(OWNER, f"{job.name} failed:\n{e}"[:4000])
+    finally:
+        BUSY.discard(job.name)
+
+
+async def regen_scene(bot, job: Path, n: int) -> None:
+    if job.name in BUSY:
+        return await bot.send_message(OWNER, f"{job.name} is busy; try again in a moment.")
+    BUSY.add(job.name)
+    try:
+        await asyncio.to_thread(gen_images, job / "scenes.json", {n})
+        await send_scene(bot, job, n)
+    except p.QuotaError as e:
+        await bot.send_message(OWNER, f"Scene {n}: {e}. Quota hit, it resets at 00:00 UTC.")
+    except Exception as e:
+        await bot.send_message(OWNER, f"Scene {n} failed:\n{e}"[:4000])
+    finally:
+        BUSY.discard(job.name)
 
 
 def jobs() -> list[Path]:
@@ -133,18 +159,24 @@ async def start_topic(bot, topic: str) -> None:
     await advance(bot, p.new_job(topic))
 
 
+async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await update.effective_message.reply_text(USAGE)
+
+
 async def cmd_new(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     topic = " ".join(context.args).strip()
     if not topic:
         return await update.message.reply_text("Usage: /new <topic>")
-    await start_topic(context.bot, topic)
+    context.application.create_task(start_topic(context.bot, topic))
 
 
 async def cmd_retry(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     job = p.JOBS / "".join(context.args).strip()
     if not context.args or not (job / "status").exists():
         return await update.message.reply_text("Usage: /retry <job name from /status>")
-    await advance(context.bot, job)
+    if job.name in BUSY:
+        return await update.message.reply_text(f"{job.name} is already running.")
+    context.application.create_task(advance(context.bot, job))
 
 
 async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -160,21 +192,21 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return await query.answer("Already handled.")
     await query.answer()
     bot = context.bot
+    # Slow steps run as tasks so the bot keeps answering buttons while they work.
     if action == "ok":
         p.set_status(job, "script_ok")
-        await advance(bot, job)
+        context.application.create_task(advance(bot, job))
     elif action == "edit":
         context.user_data["await"] = ("script", slug, None)
         await bot.send_message(OWNER, "Send the rewritten script as one message.")
     elif action == "regen":
-        await asyncio.to_thread(gen_images, job / "scenes.json", {int(rest[0])})
-        await send_scene(bot, job, int(rest[0]))
+        context.application.create_task(regen_scene(bot, job, int(rest[0])))
     elif action == "prompt":
         context.user_data["await"] = ("prompt", slug, int(rest[0]))
         await bot.send_message(OWNER, f"Send the new image prompt for scene {rest[0]}.")
     elif action == "imgs_ok":
         p.set_status(job, "images_ok")
-        await advance(bot, job)
+        context.application.create_task(advance(bot, job))
     elif action == "done":
         p.set_status(job, "done")
         await bot.send_message(OWNER, f"{slug}: logged as posted.")
@@ -196,17 +228,16 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         data = p._scenes(job)
         data["scenes"][n - 1]["image_prompt"] = text
         (job / "scenes.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        try:
-            await asyncio.to_thread(gen_images, job / "scenes.json", {n})
-        except Exception as e:
-            return await update.message.reply_text(f"Image failed: {e}"[:4000])
-        await send_scene(context.bot, job, n)
+        context.application.create_task(regen_scene(context.bot, job, n))
 
 
 async def daily(context: ContextTypes.DEFAULT_TYPE) -> None:
     for job in jobs():
-        if stalled(job):
-            await advance(context.bot, job)
+        try:
+            if stalled(job):
+                await advance(context.bot, job)
+        except Exception as e:  # one broken job folder must not block new topics
+            await context.bot.send_message(OWNER, f"{job.name}: skipped, {e}"[:4000])
     topic = pop_topic()
     if topic:
         await start_topic(context.bot, topic)
@@ -219,12 +250,18 @@ async def resume_all(context: ContextTypes.DEFAULT_TYPE) -> None:
         await advance(context.bot, job)
 
 
+def build_app(token: str) -> Application:
+    # Default 5 s read / 20 s media timeouts are too short for tens-of-MB video uploads.
+    return Application.builder().token(token).read_timeout(60).media_write_timeout(300).build()
+
+
 def main() -> None:
     global OWNER
     p.load_env()
     OWNER = int(os.environ["TELEGRAM_USER_ID"])
-    app = Application.builder().token(os.environ["TELEGRAM_BOT_TOKEN"]).build()
+    app = build_app(os.environ["TELEGRAM_BOT_TOKEN"])
     app.add_handler(TypeHandler(Update, guard), group=-1)
+    app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("new", cmd_new))
     app.add_handler(CommandHandler("retry", cmd_retry))
     app.add_handler(CommandHandler("status", cmd_status))

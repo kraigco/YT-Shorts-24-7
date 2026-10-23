@@ -1,4 +1,5 @@
 """Shorts pipeline steps. Each step reads and writes one job folder: jobs/<date>-<slug>/."""
+import difflib
 import json
 import math
 import os
@@ -119,11 +120,22 @@ def parse_scenes(raw: str) -> dict:
     return data
 
 
+def narration_words(data: dict) -> list[str]:
+    return re.findall(r"[a-z0-9']+", " ".join(s["narration"] for s in data["scenes"]).lower())
+
+
 def split_scenes(script: str) -> dict:
-    try:
-        return parse_scenes(gemini(SCENES_PROMPT.format(script=script), json_mode=True))
-    except ValueError:
-        return parse_scenes(gemini(SCENES_PROMPT.format(script=script), json_mode=True))
+    """Retries once if Gemini returns bad JSON or rewords the approved script (it is spoken as-is)."""
+    want = narration_words({"scenes": [{"narration": script}]})
+    for attempt in (1, 2):
+        try:
+            data = parse_scenes(gemini(SCENES_PROMPT.format(script=script), json_mode=True))
+            if difflib.SequenceMatcher(None, narration_words(data), want).ratio() < 0.97:
+                raise ValueError("scene narration does not match the approved script")
+            return data
+        except ValueError:
+            if attempt == 2:
+                raise
 
 
 def _scenes(job: Path) -> dict:
