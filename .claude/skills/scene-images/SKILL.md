@@ -27,13 +27,13 @@ Run every command from the repo root with the project venv: `.venv\Scripts\pytho
    Check it parses: `.venv\Scripts\python -c "import pipeline, pathlib; pipeline.parse_scenes(pathlib.Path(r'<job>\scenes.json').read_text(encoding='utf-8'))"`
 
 4. **Generate the images.**
-   `.venv\Scripts\python tools\gen_images.py <job>\scenes.json`
+   `.venv\Scripts\python -c "import pipeline, pathlib; pipeline.load_env(); [print(p) for p in pipeline.gen_images(pathlib.Path(r'<job>\scenes.json'))]"`
    `style.txt` is prefixed to every prompt automatically, and `ref.png` is sent as a character reference when it exists.
 
 5. **Show the images.** Read each file in `<job>\scenes\` and show it to the user with its scene number and narration.
 
 6. **Redo rejected scenes.** Rewrite that scene's `image_prompt` in `scenes.json`, then run:
-   `.venv\Scripts\python tools\gen_images.py <job>\scenes.json --only 3,5`
+   `.venv\Scripts\python -c "import pipeline, pathlib; pipeline.load_env(); pipeline.gen_images(pathlib.Path(r'<job>\scenes.json'), {3, 5})"`
    Only the listed scenes are regenerated.
 
 7. **Hand off for rendering.** When the user approves every image:

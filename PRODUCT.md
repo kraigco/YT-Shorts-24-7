@@ -20,7 +20,7 @@ A local, $0 pipeline with human review gates built in (script, scene images, fin
 
 ## Operating Context
 
-- **Dashboard:** local only, at http://127.0.0.1:8765, started with `run_web.bat`.
+- **Dashboard:** local only, at http://127.0.0.1:8765, started with `run_web.vbs`.
 - **Daily topic:** taken from `topics.txt` at `DAILY_TIME`.
 - **Job states:** drafted, script_ok, images_ok, rendered, done, rejected. Each job lives in `jobs/<date>-<slug>/`.
 - **Progress:** long steps show a timestamped activity log. Rendering takes minutes; image generation takes seconds per image.

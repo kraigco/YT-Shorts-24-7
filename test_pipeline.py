@@ -66,7 +66,7 @@ def test_parse_scenes():
 
 
 def test_image_ext():
-    from tools.gen_images import image_ext
+    from pipeline import image_ext
     assert image_ext(b"\x89PNG\r\n\x1a\n...") == ".png"
     assert image_ext(b"\xff\xd8\xff\xe0...") == ".jpg"
     try: image_ext(b"GIF89a"); assert False
@@ -74,14 +74,14 @@ def test_image_ext():
 
 
 def test_todo():
-    from tools.gen_images import todo
+    from pipeline import todo
     assert todo(8, {1, 2, 3}, None) == [4, 5, 6, 7, 8]
     assert todo(8, {1, 2, 3, 4, 5, 6, 7, 8}, None) == []
     assert todo(8, set(range(1, 9)), {3, 5, 99}) == [3, 5]
 
 
 def test_is_quota():
-    from tools.gen_images import is_quota
+    from pipeline import is_quota
     assert is_quota(429, "")
     assert is_quota(400, '{"errors":[{"message":"daily free allocation exceeded"}]}')
     assert not is_quota(200, '{"result":{"image":"abcQuOtAxyz"}}')
@@ -304,15 +304,15 @@ def test_gemini_falls_back_when_overloaded():
 
 
 def test_gen_images_reports_each_image():
-    import tempfile, tools.gen_images as g
+    import tempfile, pipeline as g
     d = Path(tempfile.mkdtemp())
     (d / "scenes.json").write_text(json.dumps({**GOOD, "scenes": GOOD["scenes"][:2]}))
-    orig, g.generate = g.generate, lambda prompt, ref: bytes([0x89]) + b"PNG fake"
+    orig, g.cf_image = g.cf_image, lambda prompt, ref: bytes([0x89]) + b"PNG fake"
     calls = []
     try:
-        g.run(d / "scenes.json", on_image=lambda done, total, n: calls.append((done, total, n)))
+        g.gen_images(d / "scenes.json", on_image=lambda done, total, n: calls.append((done, total, n)))
     finally:
-        g.generate = orig
+        g.cf_image = orig
     assert calls == [(1, 2, 1), (2, 2, 2)]
 
 

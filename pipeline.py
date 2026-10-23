@@ -1,4 +1,5 @@
 """Shorts pipeline steps. Each step reads and writes one job folder: jobs/<date>-<slug>/."""
+import base64
 import difflib
 import json
 import math
@@ -13,6 +14,8 @@ import uuid
 import wave
 from datetime import date
 from pathlib import Path
+
+import httpx
 
 ROOT = Path(__file__).resolve().parent
 JOBS = ROOT / "jobs"
@@ -261,6 +264,67 @@ def narration_text(job: Path) -> str:
 
 def scene_images(job: Path) -> list[Path]:
     return sorted((job / "scenes").glob("[0-9][0-9].*"))
+
+
+CF_MODEL = "@cf/black-forest-labs/flux-2-klein-4b"  # Cloudflare Workers AI, free tier
+IMAGE_W, IMAGE_H = 720, 1280
+
+
+def image_ext(data: bytes) -> str:
+    if data.startswith(b"\x89PNG"):
+        return ".png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    raise ValueError("unknown image format")
+
+
+def todo(count: int, existing: set[int], only: set[int] | None) -> list[int]:
+    if only:
+        return sorted(only & set(range(1, count + 1)))
+    return [n for n in range(1, count + 1) if n not in existing]
+
+
+def is_quota(status: int, text: str) -> bool:
+    # Only error bodies are searched: a 200 body is a huge base64 image that can contain any word.
+    return status == 429 or (status != 200 and any(w in text.lower() for w in ("allocation", "quota")))
+
+
+def cf_image(prompt: str, ref: Path | None) -> bytes:
+    url = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CF_ACCOUNT_ID']}/ai/run/{CF_MODEL}"
+    # (None, value) parts force multipart encoding, which this model requires even without images.
+    form = {"prompt": (None, prompt), "width": (None, str(IMAGE_W)), "height": (None, str(IMAGE_H))}
+    if ref:
+        form["input_image_0"] = (ref.name, ref.read_bytes(), "image/png")
+    resp = httpx.post(url, headers={"Authorization": f"Bearer {os.environ['CF_API_TOKEN']}"},
+                      files=form, timeout=120)
+    if is_quota(resp.status_code, resp.text):
+        raise QuotaError("Cloudflare Workers AI free allocation used up")
+    if resp.status_code != 200:
+        raise RuntimeError(f"Cloudflare HTTP {resp.status_code}: {resp.text[:500]}")
+    return base64.b64decode(resp.json()["result"]["image"])
+
+
+def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -> list[Path]:
+    """One 9:16 image per scene; existing images are kept unless named in only. Every prompt starts with
+    style.txt, and ref.png is sent as a character reference when it exists.
+    on_image(done, total, scene_number) is called after each saved image."""
+    scenes = json.loads(scenes_json.read_text(encoding="utf-8"))["scenes"]
+    out_dir = scenes_json.parent / "scenes"
+    out_dir.mkdir(exist_ok=True)
+    existing = {int(p.stem) for p in out_dir.glob("[0-9][0-9].*")}
+    style = (ROOT / "style.txt").read_text(encoding="utf-8").strip()
+    ref = ROOT / "ref.png"
+    written, numbers = [], todo(len(scenes), existing, only)
+    for n in numbers:
+        data = cf_image(f"{style} {scenes[n - 1]['image_prompt']}", ref if ref.exists() else None)
+        for old in out_dir.glob(f"{n:02d}.*"):
+            old.unlink()
+        path = out_dir / f"{n:02d}{image_ext(data)}"
+        path.write_bytes(data)  # saved one by one, so a quota error keeps earlier images
+        written.append(path)
+        if on_image:
+            on_image(len(written), len(numbers), n)
+    return written
 
 
 _tts = None  # (model, voice_state), loaded once: both are slow to build

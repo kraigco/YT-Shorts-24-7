@@ -14,7 +14,7 @@ from pathlib import Path
 
 import clips
 import pipeline as p
-from tools.gen_images import run as gen_images
+from pipeline import gen_images
 
 # Which job status each dashboard action is valid in; anything else is stale or a double submit.
 ALLOWED: dict[str, set[str]] = {

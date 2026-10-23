@@ -311,7 +311,7 @@ def test_corrupt_scenes_still_rejectable():
 
 
 def test_second_launch_opens_running_dashboard():
-    # run_web.bat autostarts; running it again to open the dashboard must open the browser, not crash.
+    # run_web.vbs autostarts; running it again to open the dashboard must open the browser, not crash.
     first, env, opened = web.make_server(0), dict(os.environ), []
     url = f"http://127.0.0.1:{first.server_address[1]}/"
     try:

@@ -805,11 +805,11 @@ def main(browser=webbrowser.open) -> None:
     try:
         runner.parse_daily_time(os.environ.get("DAILY_TIME"))
     except ValueError as e:
-        raise SystemExit(e)  # prints the message, exits 1; run_web.bat pauses so it stays readable
+        raise SystemExit(e)  # the message lands in dashboard.log (or the console of "run_web.vbs console"), exit 1
     port = int(os.environ.get("DASHBOARD_PORT") or 8765)
     try:
         server = make_server(port)
-    except OSError as e:  # autostart already runs it, and the README says to run run_web.bat to open it
+    except OSError as e:  # autostart already runs it, and the README says to run run_web.vbs to open it
         if e.errno != errno.EADDRINUSE:
             raise
         url = f"http://127.0.0.1:{port}/"

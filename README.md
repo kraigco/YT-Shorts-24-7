@@ -12,7 +12,7 @@ You post each video yourself. Nothing is uploaded automatically, because the You
 
 Everything is reviewed in a local web dashboard at http://127.0.0.1:8765. It only listens on 127.0.0.1, so only this PC can open it.
 
-Design: `docs/superpowers/specs/2026-10-23-shorts-pipeline-design.md`, `docs/superpowers/specs/2026-10-23-web-dashboard-design.md` and `docs/superpowers/specs/2026-10-24-cancel-and-clips-design.md`
+Design records: `docs/design-history.md`. The dashboard's look: `DESIGN.md`.
 
 ## Setup (Windows, one time)
 
@@ -65,7 +65,7 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
 ## Daily use
 
 - **Start the dashboard:** double-click `run_web.vbs`. It runs with no console window and opens http://127.0.0.1:8765 in your browser; double-click it again any time to reopen the page. Output and errors go to `dashboard.log`. Set `DASHBOARD_PORT` in `.env` to use another port.
-- **Stop it:** double-click `stop_web.bat`. A running step stops too and resumes on the next start. (`run_web.bat` still starts it with a console window, if you want to watch the output.)
+- **Stop it:** double-click `stop_web.bat`. A running step stops too and resumes on the next start. (To watch the output in a console window instead of `dashboard.log`, run `wscript run_web.vbs console`.)
 - **To start it automatically at login,** press Win+R, type `shell:startup`, and put a shortcut to `run_web.vbs` in the folder that opens. No admin rights are needed, and unlike a scheduled task it has no 72-hour run limit.
 - **Topics:** start one now with the new-topic form on the dashboard, or add them to `topics.txt` (editable on the dashboard too), one per line. Once a day, at or after `DAILY_TIME`, the dashboard takes the next one. If the PC was off at that time, it catches up when the dashboard starts.
 - **Review each job on its page.** Click a job in the list:
