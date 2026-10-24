@@ -85,6 +85,8 @@ button { display: inline-flex; align-items: center; justify-content: center; gap
   transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
 button:hover { background: var(--hover); border-color: #46686a; }
 button:active { transform: translateY(1px); }
+button:disabled, button:disabled:hover { cursor: progress; opacity: 0.6; transform: none; background: var(--raised);
+                                         border-color: var(--line-strong); }
 button.primary, button.go { color: var(--amber-ink); background: var(--amber); border-color: var(--amber); }
 button.primary:hover, button.go:hover { background: var(--amber-hi); border-color: var(--amber-hi); }
 button.quiet { color: var(--red); background: transparent; border-color: rgba(240, 122, 104, 0.45); }
@@ -429,12 +431,18 @@ def queue(topics: str, daily: str) -> str:
             '<p class="empty">No topics queued. Suggest a few, or add your own with Edit list.</p>')
 
 
-def topics_panel(unsaved: str | None, error: str) -> str:
+def topics_panel(unsaved: str | None) -> str:
     topics = read(runner.TOPICS)
     daily = esc(os.environ.get("DAILY_TIME") or "09:00")
+    error = runner.SUGGEST_ERROR.pop() if runner.SUGGEST_ERROR else ""  # shown once
+    asking = runner.SUGGESTING.is_set()
     notes = ("" if unsaved is None else f'<p class="alert">{esc(STALE_TOPICS)}</p>') + (
-        f'<p class="alert">{esc(error)}</p>' if error else "")
-    editing = " open" if unsaved is not None or error else ""
+        f'<p class="alert after">{esc(error)}</p>' if error else "")
+    editing = " open" if unsaved is not None else ""
+    after = ('<p class="notice after">Asking Gemini for 5 fresh topics. It takes a few seconds; this page updates by '
+             'itself.</p>' if asking else
+             '<p class="hint after">Suggest asks Gemini for fresh true stories, best first, in a few seconds. '
+             'The % is its guess at how well each could do, not a promise.</p>')
     return (f'<section class="panel" id="topics" aria-labelledby="h-topics"><h2 id="h-topics">Up next</h2>'
             f'<p class="hint">Each day at {daily} the first topic starts by itself.</p>{notes}{queue(topics, daily)}'
             f'<form method="post" action="/topics"><input type="hidden" name="version" value="{fingerprint(topics)}">'
@@ -442,9 +450,8 @@ def topics_panel(unsaved: str | None, error: str) -> str:
             '<textarea name="topics" rows="10" aria-label="Daily topics, one per line">'
             f'{esc(topics if unsaved is None else unsaved)}</textarea>'
             '<div class="actions"><button>Save list</button></div></details>'
-            '<div class="actions"><button formaction="/topics/suggest">Suggest 5 topics</button></div>'
-            '<p class="hint after">Suggest asks Gemini for fresh true stories, best first, in a few '
-            'seconds. The % is its guess at how well each could do, not a promise.</p></form></section>')
+            f'<div class="actions"><button formaction="/topics/suggest"{" disabled" if asking else ""}>'
+            f'{"Asking Gemini…" if asking else "Suggest 5 topics"}</button></div>{after}</form></section>')
 
 
 def clip_panel(error: str) -> str:
@@ -471,7 +478,7 @@ def clip_panel(error: str) -> str:
             f'<span class="hint">{ready}</span></summary>{body}</details>')
 
 
-def home(unsaved: str | None = None, clip_error: str = "", topics_error: str = "") -> str:
+def home(unsaved: str | None = None, clip_error: str = "") -> str:
     """The review board (Your turn, Working, Done) with New story on top and topics and clip mode in the rail.
     unsaved: topics text that wasn't saved because topics.txt changed after the form was loaded."""
     rows = [(j, *stage(j)) for j in runner.jobs()[::-1]]
@@ -483,13 +490,14 @@ def home(unsaved: str | None = None, clip_error: str = "", topics_error: str = "
                     "Nothing needs you. Jobs land here when a script, images or a video are ready to review.")
              + column("busy", "Working", group("busy"), "Nothing running. Scripts, images and renders run here by themselves.")
              + column("done", "Done", group("done"), "Posted videos collect here.", folded))
-    return page(  # no auto-refresh on home: it would wipe half-typed input
-        '<h1 class="sr">Jobs</h1><div class="studio"><div>'
-        '<form class="start" method="post" action="/new"><label for="topic">New story</label>'
-        '<input id="topic" type="text" name="topic" required placeholder="A legend, a mystery, a strange true story">'
-        '<button class="primary">Start story</button></form>'
-        f'<div class="board">{board}</div></div><aside class="rail" aria-label="Plan">'
-        f'{topics_panel(unsaved, topics_error)}{clip_panel(clip_error)}</aside></div>')
+    rail = topics_panel(unsaved) + clip_panel(clip_error)
+    # No auto-refresh on home, since it would wipe half-typed input; the exception is the few seconds Gemini suggests topics.
+    return page('<h1 class="sr">Jobs</h1><div class="studio"><div>'
+                '<form class="start" method="post" action="/new"><label for="topic">New story</label>'
+                '<input id="topic" type="text" name="topic" required placeholder="A legend, a mystery, a strange true story">'
+                '<button class="primary">Start story</button></form>'
+                f'<div class="board">{board}</div></div><aside class="rail" aria-label="Plan">{rail}</aside></div>',
+                refresh=3 if runner.SUGGESTING.is_set() else 0)
 
 
 def scene_grid(job: Path) -> str:
@@ -703,16 +711,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_html(home(topics), 409)
             runner.TOPICS.write_text(topics, encoding="utf-8")
             if parts[-1] == "suggest":
-                lines = [l.strip() for l in topics.splitlines() if l.strip()]
-                try:
-                    new = p.suggest_topics(lines + [t for j in runner.jobs() if (t := read(j / "topic.txt"))])
-                except Exception as e:  # quota, network or a bad reply; the typed list is already saved
-                    return self.send_html(home(topics_error=f"Couldn't get suggestions: {e}"), 503)
-                # appended to the file as it is now: the daily run may have taken a topic while Gemini worked
-                current = [l.strip() for l in read(runner.TOPICS).splitlines() if l.strip()]
-                have = {l.split(":", 1)[0].strip().casefold() for l in current}  # each line starts "Article title:"
-                new = [l for l in new if l.split(":", 1)[0].strip().casefold() not in have]
-                runner.TOPICS.write_text("".join(l + "\n" for l in current + new), encoding="utf-8")
+                runner.suggest()  # the home page shows progress until the topics arrive
             self.redirect("/")
         elif parts == ["clips"]:
             try:

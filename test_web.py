@@ -456,24 +456,33 @@ def test_suggest_topics():
             page = call("GET", "/")[1]
             assert 'formaction="/topics/suggest"' in page.decode()
             resp, _ = call("POST", "/topics/suggest", {"topics": "A\nTyped", "version": version(page)})
-            assert resp.status == 303 and runner.TOPICS.read_text(encoding="utf-8") == "A\nTyped\nNew one\nTwo\n"
-            assert calls == [["A", "Typed", "Old story"]]
-            # A story already in the file is never appended twice. A double-clicked Suggest runs two requests on
-            # the same list, so neither can tell Gemini to avoid the other's picks.
+            # Gemini takes seconds: the typed list is saved and the request answers at once
+            assert resp.status == 303 and runner.TOPICS.read_text(encoding="utf-8") == "A\nTyped"
+            assert started == [(runner._suggest,)] and runner.SUGGESTING.is_set()
+            page = call("GET", "/")[1]  # while it works, the page says so, updates itself, and blocks a second click
+            text = page.decode()
+            assert "Asking Gemini" in text and 'http-equiv="refresh"' in text and 'suggest" disabled' in text
+            call("POST", "/topics/suggest", {"topics": "A\nTyped", "version": version(page)})  # a double click
+            assert len(started) == 1
+            runner._suggest()
+            assert runner.TOPICS.read_text(encoding="utf-8") == "A\nTyped\nNew one\nTwo\n"
+            assert calls == [["A", "Typed", "Old story"]] and not runner.SUGGESTING.is_set()
+            assert 'http-equiv="refresh"' not in call("GET", "/")[1].decode()
+            # A story already in the file is never appended twice, whatever Gemini returns.
             web.p.suggest_topics = lambda avoid, n=5: ["two: again", "Fresh: y [70% viral]"]
-            now = runner.TOPICS.read_text(encoding="utf-8")
-            call("POST", "/topics/suggest", {"topics": now, "version": web.fingerprint(now)})
+            runner._suggest()
             assert runner.TOPICS.read_text(encoding="utf-8") == "A\nTyped\nNew one\nTwo\nFresh: y [70% viral]\n"
             def down(avoid, n=5):
                 raise pipeline.QuotaError("Gemini free-tier quota hit")
             web.p.suggest_topics = down
-            resp, body = call("POST", "/topics/suggest", {"topics": "Kept\n", "version": version(call("GET", "/")[1])})
-            assert resp.status == 503 and "quota hit" in body.decode()
-            assert runner.TOPICS.read_text(encoding="utf-8") == "Kept\n"  # typed text saved even when Gemini fails
+            runner._suggest()
+            assert "quota hit" in call("GET", "/")[1].decode()  # the failure is shown once
+            assert "quota hit" not in call("GET", "/")[1].decode() and not runner.SUGGESTING.is_set()
             resp, _ = call("POST", "/topics/suggest", {"topics": "x", "version": "stale"})
-            assert resp.status == 409 and runner.TOPICS.read_text(encoding="utf-8") == "Kept\n" and len(calls) == 1
+            assert resp.status == 409 and "Fresh: y" in runner.TOPICS.read_text(encoding="utf-8") and len(started) == 1
         finally:
             web.p.suggest_topics = orig
+            runner.SUGGESTING.clear()
 
 
 def test_studio_board():

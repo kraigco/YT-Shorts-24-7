@@ -33,6 +33,8 @@ _lock = threading.Lock()
 NOTE_LIMIT = 1500
 SCHEDULER_INTERVAL = 30  # seconds between scheduler checks
 CANCELLED_NOTE = "Cancelled. Press Retry to pick up where it stopped, or Reject."
+SUGGESTING = threading.Event()  # set while Gemini suggests topics; one request at a time
+SUGGEST_ERROR: list[str] = []  # the last suggestion failure, until the home page shows it
 
 
 def allowed(action: str, status: str) -> bool:
@@ -213,11 +215,41 @@ def start(fn, *args) -> None:
 
 def pop_topic(path: Path | None = None) -> str | None:
     path = path or TOPICS
-    lines = [l.strip() for l in path.read_text(encoding="utf-8").splitlines() if l.strip()] if path.exists() else []
+    lines = _lines(path)
     if not lines:
         return None
     path.write_text("".join(l + "\n" for l in lines[1:]), encoding="utf-8")
     return p.VIRAL.sub("", lines[0])
+
+
+def _lines(path: Path) -> list[str]:
+    return [l.strip() for l in path.read_text(encoding="utf-8").splitlines() if l.strip()] if path.exists() else []
+
+
+def suggest() -> bool:
+    """Ask Gemini for fresh topics in the background, since it takes seconds. False if a request is already
+    running, e.g. after a double click."""
+    with _lock:
+        if SUGGESTING.is_set():
+            return False
+        SUGGESTING.set()
+    SUGGEST_ERROR.clear()
+    start(_suggest)
+    return True
+
+
+def _suggest() -> None:
+    try:
+        new = p.suggest_topics(_lines(TOPICS) + [t for j in jobs() for t in _lines(j / "topic.txt")[:1]])
+        # appended to the file as it is now: the daily run may have taken a topic while Gemini worked
+        current = _lines(TOPICS)
+        have = {l.split(":", 1)[0].strip().casefold() for l in current}  # each line starts "Article title:"
+        new = [l for l in new if l.split(":", 1)[0].strip().casefold() not in have]
+        TOPICS.write_text("".join(l + "\n" for l in current + new), encoding="utf-8")
+    except Exception as e:  # quota, network or a bad reply
+        SUGGEST_ERROR[:] = [f"Couldn't get suggestions: {e}"]
+    finally:
+        SUGGESTING.clear()
 
 
 def jobs() -> list[Path]:
