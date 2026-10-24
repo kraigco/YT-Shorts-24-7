@@ -169,7 +169,9 @@ h2 + .hint { margin-top: 4px; }
 .queue li:first-child { background: var(--amber-soft); }
 .queue b { font-weight: 600; overflow-wrap: anywhere; }
 .queue .hook { display: block; font-size: 13px; color: var(--muted); }
-.queue .when { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--amber); }
+.queue .when { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 12px;
+               font-weight: 600; color: var(--amber); }
+button.small { min-height: 30px; padding: 0 12px; font-size: 13px; }
 .score { font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .queue li:first-child .score { color: var(--amber); }  /* amber only where the next thing happens */
 .queue + .hint { padding: 6px 8px 0; }
@@ -422,10 +424,12 @@ def queue(topics: str, daily: str) -> str:
     for n, line in enumerate(lines[:8]):
         m = re.search(r"\s*\[(\d{1,3})% viral\]$", line)
         title, _, hook = (line[:m.start()] if m else line).partition(": ")
-        when = f'<span class="when">Starts next, at {daily}</span>' if n == 0 else ""
+        when = (f'<div class="when"><span>Starts by itself at {daily}</span><form method="post" action="/topics/start">'
+                f'<input type="hidden" name="version" value="{fingerprint(topics)}">'
+                '<button class="primary small">Start now</button></form></div>') if n == 0 else ""
         score = f'<span class="score" title="Gemini\'s guess, not a promise">{m[1]}%</span>' if m else ""
-        items.append(f'<li><span><b>{esc(title)}</b>{f"<span class=hook>{esc(hook)}</span>" if hook else ""}{when}'
-                     f'</span>{score}</li>')
+        items.append(f'<li><div><b>{esc(title)}</b>{f"<span class=hook>{esc(hook)}</span>" if hook else ""}{when}'
+                     f'</div>{score}</li>')
     more = f'<p class="hint">and {len(lines) - 8} more in the list</p>' if len(lines) > 8 else ""
     return (f'<ol class="queue">{"".join(items)}</ol>{more}' if items else
             '<p class="empty">No topics queued. Suggest a few, or add your own with Edit list.</p>')
@@ -700,6 +704,15 @@ class Handler(BaseHTTPRequestHandler):
         job = find_job(parts[1]) if len(parts) == 3 and parts[0] == "job" else None
         if parts == ["new"]:
             topic = self.form.get("topic", "").strip()
+            if not topic:
+                return self.redirect("/")
+            job = p.new_job(topic)
+            runner.start(runner.advance, job)
+            self.redirect(f"/job/{job.name}")
+        elif parts == ["topics", "start"]:  # Start now: the next daily topic, without waiting for DAILY_TIME
+            if self.form.get("version") != fingerprint(read(runner.TOPICS)):  # the daily run took it meanwhile
+                return self.redirect("/")
+            topic = runner.pop_topic()
             if not topic:
                 return self.redirect("/")
             job = p.new_job(topic)

@@ -485,6 +485,22 @@ def test_suggest_topics():
             runner.SUGGESTING.clear()
 
 
+def test_start_next_topic_now():
+    with dashboard() as (call, started, port):
+        runner.TOPICS.write_text("First: a hook [80% viral]\nSecond\n", encoding="utf-8")
+        page = call("GET", "/")[1]
+        assert page.decode().count('action="/topics/start"') == 1  # only the next topic has it
+        resp, _ = call("POST", "/topics/start", {"version": version(page)})
+        [job] = runner.jobs()
+        assert resp.status == 303 and resp.getheader("Location") == f"/job/{job.name}"
+        assert (job / "topic.txt").read_text(encoding="utf-8") == "First: a hook"  # the score is not part of it
+        assert started == [(runner.advance, job)] and runner.TOPICS.read_text(encoding="utf-8") == "Second\n"
+        resp, _ = call("POST", "/topics/start", {"version": version(page)})  # stale page: the list has moved on
+        assert resp.status == 303 and resp.getheader("Location") == "/" and len(runner.jobs()) == 1
+        runner.TOPICS.write_text("", encoding="utf-8")
+        assert 'action="/topics/start"' not in call("GET", "/")[1].decode()
+
+
 def test_studio_board():
     with dashboard() as (call, started, port):
         waiting, done, gone = new_job("<b>Wait</b>"), new_job("Done one"), new_job("Gone one")
