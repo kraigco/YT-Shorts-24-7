@@ -135,6 +135,7 @@ def advance(job: Path) -> None:
             if action == "make_scenes":
                 say("Splitting the script into scenes with Gemini…")
                 _save_scenes(job, p.split_scenes((job / "script.txt").read_text(encoding="utf-8")))
+                start(_narrate_early, job)  # TTS (~45 s CPU) runs while the images generate
                 say(f"{len(p._scenes(job)['scenes'])} scenes ready")
             elif action == "make_images":
                 say("Generating scene images with Cloudflare…")
@@ -172,6 +173,17 @@ def advance(job: Path) -> None:
         log(job, f"Failed: {e}")
     finally:
         _release(job)
+
+
+def _narrate_early(job: Path) -> None:
+    """Background narration; the render waits for it, or narrates itself if this failed."""
+    try:
+        p.narrate(job)
+    except Exception as e:
+        try:
+            log(job, f"Narration failed: {e}. The render will try again.")
+        except OSError:  # the job folder was deleted meanwhile
+            pass
 
 
 def regen_scene(job: Path, n: int, prompt: str | None = None) -> None:

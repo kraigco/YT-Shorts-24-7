@@ -8,12 +8,14 @@ import random
 import re
 import shutil
 import subprocess
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
 import wave
 import zlib
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -368,44 +370,72 @@ def cf_image(prompt: str, ref: Path | None) -> bytes:
 
 
 def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -> list[Path]:
-    """One 9:16 image per scene; existing images are kept unless named in only. Every prompt starts with
-    style.txt, and ref.png is sent as a character reference when it exists.
-    on_image(done, total, scene_number) is called after each saved image."""
+    """One 9:16 image per scene, 4 at a time; existing images are kept unless named in only. Every prompt starts
+    with style.txt, and ref.png is sent as a character reference when it exists.
+    on_image(done, total, scene_number) is called after each saved image, in the order they finish.
+    The first failure, or an error from on_image (Cancel), starts no new image: running ones finish and are saved."""
     scenes = json.loads(scenes_json.read_text(encoding="utf-8"))["scenes"]
     out_dir = scenes_json.parent / "scenes"
     out_dir.mkdir(exist_ok=True)
     existing = {int(p.stem) for p in out_dir.glob("[0-9][0-9].*")}
     style = (ROOT / "style.txt").read_text(encoding="utf-8").strip()
     ref = ROOT / "ref.png"
-    written, numbers = [], todo(len(scenes), existing, only)
-    for n in numbers:
-        data = cf_image(f"{style} {scenes[n - 1]['image_prompt']}", ref if ref.exists() else None)
-        for old in out_dir.glob(f"{n:02d}.*"):
-            old.unlink()
-        path = out_dir / f"{n:02d}{image_ext(data)}"
-        path.write_bytes(data)  # saved one by one, so a quota error keeps earlier images
-        written.append(path)
-        if on_image:
-            on_image(len(written), len(numbers), n)
-    return written
+    written, numbers, stop = [], todo(len(scenes), existing, only), threading.Event()
+
+    def one(n: int) -> Path | None:
+        if stop.is_set():  # checked here: a worker freed by a failure would otherwise take the next scene
+            return None
+        try:
+            data = cf_image(f"{style} {scenes[n - 1]['image_prompt']}", ref if ref.exists() else None)
+            for old in out_dir.glob(f"{n:02d}.*"):
+                old.unlink()
+            path = out_dir / f"{n:02d}{image_ext(data)}"
+            path.write_bytes(data)  # saved as it arrives, so a quota error keeps the others
+            return path
+        except BaseException:
+            stop.set()
+            raise
+
+    # ponytail: 4 requests at once; raise it if Cloudflare's rate limit allows more
+    with ThreadPoolExecutor(4) as pool:  # leaving the block waits for running images
+        futures = {pool.submit(one, n): n for n in numbers}
+        try:
+            for f in as_completed(futures):
+                if path := f.result():
+                    written.append(path)
+                    if on_image:
+                        on_image(len(written), len(numbers), futures[f])
+        except BaseException:
+            stop.set()
+            raise
+    return sorted(written)
 
 
 _tts = None  # (model, voice_state), loaded once: both are slow to build
+# ponytail: one narration at a time across all jobs (the CPU is the limit anyway); a model per job to overlap them
+_tts_lock = threading.Lock()
 
 
 def narrate(job: Path) -> Path:
+    """Writes narration.wav through a temp file, so the render never reads half of one. A call while the same job
+    is narrating waits for that one and keeps its file."""
     global _tts
-    if _tts is None:
-        from pocket_tts import TTSModel
-        model = TTSModel.load_model()
-        _tts = (model, model.get_state_for_audio_prompt(str(ROOT / os.environ["VOICE_FILE"])))
-    model, voice = _tts
-    audio = model.generate_audio(voice, narration_text(job))
-    if audio.is_floating_point():
-        audio = (audio.clamp(-1, 1) * 32767).short()  # 16-bit PCM so stdlib wave can read it
-    import scipy.io.wavfile
     out = job / "narration.wav"
-    scipy.io.wavfile.write(out, model.sample_rate, audio.numpy())
+    with _tts_lock:
+        if out.exists():
+            return out
+        if _tts is None:
+            from pocket_tts import TTSModel
+            model = TTSModel.load_model()
+            _tts = (model, model.get_state_for_audio_prompt(str(ROOT / os.environ["VOICE_FILE"])))
+        model, voice = _tts
+        audio = model.generate_audio(voice, narration_text(job))
+        if audio.is_floating_point():
+            audio = (audio.clamp(-1, 1) * 32767).short()  # 16-bit PCM so stdlib wave can read it
+        import scipy.io.wavfile
+        tmp = job / "narration.tmp.wav"
+        scipy.io.wavfile.write(tmp, model.sample_rate, audio.numpy())
+        tmp.replace(out)
     return out
 
 
@@ -474,17 +504,24 @@ def bgm_file(job: Path) -> str:
 def render(job: Path, on_step=None, cancelled=None) -> Path:
     """on_step(text) reports progress for the dashboard; cancelled() stops MoneyPrinterTurbo mid-render."""
     say = on_step or (lambda text: None)
-    if not (job / "narration.wav").exists():
+    if not (job / "narration.wav").exists():  # usually made while the images generated (runner.advance)
         say("Narrating with your voice (CPU)…")
         narrate(job)
     texts = [s["narration"] for s in _scenes(job)["scenes"]]
     durations = scene_durations(texts, wav_seconds(job / "narration.wav"))
     say(f"Narration ready: {sum(durations) - TAIL_PAD:.1f} s")
-    clips = []
-    for image, seconds in zip(scene_images(job), durations):
-        clips.append(job / "clips" / f"{image.stem}.mp4")
-        say(f"Making zoom clip {len(clips)}/{len(durations)}…")
-        image_clip(image, seconds, clips[-1])
+    work = list(zip(scene_images(job), durations))
+    clips = [job / "clips" / f"{image.stem}.mp4" for image, _ in work]  # scene order, whichever finishes first
+    say(f"Making {len(clips)} zoom clips…")
+    with ThreadPoolExecutor(3) as pool:  # ponytail: 3 at once, each ffmpeg already uses several cores
+        futures = [pool.submit(image_clip, image, seconds, out) for (image, seconds), out in zip(work, clips)]
+        try:
+            for k, f in enumerate(as_completed(futures), 1):
+                f.result()
+                say(f"Zoom clip {k}/{len(clips)} done")  # also the Cancel point
+        except BaseException:
+            pool.shutdown(cancel_futures=True)  # queued clips never start; running ones end in seconds
+            raise
     say("Rendering with MoneyPrinterTurbo (subtitles + music), a few minutes…")
     mpt_home = ROOT / os.environ["MPT_HOME"]
     proc = run_cmd(
