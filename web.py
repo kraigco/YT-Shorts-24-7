@@ -117,6 +117,7 @@ h2 + .hint { margin-top: 4px; }
          background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
 .start label { margin: 0; font-size: 16px; color: var(--text); white-space: nowrap; }
 .start input { flex: 1; min-width: 0; }
+.start-note { margin: -8px 0 20px; }
 .board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .col { min-width: 0; }  /* a lane is a heading over its cards, not a box around them */
 .col-head { display: flex; align-items: center; gap: 8px; padding: 2px 2px 12px; border-bottom: 1px solid var(--line);
@@ -480,7 +481,8 @@ def queue(topics: str, daily: str) -> str:
         when = (f'<div class="when"><span>Starts by itself at {daily}</span><form method="post" action="/topics/start">'
                 f'<input type="hidden" name="version" value="{fingerprint(topics)}">'
                 '<button class="primary small">Start now</button></form></div>') if n == 0 else ""
-        score = f'<span class="score" title="Gemini\'s guess, not a promise">{m[1]}%</span>' if m else ""
+        score = (f'<span class="score" title="Gemini\'s guess blended with Wikipedia lookups, not a promise">'
+                 f'{m[1]}%</span>') if m else ""
         items.append(f'<li><div><b>{esc(title)}</b>{f"<span class=hook>{esc(hook)}</span>" if hook else ""}{when}'
                      f'</div>{score}</li>')
     more = f'<p class="hint">and {len(lines) - 8} more in the list</p>' if len(lines) > 8 else ""
@@ -497,9 +499,9 @@ def topics_panel(unsaved: str | None) -> str:
         f'<p class="alert after">{esc(error)}</p>' if error else "")
     editing = " open" if unsaved is not None else ""
     after = ('<p class="notice after">Asking Gemini for 5 fresh topics. It takes a few seconds; this page updates by '
-             'itself.</p>' if asking else
+             'itself.</p>' if asking and not runner.FINDING else
              '<p class="hint after">Suggest asks Gemini for fresh true stories, best first, in a few seconds. '
-             'The % is its guess at how well each could do, not a promise.</p>')
+             'The % blends its guess with how often people look each story up on Wikipedia. Not a promise.</p>')
     return (f'<section class="panel" id="topics" aria-labelledby="h-topics"><h2 id="h-topics">Up next</h2>'
             f'<p class="hint">Each day at {daily} the first topic starts by itself.</p>{notes}{queue(topics, daily)}'
             f'<form method="post" action="/topics"><input type="hidden" name="version" value="{fingerprint(topics)}">'
@@ -556,12 +558,25 @@ def home(unsaved: str | None = None, clip_error: str = "", picked: bool = False)
                       tools=pick_bar(picked) if finished or rejected else ""))
     rail = topics_panel(unsaved) + clip_panel(clip_error)
     # No auto-refresh on home, since it would wipe half-typed input; the exception is the few seconds Gemini suggests topics.
-    return page('<h1 class="sr">Jobs</h1><div class="studio"><div>'
-                '<form class="start" method="post" action="/new"><label for="topic">New story</label>'
-                '<input id="topic" type="text" name="topic" required placeholder="A legend, a mystery, a strange true story">'
-                '<button class="primary">Start story</button></form>'
+    return page(f'<h1 class="sr">Jobs</h1><div class="studio"><div>{start_form()}'
                 f'<div class="board">{board}</div></div><aside class="rail" aria-label="Plan">{rail}</aside></div>',
                 refresh=3 if runner.SUGGESTING.is_set() else 0)
+
+
+def start_form() -> str:
+    """New story: Start story takes the text as the topic; Find best takes it as a theme and picks the story."""
+    asking, finding = runner.SUGGESTING.is_set(), (runner.FINDING or [""])[0]
+    error = runner.FIND_ERROR.pop() if runner.FIND_ERROR else ""  # shown once
+    note = (f'<p class="notice start-note">Finding the best “{esc(finding)}” story. Gemini lists candidates, '
+            'Wikipedia checks each one and counts how often people look it up. The best one starts by itself and '
+            'the rest join Up next. This page updates by itself.</p>' if finding else
+            f'<p class="alert start-note">{esc(error)}</p>' if error else "")
+    return ('<form class="start" method="post" action="/new"><label for="topic">New story</label>'
+            '<input id="topic" type="text" name="topic" required '
+            'placeholder="A story, or a theme like Filipino horror stories">'
+            '<button class="primary">Start story</button>'  # first, so Enter starts the typed story
+            '<button title="Treat the text as a theme: find the best story in it and start that" formaction="/find"'
+            f'{" disabled" if asking else ""}>{"Finding…" if finding else "Find best"}</button></form>{note}')
 
 
 def scene_grid(job: Path) -> str:
@@ -806,6 +821,11 @@ class Handler(BaseHTTPRequestHandler):
             runner.TOPICS.write_text(topics, encoding="utf-8")
             if parts[-1] == "suggest":
                 runner.suggest()  # the home page shows progress until the topics arrive
+            self.redirect("/")
+        elif parts == ["find"]:  # Find best: the typed text is a theme, and the best story in it starts by itself
+            theme = " ".join(self.form.get("topic", "").split())[:120]
+            if theme:
+                runner.suggest(theme)
             self.redirect("/")
         elif parts == ["jobs"]:  # Approve all, or Regenerate / Delete the ticked jobs: only the jobs the form names
             do = self.form.get("do")

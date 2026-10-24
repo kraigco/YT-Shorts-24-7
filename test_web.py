@@ -452,7 +452,7 @@ def test_suggest_topics():
     with dashboard() as (call, started, port):
         new_job("Old story")
         calls, orig = [], web.p.suggest_topics
-        web.p.suggest_topics = lambda avoid, n=5: (calls.append(avoid), ["New one", "Two"])[1]
+        web.p.suggest_topics = lambda avoid, n=5, theme="": (calls.append(avoid), ["New one", "Two"])[1]
         try:
             runner.TOPICS.write_text("A\n", encoding="utf-8")
             page = call("GET", "/")[1]
@@ -460,7 +460,7 @@ def test_suggest_topics():
             resp, _ = call("POST", "/topics/suggest", {"topics": "A\nTyped", "version": version(page)})
             # Gemini takes seconds: the typed list is saved and the request answers at once
             assert resp.status == 303 and runner.TOPICS.read_text(encoding="utf-8") == "A\nTyped"
-            assert started == [(runner._suggest,)] and runner.SUGGESTING.is_set()
+            assert started == [(runner._suggest, "")] and runner.SUGGESTING.is_set()
             page = call("GET", "/")[1]  # while it works, the page says so, updates itself, and blocks a second click
             text = page.decode()
             assert "Asking Gemini" in text and 'http-equiv="refresh"' in text and 'suggest" disabled' in text
@@ -471,10 +471,10 @@ def test_suggest_topics():
             assert calls == [["A", "Typed", "Old story"]] and not runner.SUGGESTING.is_set()
             assert 'http-equiv="refresh"' not in call("GET", "/")[1].decode()
             # A story already in the file is never appended twice, whatever Gemini returns.
-            web.p.suggest_topics = lambda avoid, n=5: ["two: again", "Fresh: y [70% viral]"]
+            web.p.suggest_topics = lambda avoid, n=5, theme="": ["two: again", "Fresh: y [70% viral]"]
             runner._suggest()
             assert runner.TOPICS.read_text(encoding="utf-8") == "A\nTyped\nNew one\nTwo\nFresh: y [70% viral]\n"
-            def down(avoid, n=5):
+            def down(avoid, n=5, theme=""):
                 raise pipeline.QuotaError("Gemini free-tier quota hit")
             web.p.suggest_topics = down
             runner._suggest()
@@ -485,6 +485,40 @@ def test_suggest_topics():
         finally:
             web.p.suggest_topics = orig
             runner.SUGGESTING.clear()
+
+
+def test_find_best():
+    with dashboard() as (call, started, port):
+        runner.TOPICS.write_text("Queued one\n", encoding="utf-8")
+        calls, orig = [], web.p.suggest_topics
+        web.p.suggest_topics = lambda avoid, n=5, theme="": (calls.append((avoid, theme)), [
+            "Queued one: again", "Aswang: a hunter [85% viral]", "Tikbalang: a trickster [60% viral]"])[1]
+        try:
+            assert 'formaction="/find"' in call("GET", "/")[1].decode()
+            call("POST", "/find", {"topic": "  "})
+            assert started == [] and not runner.SUGGESTING.is_set()
+            resp, _ = call("POST", "/find", {"topic": " Filipino\nhorror  stories "})
+            assert resp.status == 303 and resp.getheader("Location") == "/"
+            assert started == [(runner._suggest, "Filipino horror stories")]
+            page = call("GET", "/")[1].decode()  # it takes seconds: the page says so and blocks a second search
+            assert "Finding the best “Filipino horror stories” story" in page and 'formaction="/find" disabled' in page
+            assert 'http-equiv="refresh"' in page and "Asking Gemini for 5 fresh topics" not in page
+            started.clear()
+            runner._suggest("Filipino horror stories")
+            [job] = runner.jobs()  # the best one starts at once; the score is not part of the topic
+            assert (job / "topic.txt").read_text(encoding="utf-8") == "Aswang: a hunter"
+            assert started == [(runner.advance, job)] and not runner.SUGGESTING.is_set()
+            assert runner.TOPICS.read_text(encoding="utf-8") == "Queued one\nTikbalang: a trickster [60% viral]\n"
+            assert calls == [(["Queued one"], "Filipino horror stories")]
+            web.p.suggest_topics = lambda avoid, n=5, theme="": []
+            runner._suggest("zzz")
+            page = call("GET", "/")[1].decode()
+            assert "No story for “zzz” had its own Wikipedia article" in page and len(runner.jobs()) == 1
+            assert "No story for" not in call("GET", "/")[1].decode()  # shown once
+        finally:
+            web.p.suggest_topics = orig
+            runner.SUGGESTING.clear()
+            runner.FINDING.clear()
 
 
 def test_start_next_topic_now():

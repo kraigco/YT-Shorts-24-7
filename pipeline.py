@@ -13,7 +13,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import wave
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import httpx
@@ -159,7 +159,7 @@ def gemini(prompt: str, json_mode: bool = False) -> str:
 
 TOPICS_PROMPT = """Suggest {n} topics for 45-second storytelling videos for """ + AUDIENCE + """:
 true, documented mysteries, legends, unexplained events and strange stories from history.
-- About half are set in the United States; the rest are stories those viewers know or would search for.
+{focus}
 - Each topic is one specific story that names its place, person, ship or event.
 - Pick stories with a strong hook and an eerie or surprising ending, known enough to look up but not overused.
 - Give each a "viral" score, a whole number from 0 to 100: your honest estimate of how well it would do as a
@@ -175,13 +175,16 @@ Each topic line is the article title, a colon, then a short hook with no dates o
 under 90 characters in all.
 Return only JSON shaped like:
 [{{"topic": "Article title: short hook", "wikipedia": "exact article title", "viral": 60}}]"""
+FOCUS = "- About half are set in the United States; the rest are stories those viewers know or would search for."
+THEME_FOCUS = "- Every topic fits this theme: {theme}. Pick the stories in it that these viewers search for most."
 VIRAL = re.compile(r"\s*\[\d{1,3}% viral\]$")  # the score suffix on a topics.txt line
 
 
-def wikipedia_titles(titles: list[str]) -> set[str]:
-    """The given English Wikipedia titles that are real articles (after case fixes and redirects)."""
+def wikipedia_titles(titles: list[str]) -> dict[str, str]:
+    """Each given English Wikipedia title that is a real article, mapped to the article's own title (after case
+    fixes and redirects)."""
     if not titles:
-        return set()
+        return {}
     req = urllib.request.Request(
         "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode(
             {"action": "query", "format": "json", "redirects": 1, "titles": "|".join(titles)}),
@@ -189,21 +192,52 @@ def wikipedia_titles(titles: list[str]) -> set[str]:
     with urllib.request.urlopen(req, timeout=20) as resp:
         q = json.load(resp).get("query", {})
     found = {pg["title"] for pg in q.get("pages", {}).values() if "missing" not in pg and "invalid" not in pg}
-    real = set()
+    real = {}
     for t in titles:
         name = t
         for step in ("normalized", "redirects"):
             name = next((m["to"] for m in q.get(step, []) if m["from"] == name), name)
         if name in found:
-            real.add(t)
+            real[t] = name
     return real
 
 
-def suggest_topics(avoid: list[str], n: int = 5) -> list[str]:
-    """Up to n fresh topics from Gemini, highest estimated virality first, each ending "[82% viral]". Each must
-    name a real Wikipedia article: Gemini sometimes invents "true" stories, and narrating one as fact is
-    misinformation."""
-    raw = gemini(TOPICS_PROMPT.format(n=n * 2, avoid="\n".join(f"- {a}" for a in avoid) or "- (none)"), json_mode=True)
+def pageviews(titles: list[str], today: date | None = None) -> dict[str, float]:
+    """Average monthly English Wikipedia views of each article over the last three full months: how many people
+    look the story up. A title whose lookup fails is left out."""
+    first = (today or date.today()).replace(day=1)
+    y, m = divmod(first.year * 12 + first.month - 1 - 3, 12)
+    span = f"{date(y, m + 1, 1):%Y%m%d}00/{first - timedelta(days=1):%Y%m%d}00"
+    views = {}
+    for t in titles:  # ponytail: one request per title, fine for the ~10 a search checks
+        req = urllib.request.Request(
+            "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/"
+            f"{urllib.parse.quote(t.replace(' ', '_'), safe='')}/monthly/{span}",
+            headers={"User-Agent": "YT-Shorts-24-7/1.0 (local dashboard)"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                items = json.load(resp)["items"]
+            views[t] = sum(i["views"] for i in items) / len(items)
+        except (OSError, ValueError, KeyError, ZeroDivisionError):
+            continue
+    return views
+
+
+def blend(viral: int | None, monthly: float | None) -> int | None:
+    """Half Gemini's guess, half real demand: 20 points per tenfold monthly lookups (1k = 60, 100k = 100)."""
+    if monthly is None:
+        return viral
+    demand = min(100, round(20 * math.log10(monthly + 1)))
+    return demand if viral is None else round((viral + demand) / 2)
+
+
+def suggest_topics(avoid: list[str], n: int = 5, theme: str = "") -> list[str]:
+    """Up to n fresh topics from Gemini, best first, each ending "[82% viral]": Gemini's guess blended with how
+    often people look the story up. theme narrows them (Find best). Each must name a real Wikipedia article:
+    Gemini sometimes invents "true" stories, and narrating one as fact is misinformation."""
+    focus = THEME_FOCUS.format(theme=theme) if theme else FOCUS
+    raw = gemini(TOPICS_PROMPT.format(n=n * 2, focus=focus, avoid="\n".join(f"- {a}" for a in avoid) or "- (none)"),
+                 json_mode=True)
     items = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))
     used, picks = [a.casefold() for a in avoid], []
     for item in items if isinstance(items, list) else []:
@@ -221,8 +255,10 @@ def suggest_topics(avoid: list[str], n: int = 5) -> list[str]:
             viral = item.get("viral")
             picks.append((topic, wiki, round(min(max(viral, 0), 100)) if isinstance(viral, (int, float)) else None))
     real = wikipedia_titles([wiki for _, wiki, _ in picks])
-    picks.sort(key=lambda pick: -1 if pick[2] is None else pick[2], reverse=True)
-    return [topic if viral is None else f"{topic} [{viral}% viral]" for topic, wiki, viral in picks if wiki in real][:n]
+    views = pageviews(list(dict.fromkeys(real.values())))
+    scored = [(topic, blend(viral, views.get(real[wiki]))) for topic, wiki, viral in picks if wiki in real]
+    scored.sort(key=lambda pick: -1 if pick[1] is None else pick[1], reverse=True)
+    return [topic if score is None else f"{topic} [{score}% viral]" for topic, score in scored][:n]
 
 
 # One picked at random per script: the same opening on every video reads as mass-produced, which YouTube's

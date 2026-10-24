@@ -147,32 +147,83 @@ def test_suggest_topics():
         t("A low hum only some people hear", "Taos Hum", 104.6),  # title missing from the line: it gets prefixed
         t("Tunguska event: a blast flattened a forest", "Tunguska event", 70),
         t("Bermuda Triangle: ships and planes vanish", "Bermuda Triangle", 88)]) + "\n```"
-    orig = (pipeline.gemini, pipeline.wikipedia_titles)
+    orig = (pipeline.gemini, pipeline.wikipedia_titles, pipeline.pageviews)
     pipeline.gemini = lambda prompt, json_mode=False: (prompts.append(prompt), reply)[1]
-    pipeline.wikipedia_titles = lambda titles: (checked.append(titles), set(titles) - {"Made Up Person"})[1]
+    pipeline.wikipedia_titles = lambda titles: (checked.append(titles), {t: t for t in titles if t != "Made Up Person"})[1]
+    pipeline.pageviews = lambda titles: {}  # no lookup counts: Gemini's guess stands
     try:
         got = suggest_topics(["The ship found sailing with no crew: the Mary Celeste", "Old one"], n=3)
     finally:
-        pipeline.gemini, pipeline.wikipedia_titles = orig
+        pipeline.gemini, pipeline.wikipedia_titles, pipeline.pageviews = orig
     # highest estimated virality first; unscored topics last
     assert got == ["Taos Hum: A low hum only some people hear [100% viral]",
                    "Bermuda Triangle: ships and planes vanish [88% viral]",
                    "Tunguska event: a blast flattened a forest [70% viral]"]
     assert checked == [["Dyatlov Pass incident", "Made Up Person", "Taos Hum", "Tunguska event", "Bermuda Triangle"]]
     assert "- Old one" in prompts[0] and "6 topics" in prompts[0] and "no dates or numbers" in prompts[0]
-    assert '"viral"' in prompts[0]
+    assert '"viral"' in prompts[0] and "About half are set in the United States" in prompts[0]
+
+
+def test_find_best_in_theme_ranks_by_lookups():
+    import pipeline
+    t = lambda topic, wiki, viral: {"topic": topic, "wikipedia": wiki, "viral": viral}
+    reply = json.dumps([t("Aswang: a shapeshifter that hunts at night", "Aswang", 70),
+                        t("White Lady of Balete Drive: a ghost on a Manila road", "White Lady of Balete Drive", 80),
+                        t("Tikbalang: a horse-headed trickster", "Tikbalang", 60)])
+    prompts, asked = [], []
+    orig = (pipeline.gemini, pipeline.wikipedia_titles, pipeline.pageviews)
+    pipeline.gemini = lambda prompt, json_mode=False: (prompts.append(prompt), reply)[1]
+    pipeline.wikipedia_titles = lambda titles: {w: f"{w} (canonical)" for w in titles}
+    pipeline.pageviews = lambda titles: (asked.append(titles), {"Aswang (canonical)": 99_999,
+                                                                "White Lady of Balete Drive (canonical)": 99})[1]
+    try:
+        got = suggest_topics([], theme="Filipino horror stories")
+    finally:
+        pipeline.gemini, pipeline.wikipedia_titles, pipeline.pageviews = orig
+    # half Gemini's guess, half real demand (20 points per tenfold monthly lookups: 100k = 100, 100 = 40);
+    # Tikbalang's lookups are unknown, so its guess stands
+    assert got == ["Aswang: a shapeshifter that hunts at night [85% viral]",
+                   "White Lady of Balete Drive: a ghost on a Manila road [60% viral]",
+                   "Tikbalang: a horse-headed trickster [60% viral]"]
+    assert asked == [["Aswang (canonical)", "White Lady of Balete Drive (canonical)", "Tikbalang (canonical)"]]
+    assert "Filipino horror stories" in prompts[0] and "About half are set in the United States" not in prompts[0]
+
+
+def test_pageviews():
+    import pipeline, urllib.error
+    from datetime import date
+    class Resp(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+    seen = []
+    def fake(req, timeout=None):
+        seen.append(req)
+        if "Made_Up" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 404, "Not found", {}, None)
+        return Resp(json.dumps({"items": [{"views": 300}, {"views": 600}, {"views": 900}]}).encode())
+    orig = pipeline.urllib.request.urlopen
+    pipeline.urllib.request.urlopen = fake
+    try:
+        assert pipeline.pageviews(["Tamam Shud case", "Made Up", "AC/DC"], today=date(2026, 2, 15)) == {
+            "Tamam Shud case": 600, "AC/DC": 600}  # a failed lookup is left out, not fatal
+    finally:
+        pipeline.urllib.request.urlopen = orig
+    assert seen[0].full_url == ("https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/"
+                                "all-access/user/Tamam_Shud_case/monthly/2025110100/2026013100")  # last 3 full months
+    assert "/AC%2FDC/" in seen[2].full_url and seen[0].get_header("User-agent")
 
 
 def test_suggest_topics_replaces_short_title():
     import pipeline
     reply = json.dumps([{"topic": "Bannack: A ghost town ruled by its own sheriff", "wikipedia": "Bannack, Montana"}])
-    orig = (pipeline.gemini, pipeline.wikipedia_titles)
+    orig = (pipeline.gemini, pipeline.wikipedia_titles, pipeline.pageviews)
     pipeline.gemini = lambda prompt, json_mode=False: reply
-    pipeline.wikipedia_titles = lambda titles: set(titles)
+    pipeline.wikipedia_titles = lambda titles: {t: t for t in titles}
+    pipeline.pageviews = lambda titles: {}
     try:
         assert suggest_topics([]) == ["Bannack, Montana: A ghost town ruled by its own sheriff"]
     finally:
-        pipeline.gemini, pipeline.wikipedia_titles = orig
+        pipeline.gemini, pipeline.wikipedia_titles, pipeline.pageviews = orig
 
 
 def test_wikipedia_titles_follows_redirects():
@@ -187,8 +238,8 @@ def test_wikipedia_titles_follows_redirects():
     orig = pipeline.urllib.request.urlopen
     pipeline.urllib.request.urlopen = lambda req, timeout=None: (seen.append(req), Resp(json.dumps(reply).encode()))[1]
     try:
-        assert pipeline.wikipedia_titles(["somerton man", "Made Up Person"]) == {"somerton man"}
-        assert pipeline.wikipedia_titles([]) == set() and len(seen) == 1
+        assert pipeline.wikipedia_titles(["somerton man", "Made Up Person"]) == {"somerton man": "Tamam Shud case"}
+        assert pipeline.wikipedia_titles([]) == {} and len(seen) == 1
     finally:
         pipeline.urllib.request.urlopen = orig
     assert seen[0].full_url.startswith("https://en.wikipedia.org/w/api.php?") and seen[0].get_header("User-agent")
