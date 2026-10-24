@@ -313,7 +313,143 @@ def test_gen_images_reports_each_image():
         g.gen_images(d / "scenes.json", on_image=lambda done, total, n: calls.append((done, total, n)))
     finally:
         g.cf_image = orig
-    assert calls == [(1, 2, 1), (2, 2, 2)]
+    assert [c[:2] for c in calls] == [(1, 2), (2, 2)] and {c[2] for c in calls} == {1, 2}  # completion order
+
+
+def _overlap(seconds):
+    """Stand-in for a slow call: returns (fn, peak, called); fn(key) sleeps seconds(key), peak[0] is the most at once."""
+    import threading, time
+    lock, active, peak, called = threading.Lock(), [0], [0], []
+    def fn(key):
+        with lock:
+            active[0] += 1
+            peak[0] = max(peak[0], active[0])
+            called.append(key)
+        time.sleep(seconds(key))
+        with lock:
+            active[0] -= 1
+    return fn, peak, called
+
+
+def _image_job(count):
+    import tempfile
+    d = Path(tempfile.mkdtemp())
+    (d / "scenes.json").write_text(json.dumps({**GOOD, "scenes": (GOOD["scenes"] * 2)[:count]}))
+    return d
+
+
+def test_gen_images_in_parallel():
+    import pipeline as g
+    d, calls = _image_job(8), []
+    slow, peak, called = _overlap(lambda n: 0.1)
+    orig, g.cf_image = g.cf_image, lambda prompt, ref: slow(prompt) or b"\x89PNG fake"
+    try:
+        g.gen_images(d / "scenes.json", on_image=lambda done, total, n: calls.append((done, total, n)))
+    finally:
+        g.cf_image = orig
+    assert peak[0] == 4, peak  # 4 at once, no more
+    assert [c[:2] for c in calls] == [(k, 8) for k in range(1, 9)] and sorted(c[2] for c in calls) == list(range(1, 9))
+    assert [p.name for p in scene_images(d)] == [f"{n:02d}.png" for n in range(1, 9)]
+
+
+def test_gen_images_stops_after_failure():
+    # The first error or Cancel starts no new image, but images already paid for still finish and are saved.
+    import pipeline as g
+    scene = lambda prompt: int(prompt[-1]) + 1  # prompts end p0..p5
+    def fake(fail_on, prompt):
+        slow(scene(prompt))
+        if scene(prompt) == fail_on:
+            raise QuotaError("Cloudflare Workers AI free allocation used up")
+        return b"\x89PNG fake"
+    orig = g.cf_image
+    try:
+        d = _image_job(6)
+        slow, peak, called = _overlap(lambda n: 0.05 if n == 2 else 0.3)
+        g.cf_image = lambda prompt, ref: fake(2, prompt)
+        try: g.gen_images(d / "scenes.json"); assert False
+        except QuotaError: pass
+        assert sorted(called) == [1, 2, 3, 4], called
+        assert [int(p.stem) for p in scene_images(d)] == [1, 3, 4]
+        d = _image_job(6)
+        slow, peak, called = _overlap(lambda n: 0.05 if n == 1 else 0.3)
+        g.cf_image = lambda prompt, ref: fake(None, prompt)
+        def cancel(done, total, n): raise Cancelled("cancelled")  # runner's say() when Cancel was pressed
+        try: g.gen_images(d / "scenes.json", on_image=cancel); assert False
+        except Cancelled: pass
+        assert len(called) <= 5, called  # 1-4 running, maybe 5 grabbed as 1 finished
+        assert sorted(int(p.stem) for p in scene_images(d)) == sorted(called)
+    finally:
+        g.cf_image = orig
+
+
+def test_narrate_one_at_a_time_through_temp_file():
+    # Early narration (while images generate) and the render's may overlap: the shared TTS model runs one at a time,
+    # a second call for the same job reuses the first one's file, and the render never sees a half-written file.
+    import tempfile, threading, numpy, scipy.io.wavfile, pipeline
+    slow, peak, called = _overlap(lambda text: 0.2)
+    class Audio:
+        def is_floating_point(self): return False
+        def numpy(self): return numpy.zeros(2400, dtype=numpy.int16)
+    class Model:
+        sample_rate = 24000
+        def generate_audio(self, voice, text): return slow(text) or Audio()
+    jobs = [Path(tempfile.mkdtemp()) for _ in range(2)]
+    for j in jobs:
+        (j / "scenes.json").write_text(json.dumps(GOOD))
+    written, write = [], scipy.io.wavfile.write
+    orig, pipeline._tts = pipeline._tts, (Model(), "voice")
+    scipy.io.wavfile.write = lambda f, rate, data: (written.append(Path(f).name), write(f, rate, data))
+    try:
+        threads = [threading.Thread(target=pipeline.narrate, args=(j,)) for j in jobs * 2]
+        for t in threads: t.start()
+        for t in threads: t.join(5)
+    finally:
+        pipeline._tts, scipy.io.wavfile.write = orig, write
+    assert peak[0] == 1 and len(called) == 2, (peak, called)
+    assert "narration.wav" not in written and len(written) == 2
+    for j in jobs:
+        assert abs(wav_seconds(j / "narration.wav") - 0.1) < 1e-9 and sorted(f.name for f in j.iterdir()) == [
+            "narration.wav", "scenes.json"]
+
+
+def test_render_zoom_clips_in_parallel():
+    import tempfile, wave, pipeline
+    job = Path(tempfile.mkdtemp())
+    (job / "scenes.json").write_text(json.dumps(GOOD))
+    (job / "scenes").mkdir()
+    for n in range(1, 7):
+        (job / "scenes" / f"{n:02d}.png").write_bytes(b"png")
+    with wave.open(str(job / "narration.wav"), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(b"\0\0" * 8000 * 6)
+    class Stop(Exception): pass
+    got, steps = [], []
+    def args(j, clips, *a):
+        got.extend(clips)
+        raise Stop  # stands in for MoneyPrinterTurbo
+    def cancel_at_first(text):
+        if text.startswith("Zoom clip 1/"):
+            raise Cancelled("cancelled")
+    orig = (pipeline.image_clip, pipeline.build_render_args, os.environ.get("MPT_HOME"))
+    os.environ["MPT_HOME"] = "mpt_home"
+    pipeline.build_render_args = args
+    try:
+        slow, peak, made = _overlap(lambda image: 0.1)
+        pipeline.image_clip = lambda image, seconds, out: slow(image.stem)
+        try: pipeline.render(job, on_step=steps.append); assert False
+        except Stop: pass
+        assert peak[0] == 3, peak
+        assert got == [job / "clips" / f"{n:02d}.mp4" for n in range(1, 7)]  # scene order, whatever finished first
+        assert "Making 6 zoom clips…" in steps
+        assert [s for s in steps if s.startswith("Zoom clip")] == [f"Zoom clip {k}/6 done" for k in range(1, 7)]
+        slow, peak, made = _overlap(lambda image: 0.05 if image == "01" else 0.3)
+        pipeline.image_clip = lambda image, seconds, out: slow(image.stem)
+        try: pipeline.render(job, on_step=cancel_at_first); assert False
+        except Cancelled: pass
+        assert len(made) <= 4, made  # queued clips never start
+    finally:
+        pipeline.image_clip, pipeline.build_render_args = orig[:2]
+        if orig[2] is None: os.environ.pop("MPT_HOME", None)
+        else: os.environ["MPT_HOME"] = orig[2]
 
 
 def test_title_checks():

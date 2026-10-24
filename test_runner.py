@@ -140,6 +140,38 @@ def test_cancel_after_last_image_needs_no_retry():
     assert "Cancelled" in " | ".join(runner.read_log(job))
 
 
+def test_narration_runs_while_images_generate():
+    # TTS takes ~45 s of CPU: it starts in the background once scenes exist, so the render after approval
+    # doesn't wait for it. A failure there is only logged: the render narrates again.
+    job = tmp_job("script_ok")
+    (job / "script.txt").write_text("s", encoding="utf-8")
+    narrating, imaging, threads = threading.Event(), threading.Event(), []
+    def narrate(j):
+        narrating.set()
+        if imaging.wait(2):  # only true when narration doesn't block the images
+            raise RuntimeError("no voice file")
+    def images(path, only=None, on_image=None):
+        imaging.set()
+        assert narrating.wait(2), "narration didn't start"
+        (job / "scenes").mkdir()
+        for n in range(1, 7):
+            (job / "scenes" / f"{n:02d}.png").write_bytes(b"png")
+    def start(fn, *args):
+        threads.append(threading.Thread(target=fn, args=args))
+        threads[-1].start()
+    orig = (runner.p.split_scenes, runner.p.narrate, runner.gen_images, runner.start)
+    runner.p.split_scenes, runner.p.narrate, runner.gen_images, runner.start = lambda s: GOOD, narrate, images, start
+    try:
+        runner.advance(job)
+        for t in threads: t.join(5)
+        runner.p.narrate = lambda j: (j / "scenes.json").read_text()
+        runner._narrate_early(job / "deleted")  # a deleted job folder: nothing to log to, and no crash
+    finally:
+        runner.p.split_scenes, runner.p.narrate, runner.gen_images, runner.start = orig
+    assert pipeline.next_action(job) == "await_images" and runner.read_note(job) == "", runner.read_note(job)
+    assert "Narration failed: no voice file" in " | ".join(runner.read_log(job)), runner.read_log(job)
+
+
 def test_delete_job():
     orig = pipeline.JOBS
     try:
