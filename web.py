@@ -27,10 +27,12 @@ FILE_PATH = re.compile(r"[\w-]+(/[\w-]+)*\.\w+", re.ASCII)
 RANGE = re.compile(r"bytes=(\d+)-(\d*)")
 CHUNK = 256 * 1024
 MAX_BODY = 1_000_000  # forms are a script or a topic list, a few KB
-REMINDER = ("Before posting: YouTube → Altered content = Yes. Instagram/Facebook → AI info on. "
+REMINDER = ("Before posting: YouTube → Altered content = Yes, Made for kids = No. Instagram/Facebook → AI info on. "
             "Keep the voice credit line.")
 CLIP_REMINDER = ("Before posting: turn on Paid promotion (YouTube) or Branded content / #ad (Instagram, TikTok), "
-                 "follow the campaign's rules, then submit each post link to the campaign.")
+                 "follow the campaign's rules, then submit each post link to the campaign. Post them from a separate "
+                 "account, never your story channel: clips of someone else's video count as reused content, which "
+                 "can cost a channel its monetization.")
 STALE_TOPICS = ("The daily run took a topic since you opened this page — your text is below; "
                 "check it and save again.")
 NEXT_STATUS = {"approve_script": "script_ok", "approve_images": "images_ok", "repick": "clipping",
@@ -230,7 +232,7 @@ button.small { min-height: 30px; padding: 0 12px; font-size: 13px; }
 .script { display: grid; grid-template-columns: minmax(0, 72ch) minmax(0, 1fr); gap: 12px 32px; align-items: start; }
 .script-head, .script textarea { grid-column: 1; }
 .script textarea { field-sizing: content; min-height: 16em; font-size: 17px; line-height: 1.65; }
-.script .words { grid-column: 2; grid-row: 2; padding-top: 10px; }
+.script .words { grid-column: 2; grid-row: 2; display: grid; gap: 10px; align-content: start; padding-top: 10px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
 .grid.clips { align-items: start; }
 .shot { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
@@ -244,7 +246,8 @@ video { display: block; width: 100%; max-height: 78vh; border-radius: 10px; back
 .watch { display: grid; grid-template-columns: minmax(240px, 360px) minmax(0, 1fr); gap: 24px; align-items: start; }
 .watch video { aspect-ratio: 9 / 16; }
 .watch h2 { margin-bottom: 14px; }
-.watch .notice { margin-top: 16px; }
+.watch :is(.notice, .hint) { margin-top: 16px; }
+.watch .notice + .notice { margin-top: 10px; }
 .solo { max-width: 400px; }
 @media (max-width: 1360px) { .studio { grid-template-columns: minmax(0, 1fr) 300px; } }
 @media (max-width: 1180px) {  /* below this the board needs the rail's width; the rail moves under it */
@@ -582,6 +585,15 @@ def checks(title: str) -> str:
                                            for ok, msg in p.title_checks(title)) + "</ul>"
 
 
+def ad_check(*texts: str) -> str:
+    """Words that can cost the video its ads, from every text a viewer sees or hears; quiet when there are none."""
+    found = p.ad_flags(" ".join(texts))
+    if not found:
+        return '<p class="hint">Ad check: no words that limit ads.</p>'
+    return (f'<p class="notice">Can limit ads: {esc(", ".join(found))}. Reword or cut them unless the story needs '
+            'them, and keep every detail non-graphic.</p>')
+
+
 def clip_grid(job: Path, review: bool) -> str:
     """Each clip with its caption. review adds Drop/Restore; otherwise dropped clips are left out."""
     cards = []
@@ -634,11 +646,14 @@ def job_page(job: Path) -> str:
                             '<div class="script-head"><h2>Script</h2><p class="hint">Edit it freely. Approve sends it on '
                             'to scene planning.</p></div>'
                             f'<textarea name="script" rows="12" aria-label="Script">{esc(script)}</textarea>'
-                            f'<p class="meta words">{len(script.split())} words · aim for 130–160</p></form>')
+                            f'<div class="words"><p class="meta">{len(script.split())} words · aim for 130–160</p>'
+                            f'{ad_check(script)}</div></form>')
                 actions[:0] = ['<button class="primary" form="script">Approve script</button>',
                                f'<button form="script" formaction="/job/{job.name}/save_script">Save edits</button>']
             elif status == "script_ok" and next_step(job) == "await_images":
-                work.append(scene_grid(job))
+                data = p._scenes(job)
+                work += [ad_check(data["title"], data.get("caption", ""), *(s["image_prompt"] for s in data["scenes"])),
+                         scene_grid(job)]
                 actions.insert(0, button(job, "approve_images", "Approve all images", "primary"))
             elif status == "rendered":
                 work.append(f'<section class="panel watch"><div>{video(job)}</div><div><h2>Ready to post</h2>'
@@ -647,6 +662,7 @@ def job_page(job: Path) -> str:
                             f'{checks(p.post_title(job))}'
                             '<label for="caption">Caption</label>'
                             f'<textarea id="caption" readonly rows="8">{esc(p.caption(job))}</textarea>'
+                            f'{ad_check(p.post_title(job), p.caption(job), p.narration_text(job))}'
                             f'<p class="notice">{esc(REMINDER)}</p></div></section>')
                 actions.insert(0, button(job, "posted", "Mark posted", "go"))
             elif status == "clips_ready":

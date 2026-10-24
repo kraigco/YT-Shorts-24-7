@@ -4,6 +4,7 @@ import difflib
 import json
 import math
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -92,8 +93,7 @@ def set_status(job: Path, status: str) -> None:
 SCRIPT_PROMPT = """Write a 130-160 word spoken story about: {topic}
 It is the narration for a vertical short video for """ + AUDIENCE + """.
 - American English spelling and phrasing; US units (miles, feet, pounds, degrees Fahrenheit).
-- The first sentence is the hook: under 15 words, in one proven shape: an impossible-sounding true fact, a precise
-  number with its consequence, the question viewers would search, a warning, or a line that speaks to "you".
+- The first sentence is the hook: under 15 words, shaped as {hook}.
   Never open with a date, "Have you ever" or "Imagine".
 - Name the place, person, ship or event in the first two sentences: viewers search for it by that name.
 - Short spoken sentences. Each one adds a new detail; save the strangest for the end.
@@ -101,6 +101,9 @@ It is the narration for a vertical short video for """ + AUDIENCE + """.
   a teaser: where it conflicts with the documented story, follow the documented story.
 - Plain narration only: no headings, emojis, scene directions or speaker labels.
 - No health, financial or legal advice.
+- Advertiser-friendly, so it earns full ads: state deaths and injuries plainly and briefly, never in graphic detail
+  (no blood, bodies, wounds or how someone suffered); no profanity, sexual content, drugs, self-harm or cruelty;
+  nothing that mocks a group of people.
 - The last sentence leads straight back into the first, so the Short loops when it replays.
   No "follow for more" line: a replay counts for more than the ask.
 Return only the story text."""
@@ -108,6 +111,9 @@ Return only the story text."""
 SCENES_PROMPT = """Split this exact script into 6 to 8 consecutive scenes of similar length.
 Keep the original wording; every sentence must appear in exactly one scene, in order.
 For each scene write an image_prompt describing one vertical illustration of that moment, with no text or lettering in the image.
+Keep every image advertiser-friendly: no blood, gore, wounds, corpses, weapons aimed at anyone, nudity or
+frightening close-ups of faces; no logos, brands or famous characters; no lifelike portraits of real people
+(show them small, from a distance or from behind).
 Also write, all in American English for """ + AUDIENCE + """:
 - a title under 60 characters that starts with the name people search for (the place, person, ship or event)
   and adds a curiosity hook the video pays off; no clickbait, all caps, emojis or hype words like amazing,
@@ -159,7 +165,8 @@ true, documented mysteries, legends, unexplained events and strange stories from
 - Give each a "viral" score, a whole number from 0 to 100: your honest estimate of how well it would do as a
   Short with these viewers, judged by hook strength, how many of them search for the story and how rarely
   YouTube has covered it. Be strict: most topics score 40 to 75.
-- No murders, violent crime or gore (they limit ads), no recent tragedies, no living private people, nothing needing health, financial or legal advice.
+- No murders, violent crime or gore (they limit ads), no suicide, abuse or deaths of children, no recent tragedies,
+  no living private people, nothing needing health, financial or legal advice.
 - Each must have its own English Wikipedia article about that exact story (not just about a place or person
   in it); give the article's exact title.
 - None of these stories, which are already used, in any wording:
@@ -218,8 +225,14 @@ def suggest_topics(avoid: list[str], n: int = 5) -> list[str]:
     return [topic if viral is None else f"{topic} [{viral}% viral]" for topic, wiki, viral in picks if wiki in real][:n]
 
 
+# One picked at random per script: the same opening on every video reads as mass-produced, which YouTube's
+# inauthentic content policy demonetizes.
+HOOKS = ("an impossible-sounding true fact", "a precise number with its consequence",
+         "the question viewers would search", "a warning", 'a line that speaks to "you"')
+
+
 def write_script(topic: str) -> str:
-    return gemini(SCRIPT_PROMPT.format(topic=topic)).strip()
+    return gemini(SCRIPT_PROMPT.format(topic=topic, hook=random.choice(HOOKS))).strip()
 
 
 def parse_scenes(raw: str) -> dict:
@@ -452,6 +465,22 @@ def title_checks(title: str) -> list[tuple[bool, str]]:
              "No name, number or date: add the one people search for"),
             (not hype, f"Hype words read as clickbait: {', '.join(hype)}" if hype else "No hype words"),
             (len(caps) <= 2, f"Too many all-caps words: {' '.join(caps)}" if len(caps) > 2 else "Normal capitals")]
+
+
+# Words that commonly cost a video its ads under YouTube's advertiser-friendly guidelines: graphic injury, violent
+# crime, self-harm, sexual content, hard drugs, strong profanity.
+# ponytail: a word list, not a judge; it misses a graphic scene told in plain words, so reading still counts.
+AD_RISK = re.compile(r"\b(blood(?:y|ied)?|gor[ey]|corpses?|decapitated|beheaded|mutilated|dismembered|severed|"
+                     r"disembowell?ed|tortured?|butchered|slaughtered|massacred?|entrails|rotting|decomposed|"
+                     r"cannibal(?:ism)?|murder(?:s|ed|er|ers)?|killer|stabbed|strangled|suicid(?:e|al)|self-harm|"
+                     r"(?:killed|hanged) (?:himself|herself|themselves)|took (?:his|her|their) own life|rape[ds]?|"
+                     r"sex(?:ual)?|naked|nude|cocaine|heroin|meth|overdosed?|fuck\w*|shit\w*|bitch\w*|asshole)\b",
+                     re.IGNORECASE)
+
+
+def ad_flags(text: str) -> list[str]:
+    """The words in text that can limit ads, lowercased, each once, in order of first use."""
+    return list(dict.fromkeys(m.lower() for m in AD_RISK.findall(text)))
 
 
 def caption(job: Path) -> str:

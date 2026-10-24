@@ -546,6 +546,26 @@ def test_delete_from_list():
         assert runner.jobs() == [active]
 
 
+def test_ad_check_on_every_review():
+    with dashboard() as (call, started, port):
+        job = new_job("x")
+        (job / "script.txt").write_text("The corpse lay in blood.", encoding="utf-8")
+        assert "Can limit ads: corpse, blood." in call("GET", f"/job/{job.name}")[1].decode()
+        (job / "script.txt").write_text("Three keepers vanished.", encoding="utf-8")
+        assert "Ad check: no words that limit ads" in call("GET", f"/job/{job.name}")[1].decode()
+        set_status(job, "script_ok")
+        scenes = {**GOOD, "scenes": [*GOOD["scenes"][:5], {"narration": "n", "image_prompt": "a gory scene"}]}
+        (job / "scenes.json").write_text(json.dumps(scenes), encoding="utf-8")
+        (job / "scenes").mkdir()
+        for n in range(1, 7):
+            (job / "scenes" / f"{n:02d}.png").write_bytes(b"png")
+        assert "Can limit ads: gory." in call("GET", f"/job/{job.name}")[1].decode()  # image prompts are checked
+        set_status(job, "rendered")
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "title": "Fuck this lighthouse"}), encoding="utf-8")
+        page = call("GET", f"/job/{job.name}")[1].decode()
+        assert "Can limit ads: fuck." in page and "Made for kids = No" in page
+
+
 def test_approve_all():
     with dashboard() as (call, started, port):
         script, images, video, stalled = new_job("s"), new_job("i"), new_job("v"), new_job("e")

@@ -328,9 +328,36 @@ def test_title_checks():
 
 def test_prompts_target_tier1_viewers():
     # US/tier-1 viewers earn the highest ad rates: every prompt that writes viewer-facing text aims at them.
-    script = SCRIPT_PROMPT.format(topic="x")
+    script = SCRIPT_PROMPT.format(topic="x", hook="h")
     assert "American English" in script and "United States" in script
     assert "United States" in TOPICS_PROMPT and "United States" in SCENES_PROMPT
+
+
+def test_prompts_keep_ads_on():
+    # Graphic detail, profanity and the like cost a video its ads (advertiser-friendly guidelines).
+    script = SCRIPT_PROMPT.format(topic="x", hook="a warning")
+    assert "graphic detail" in script and "profanity" in script and "shaped as a warning" in script
+    assert "gore" in SCENES_PROMPT and "logos" in SCENES_PROMPT and "suicide" in TOPICS_PROMPT
+
+
+def test_script_hooks_vary():
+    # The same opening on every video reads as mass-produced (YouTube's inauthentic content policy).
+    import pipeline, random
+    seen, orig = [], pipeline.gemini
+    pipeline.gemini = lambda prompt, json_mode=False: seen.append(prompt) or " Story. "
+    random.seed(1)
+    try:
+        assert all(pipeline.write_script("x") == "Story." for _ in range(60))
+    finally:
+        pipeline.gemini = orig
+    assert {h for h in pipeline.HOOKS for s in seen if f"shaped as {h}." in s} == set(pipeline.HOOKS)
+
+
+def test_ad_flags():
+    from pipeline import ad_flags
+    assert ad_flags("Nine hikers died on Dyatlov Pass. Their tent in Sussex was cut open; a heroine's method.") == []
+    assert ad_flags("Blood soaked the floor. The corpse was MUTILATED, blood dried, and he killed himself.") == [
+        "blood", "corpse", "mutilated", "killed himself"]
 
 
 if __name__ == "__main__":
