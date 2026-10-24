@@ -136,7 +136,18 @@ h2 + .hint { margin-top: 4px; }
 .card .state { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
                font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
 .meta { font-size: 13px; color: var(--faint); }
-.card .del { padding: 0 10px 4px 76px; }
+.card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; padding: 0 10px 4px 76px; }
+.pick { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; margin: 0; font-size: 13px;
+        font-weight: 600; color: var(--faint); cursor: pointer; }
+.pick:hover, .pick:has(:checked) { color: var(--text); }
+.pick input { width: 16px; height: 16px; margin: 0; accent-color: var(--amber); }
+.bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 12px; font-size: 14px; }
+.bulk a { color: var(--text); font-weight: 600; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
+.bulk a:hover { color: var(--amber-hi); text-decoration-color: currentColor; }
+.bulk .hint { font-size: 13px; }
+.bulk .del summary { min-height: 30px; padding: 0; font-size: 13px; }
+.bulk .del[open] { flex-basis: 100%; }
+.bulk .del > div { display: grid; gap: 10px; justify-items: start; margin-top: 4px; }
 .card .del summary { min-height: 30px; padding: 0; color: var(--faint); font-size: 13px; }
 .card .del summary:hover, .card .del[open] summary { color: var(--red); }
 .card.off .thumb { opacity: 0.55; filter: grayscale(1); }
@@ -370,6 +381,16 @@ def flagged(job: Path, state: str) -> bool:
     return state in ("stalled", "error") or (state != "busy" and bool(runner.read_note(job)))
 
 
+def approval(job: Path) -> str:
+    """The approve button waiting on this job ('' if none): what Approve all presses for it."""
+    status = p.get_status(job)
+    if runner.is_busy(job):
+        return ""
+    if status == "drafted" and (job / "script.txt").exists():
+        return "approve_script"
+    return "approve_images" if status == "script_ok" and next_step(job) == "await_images" else ""
+
+
 def tone(job: Path, state: str) -> str:
     """The colour a job's state reads in: you (amber), work (cyan), bad (coral), ok (posted) or off (rejected)."""
     return "bad" if flagged(job, state) else {"busy": "work", "you": "you", "done": "ok", "rejected": "off"}[state]
@@ -400,26 +421,50 @@ def delete_form(job: Path) -> str:
             '<button class="quiet">Yes, delete</button></form></details>')
 
 
-def card(job: Path, index: int, state: str) -> str:
-    """One job on the board: its first scene (or a story/clip icon), title, status, six-step track and date."""
+def card(job: Path, index: int, state: str, picked: bool | None = None) -> str:
+    """One job on the board: its first scene (or a story/clip icon), title, status, six-step track and date.
+    picked: None for no Select box, else whether the box starts ticked (Select all)."""
     kind, t = ("clip" if clips.is_clip(job) else "story"), tone(job, state)
+    title = esc(read(job / "topic.txt") or job.name)
     shots = [] if kind == "clip" else p.scene_images(job)
     thumb = (f'<img class="thumb" src="/files/{job.name}/scenes/{esc(shots[0].name)}?v={shots[0].stat().st_mtime_ns}" '
              'alt="" width="54" height="96" loading="lazy">' if shots else
              f'<span class="thumb"><svg class="ico" aria-hidden="true"><use href="#i-{kind}"/></svg></span>')
     step = f" · {stages(job)[index]} {index + 1}/6" if 0 <= index <= 5 else ""
     delete = delete_form(job) if runner.allowed("delete", p.get_status(job)) and state != "busy" else ""
+    pick = (f'<label class="pick"><input type="checkbox" form="pick" name="job:{job.name}" value="1" '
+            f'aria-label="Select: {title}"{" checked" if picked else ""}>Select</label>') if picked is not None else ""
+    foot = f'<div class="card-foot">{pick}{delete}</div>' if pick or delete else ""
     return (f'<li class="card{" off" if t == "off" else ""}"><a href="/job/{job.name}">{thumb}<div class="card-body">'
-            f'<h3>{esc(read(job / "topic.txt") or job.name)}</h3><p class="state {t}">{esc(status_text(job))}</p>'
+            f'<h3>{title}</h3><p class="state {t}">{esc(status_text(job))}</p>'
             f'{track(job, index, state)}<p class="meta">{"Clips" if kind == "clip" else "Story"} · {day(job)}{step}</p>'
-            f'</div></a>{delete}</li>')
+            f'</div></a>{foot}</li>')
 
 
-def column(cid: str, title: str, rows: list, empty: str, extra: str = "") -> str:
+def column(cid: str, title: str, rows: list, empty: str, extra: str = "", tools: str = "") -> str:
     count = f'<span class="count{" on" if cid == "turn" and rows else ""}">{len(rows)}</span>'
     body = f'<ul class="cards">{"".join(card(*r) for r in rows)}</ul>' if rows else f'<p class="empty">{empty}</p>'
     return (f'<section class="col" id="{cid}" aria-labelledby="h-{cid}"><div class="col-head">'
-            f'<h2 id="h-{cid}">{title}</h2>{count}</div>{body}{extra}</section>')
+            f'<h2 id="h-{cid}">{title}</h2>{count}</div>{tools}{body}{extra}</section>')
+
+
+def approve_all(names: list[str]) -> str:
+    """Approves exactly the jobs this page showed, so one that lands after it loaded is never approved unseen."""
+    hidden = "".join(f'<input type="hidden" name="job:{n}" value="1">' for n in names)
+    return (f'<form class="bulk" method="post" action="/jobs">{hidden}<button class="primary small" name="do" '
+            f'value="approve">Approve all {len(names)}</button><span class="hint">Scripts and images. '
+            'Videos still wait for you to post.</span></form>')
+
+
+def pick_bar(picked: bool) -> str:
+    """Tick Done jobs (Select all is a link, since no script runs), then Regenerate or Delete them together."""
+    toggle = '<a href="/#done">Clear</a>' if picked else '<a href="/?pick=all#done">Select all</a>'
+    return (f'<form id="pick" class="bulk" method="post" action="/jobs">{toggle}'
+            '<button class="small" name="do" value="regen" title="Start a fresh story from each ticked topic. '
+            'Clips are skipped.">Regenerate</button>'
+            '<details class="del"><summary>Delete</summary><div><p>Deletes every ticked job and all its files, '
+            'videos included. This can\'t be undone.</p><button class="quiet small" name="do" value="delete">'
+            'Yes, delete ticked</button></div></details></form>')
 
 
 def queue(topics: str, daily: str) -> str:
@@ -487,18 +532,25 @@ def clip_panel(error: str) -> str:
             f'<span class="hint">{ready}</span></summary>{body}</details>')
 
 
-def home(unsaved: str | None = None, clip_error: str = "") -> str:
+def home(unsaved: str | None = None, clip_error: str = "", picked: bool = False) -> str:
     """The review board (Your turn, Working, Done) with New story on top and topics and clip mode in the rail.
-    unsaved: topics text that wasn't saved because topics.txt changed after the form was loaded."""
+    unsaved: topics text that wasn't saved because topics.txt changed after the form was loaded.
+    picked: Select all, every Done and Rejected job ticked."""
     rows = [(j, *stage(j)) for j in runner.jobs()[::-1]]
     group = lambda *states: [r for r in rows if r[2] in states]  # noqa: E731
-    rejected = group("rejected")
-    folded = (f'<details class="folded"><summary>Rejected <span class="count">{len(rejected)}</span></summary>'
-              f'<ul class="cards">{"".join(card(*r) for r in rejected)}</ul></details>') if rejected else ""
-    board = (column("turn", "Your turn", group("you", "stalled", "error"),
-                    "Nothing needs you. Jobs land here when a script, images or a video are ready to review.")
+    rejected = [(*r, picked) for r in group("rejected")]
+    finished = [(*r, picked) for r in group("done")]
+    folded = (f'<details class="folded"{" open" if picked else ""}><summary>Rejected <span class="count">'
+              f'{len(rejected)}</span></summary><ul class="cards">{"".join(card(*r) for r in rejected)}</ul></details>'
+              ) if rejected else ""
+    turn = group("you", "stalled", "error")
+    approvable = [j.name for j, *_ in turn if approval(j)]
+    board = (column("turn", "Your turn", turn,
+                    "Nothing needs you. Jobs land here when a script, images or a video are ready to review.",
+                    tools=approve_all(approvable) if len(approvable) > 1 else "")
              + column("busy", "Working", group("busy"), "Nothing running. Scripts, images and renders run here by themselves.")
-             + column("done", "Done", group("done"), "Posted videos collect here.", folded))
+             + column("done", "Done", finished, "Posted videos collect here.", folded,
+                      tools=pick_bar(picked) if finished or rejected else ""))
     rail = topics_panel(unsaved) + clip_panel(clip_error)
     # No auto-refresh on home, since it would wipe half-typed input; the exception is the few seconds Gemini suggests topics.
     return page('<h1 class="sr">Jobs</h1><div class="studio"><div>'
@@ -705,7 +757,7 @@ class Handler(BaseHTTPRequestHandler):
     def get(self, parts: list[str]) -> None:
         job = find_job(parts[1]) if len(parts) > 1 else None
         if parts == [""]:
-            self.send_html(home())
+            self.send_html(home(picked=urllib.parse.urlsplit(self.path).query == "pick=all"))
         elif job and parts[0] == "job" and len(parts) == 2:
             self.send_html(job_page(job))
         elif job and parts[0] == "files" and len(parts) > 2:
@@ -738,6 +790,17 @@ class Handler(BaseHTTPRequestHandler):
             runner.TOPICS.write_text(topics, encoding="utf-8")
             if parts[-1] == "suggest":
                 runner.suggest()  # the home page shows progress until the topics arrive
+            self.redirect("/")
+        elif parts == ["jobs"]:  # Approve all, or Regenerate / Delete the ticked jobs: only the jobs the form names
+            do = self.form.get("do")
+            for job in filter(None, (find_job(k[4:]) for k in self.form if k.startswith("job:"))):
+                if do == "approve" and (action := approval(job)):
+                    act(job, action, {"script": read(job / "script.txt")})
+                elif (do == "regen" and p.get_status(job) in ("done", "rejected") and not clips.is_clip(job)
+                      and (topic := read(job / "topic.txt").strip())):
+                    runner.start(runner.advance, p.new_job(topic))  # the old job stays until you delete it
+                elif do == "delete":
+                    runner.delete(job)
             self.redirect("/")
         elif parts == ["clips"]:
             try:

@@ -546,6 +546,57 @@ def test_delete_from_list():
         assert runner.jobs() == [active]
 
 
+def test_approve_all():
+    with dashboard() as (call, started, port):
+        script, images, video, stalled = new_job("s"), new_job("i"), new_job("v"), new_job("e")
+        (script / "script.txt").write_text("Draft", encoding="utf-8")
+        set_status(images, "script_ok")
+        (images / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
+        (images / "scenes").mkdir()
+        for n in range(1, 7):
+            (images / "scenes" / f"{n:02d}.png").write_bytes(b"png")
+        set_status(video, "rendered")  # a video still needs you to post it
+        (video / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
+        home = call("GET", "/")[1].decode()
+        form = home.split('id="turn"')[1].split("</form>")[0]
+        names = re.findall(r'name="job:([\w-]+)"', form)
+        assert "Approve all 2" in form and sorted(names) == sorted([script.name, images.name])
+        late = new_job("late")  # landed after the page loaded: never approved unseen
+        (late / "script.txt").write_text("Unseen", encoding="utf-8")
+        resp, _ = call("POST", "/jobs", {"do": "approve", **{f"job:{n}": "1" for n in names}})
+        assert resp.status == 303 and resp.getheader("Location") == "/"
+        assert get_status(script) == "script_ok" and get_status(images) == "images_ok"
+        assert (script / "script.txt").read_text(encoding="utf-8") == "Draft"
+        assert get_status(late) == "drafted" and get_status(video) == "rendered" and get_status(stalled) == "drafted"
+        assert sorted(started) == sorted([(runner.advance, script), (runner.advance, images)])
+        call("POST", "/jobs", {"do": "approve", f"job:{script.name}": "1", "job:..": "1", "job:nope": "1"})
+        assert len(started) == 2  # a double submit or a bad name does nothing
+
+
+def test_pick_delete_regenerate():
+    with dashboard() as (call, started, port):
+        posted, gone, clip, active = new_job("Posted one"), new_job("Gone one"), new_job("Clip one"), new_job("active")
+        set_status(posted, "done")
+        set_status(gone, "rejected")
+        set_status(clip, "done")
+        (clip / "layout.txt").write_text("fit", encoding="utf-8")
+        home = call("GET", "/")[1].decode()
+        assert home.count('form="pick"') == 3 and " checked" not in home  # only the Done column's jobs
+        picked = call("GET", "/?pick=all")[1].decode()
+        assert picked.count(" checked") == 3 and '<details class="folded" open>' in picked
+        resp, _ = call("POST", "/jobs", {"do": "regen", f"job:{gone.name}": "1", f"job:{clip.name}": "1",
+                                         f"job:{active.name}": "1"})
+        assert resp.status == 303 and resp.getheader("Location") == "/"
+        [new] = [j for j in runner.jobs() if j not in (posted, gone, clip, active)]
+        assert (new / "topic.txt").read_text(encoding="utf-8") == "Gone one" and started == [(runner.advance, new)]
+        assert gone.exists()  # the old one stays until you delete it
+        ticked = {"do": "delete", f"job:{posted.name}": "1", f"job:{clip.name}": "1", f"job:{active.name}": "1"}
+        resp, _ = call("POST", "/jobs", ticked, Origin="http://evil.example")
+        assert resp.status == 403 and posted.exists()
+        call("POST", "/jobs", ticked)
+        assert not posted.exists() and not clip.exists() and active.exists() and gone.exists()
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:
