@@ -487,6 +487,26 @@ def test_suggest_topics():
             runner.SUGGESTING.clear()
 
 
+def test_music_mood():
+    with dashboard() as (call, started, port):
+        job = new_job("x")
+        set_status(job, "script_ok")
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "mood": "eerie"}), encoding="utf-8")
+        (job / "scenes").mkdir()
+        for n in range(1, 7):
+            (job / "scenes" / f"{n:02d}.png").write_bytes(b"png")
+        page = call("GET", f"/job/{job.name}")[1].decode()
+        assert '<option value="eerie" selected>' in page and f'action="/job/{job.name}/mood"' in page
+        mood = lambda: json.loads((job / "scenes.json").read_text(encoding="utf-8"))["mood"]  # noqa: E731
+        resp, _ = call("POST", f"/job/{job.name}/mood", {"mood": "sad"})
+        assert resp.status == 303 and mood() == "sad" and started == []
+        call("POST", f"/job/{job.name}/mood", {"mood": "bogus"})
+        assert mood() == "sad"
+        set_status(job, "rendered")  # the video is made: too late to change its music
+        call("POST", f"/job/{job.name}/mood", {"mood": "wonder"})
+        assert mood() == "sad"
+
+
 def test_find_best():
     with dashboard() as (call, started, port):
         runner.TOPICS.write_text("Queued one\n", encoding="utf-8")

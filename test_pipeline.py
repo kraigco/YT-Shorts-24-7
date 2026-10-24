@@ -92,14 +92,12 @@ def test_render_args_spaces():
     job = Path(r"C:\Users\Gaming PC\jobs\2026-10-23-x")
     imgs = [job / "scenes" / "01.png", job / "scenes" / "02.jpg"]
     os.environ["MPT_EXE"] = r"C:\Users\Gaming PC\.mpt-venv\Scripts\mpt.exe"
-    os.environ["BGM_FILE"] = ""
     a = build_render_args(job, imgs, 7, "tid", "Once, a keeper said \"no\".")
     assert a[a.index("--video-script") + 1] == "Once, a keeper said \"no\"."
     assert a[0] == os.environ["MPT_EXE"] and a[1] == "cli"
     assert a[a.index("--video-materials") + 1] == ",".join(str(p) for p in imgs)
     assert a[a.index("--custom-audio-file") + 1] == str(job / "narration.wav")
     assert a[a.index("--video-clip-duration") + 1] == "7"
-    assert a[a.index("--bgm-type") + 1] == "none"
     assert a[a.index("--video-aspect") + 1] == "9:16"  # mpt 1.3.9 rejects "portrait"
 
 
@@ -312,13 +310,37 @@ def test_split_scenes_rejects_rewritten_script():
         pipeline.gemini = orig
 
 
-def test_chiptune():
-    from tools.chiptune import SR, render
-    a = render(seed=1, bpm=120, sections=1)
-    assert abs(len(a) / SR - 8 * 4 * 60 / 120) < 0.01  # 8 bars of 4 beats
-    assert 0.3 < abs(a).max() <= 1.0  # audible, no clipping
-    assert (render(seed=1, bpm=120, sections=1) == a).all()  # same seed, same tune
-    assert not (render(seed=2, bpm=120, sections=1) == a).all()
+def test_music_fits_the_mood():
+    import tempfile, zlib
+    with tempfile.TemporaryDirectory() as d:
+        bgm, jobs = Path(d) / "storage" / "bgm", Path(d) / "jobs"
+        bgm.mkdir(parents=True)
+        for name in ("eerie_01.mp3", "eerie_02.m4a", "mystery_01.mp3", "eerie_notes.txt", "town_01.mp3"):
+            (bgm / name).write_bytes(b"x")
+        def job(name, **scenes):
+            (jobs / name).mkdir(parents=True)
+            (jobs / name / "scenes.json").write_text(json.dumps({**GOOD, **scenes}))
+            return jobs / name
+        orig = os.environ.get("MPT_HOME")
+        os.environ["MPT_HOME"] = d
+        try:
+            eerie = job("a", mood="eerie")
+            assert bgm_file(eerie) == ["eerie_01.mp3", "eerie_02.m4a"][zlib.crc32(b"a") % 2]  # each job its own pick
+            assert {bgm_file(job(f"j{i}", mood="eerie")) for i in range(12)} == {"eerie_01.mp3", "eerie_02.m4a"}
+            assert bgm_file(job("old")) == bgm_file(job("bad", mood="bogus")) == "mystery_01.mp3"  # the default
+            assert bgm_file(job("sad", mood="sad")) == "" and bgm_file(jobs / "missing") == "mystery_01.mp3"
+            a = build_render_args(eerie, [], 7, "tid", "s")
+            assert a[a.index("--bgm-file") + 1] == bgm_file(eerie) and "--bgm-type" not in a
+            a = build_render_args(jobs / "sad", [], 7, "tid", "s")
+            assert a[a.index("--bgm-type") + 1] == "none" and "--bgm-file" not in a  # no track for the mood
+        finally:
+            os.environ.pop("MPT_HOME") if orig is None else os.environ.__setitem__("MPT_HOME", orig)
+    assert parse_scenes(json.dumps({**GOOD, "mood": " Eerie "}))["mood"] == "eerie"
+    assert parse_scenes(json.dumps({**GOOD, "mood": "happy"}))["mood"] == "mystery"
+    assert parse_scenes(json.dumps(GOOD))["mood"] == "mystery"
+    assert all(m in SCENES_PROMPT for m in MOODS) and '"mood"' in SCENES_PROMPT
+    from tools.music import MOODS as made
+    assert set(made) == set(MOODS)  # every mood Gemini can pick has tracks made for it
 
 
 def _fake_gemini(behaviors):

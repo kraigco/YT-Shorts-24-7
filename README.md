@@ -50,7 +50,7 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
       ```
    3. Listen to `tts_output.wav`; it should sound like you. If the model download asks for access, accept the terms at https://huggingface.co/kyutai/pocket-tts and run `.venv\Scripts\hf auth login`.
 
-5. **Add music (optional).** Download tracks from the YouTube Audio Library into `mpt_home\storage\bgm\`. Set `BGM_FILE` to one filename, or leave it empty for no music.
+5. **Make the music.** Run `.venv\Scripts\python.exe tools\music.py` once. It composes 4 original tracks for each mood (eerie, mystery, tense, sad, wonder) into `mpt_home\storage\bgm\`, so Content ID can never claim them. Gemini picks each story's mood (you can change it on the images page) and each video gets its own track. To add your own, save YouTube Audio Library tracks there named `<mood>_<anything>.mp3`.
 
 6. **Character reference (optional).** Put an image of your recurring character, under 512×512, at `ref.png`. Every scene image will follow it.
 

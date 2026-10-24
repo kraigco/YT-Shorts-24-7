@@ -118,6 +118,10 @@ h2 + .hint { margin-top: 4px; }
 .start label { margin: 0; font-size: 16px; color: var(--text); white-space: nowrap; }
 .start input { flex: 1; min-width: 0; }
 .start-note { margin: -8px 0 20px; }
+.mood { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 18px; }
+.mood label { margin: 0; color: var(--text); }
+.mood select { width: auto; max-width: 100%; }
+.mood .hint { flex-basis: 100%; }
 .board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .col { min-width: 0; }  /* a lane is a heading over its cards, not a box around them */
 .col-head { display: flex; align-items: center; gap: 8px; padding: 2px 2px 12px; border-bottom: 1px solid var(--line);
@@ -600,6 +604,17 @@ def checks(title: str) -> str:
                                            for ok, msg in p.title_checks(title)) + "</ul>"
 
 
+def mood_form(job: Path, mood: str | None) -> str:
+    """The background music's mood, picked by Gemini with the scenes; changeable until the images are approved."""
+    mood = mood if mood in p.MOODS else "mystery"
+    options = "".join(f'<option value="{m}"{" selected" if m == mood else ""}>{m.capitalize()}: {fits}</option>'
+                      for m, fits in p.MOODS.items())
+    return (f'<form class="panel mood" method="post" action="/job/{job.name}/mood"><label for="mood">Music</label>'
+            f'<select id="mood" name="mood">{options}</select><button class="small">Save</button>'
+            '<p class="hint">Original music, so no copyright claims. Each video gets its own track in this mood.</p>'
+            '</form>')
+
+
 def ad_check(*texts: str) -> str:
     """Words that can cost the video its ads, from every text a viewer sees or hears; quiet when there are none."""
     found = p.ad_flags(" ".join(texts))
@@ -668,7 +683,7 @@ def job_page(job: Path) -> str:
             elif status == "script_ok" and next_step(job) == "await_images":
                 data = p._scenes(job)
                 work += [ad_check(data["title"], data.get("caption", ""), *(s["image_prompt"] for s in data["scenes"])),
-                         scene_grid(job)]
+                         mood_form(job, data.get("mood")), scene_grid(job)]
                 actions.insert(0, button(job, "approve_images", "Approve all images", "primary"))
             elif status == "rendered":
                 work.append(f'<section class="panel watch"><div>{video(job)}</div><div><h2>Ready to post</h2>'
@@ -741,6 +756,10 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
         n = form.get("n", "")
         if n.isdecimal() and 1 <= int(n) <= len(p._scenes(job)["scenes"]):
             runner.start(runner.regen_scene, job, int(n), form.get("prompt", "").strip() or None)
+    if action == "mood" and form.get("mood") in p.MOODS:
+        data = p._scenes(job)
+        data["mood"] = form["mood"]
+        runner._save_scenes(job, data)
     if action == "drop":
         n = form.get("n", "")
         if n.isdecimal() and 1 <= int(n) <= len(clips.moments(job)):

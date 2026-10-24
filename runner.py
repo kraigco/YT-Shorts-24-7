@@ -19,7 +19,7 @@ from pipeline import gen_images
 # Which job status each dashboard action is valid in; anything else is stale or a double submit.
 ALLOWED: dict[str, set[str]] = {
     "approve_script": {"drafted"}, "save_script": {"drafted"},
-    "regen": {"script_ok"}, "approve_images": {"script_ok"},
+    "regen": {"script_ok"}, "approve_images": {"script_ok"}, "mood": {"script_ok"},
     "drop": {"clips_ready"}, "repick": {"clips_ready"},
     "posted": {"rendered", "clips_ready"},
     "reject": {"drafted", "script_ok", "images_ok", "rendered", "clipping", "clips_ready"},

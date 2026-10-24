@@ -13,6 +13,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import wave
+import zlib
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -108,6 +109,11 @@ It is the narration for a vertical short video for """ + AUDIENCE + """.
   No "follow for more" line: a replay counts for more than the ask.
 Return only the story text."""
 
+# Background music moods and the stories each fits; tools/music.py makes the tracks, named <mood>_NN.mp3.
+MOODS = {"eerie": "horror, ghosts, curses, folklore creatures", "mystery": "vanishings and the unexplained",
+         "tense": "danger, a chase, a race against time", "sad": "tragedy and loss",
+         "wonder": "marvels, discoveries, strange beauty"}
+
 SCENES_PROMPT = """Split this exact script into 6 to 8 consecutive scenes of similar length.
 Keep the original wording; every sentence must appear in exactly one scene, in order.
 For each scene write an image_prompt describing one vertical illustration of that moment, with no text or lettering in the image.
@@ -121,9 +127,11 @@ Also write, all in American English for """ + AUDIENCE + """:
 - a caption for the post: one or two sentences whose first words repeat that name and tease the mystery,
   no hashtags;
 - 3 to 5 hashtags without the # sign: one for the story's name, the rest broad ones these viewers follow
-  and search (like history, mystery, unsolved).
+  and search (like history, mystery, unsolved);
+- the background music's mood, exactly one of: """ + "; ".join(f"{m} ({fits})" for m, fits in MOODS.items()) + """.
 Return only JSON shaped like:
-{{"title": "...", "caption": "...", "hashtags": ["..."], "scenes": [{{"narration": "...", "image_prompt": "..."}}]}}
+{{"title": "...", "caption": "...", "hashtags": ["..."], "mood": "...",
+  "scenes": [{{"narration": "...", "image_prompt": "..."}}]}}
 
 Script:
 {script}"""
@@ -286,6 +294,8 @@ def parse_scenes(raw: str) -> dict:
                                               for k in ("narration", "image_prompt")):
             raise ValueError("each scene needs narration and image_prompt")
     data["caption"] = data["caption"].strip() if isinstance(data.get("caption"), str) else ""  # optional
+    mood = data.get("mood").strip().lower() if isinstance(data.get("mood"), str) else ""
+    data["mood"] = mood if mood in MOODS else "mystery"
     return data
 
 
@@ -440,8 +450,25 @@ def build_render_args(job: Path, clips: list[Path], clip_seconds: int, task_id: 
             "--custom-audio-file", str(job / "narration.wav"),
             "--subtitle-enabled",
             "--task-id", task_id]
-    bgm = os.environ.get("BGM_FILE", "").strip()
+    bgm = bgm_file(job)
     return args + (["--bgm-file", bgm] if bgm else ["--bgm-type", "none"])
+
+
+BGM_EXTS = {".mp3", ".m4a", ".aac", ".wav"}  # what MoneyPrinterTurbo accepts
+
+
+def bgm_file(job: Path) -> str:
+    """A track for the story's mood from MPT_HOME/storage/bgm, named <mood>_*.mp3: made by tools/music.py, or your
+    own YouTube Audio Library downloads named the same way. Each job gets its own pick, the same on every render;
+    '' (no music) when the mood has none. Jobs from before moods use mystery."""
+    try:
+        mood = _scenes(job).get("mood")
+    except (OSError, ValueError):
+        mood = None
+    folder = ROOT / os.environ.get("MPT_HOME", "mpt_home") / "storage" / "bgm"
+    tracks = sorted(f.name for f in folder.glob(f"{mood if mood in MOODS else 'mystery'}_*")
+                    if f.suffix.lower() in BGM_EXTS)
+    return tracks[zlib.crc32(job.name.encode()) % len(tracks)] if tracks else ""
 
 
 def render(job: Path, on_step=None, cancelled=None) -> Path:
