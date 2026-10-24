@@ -92,7 +92,8 @@ def set_status(job: Path, status: str) -> None:
 SCRIPT_PROMPT = """Write a 130-160 word spoken story about: {topic}
 It is the narration for a vertical short video for """ + AUDIENCE + """.
 - American English spelling and phrasing; US units (miles, feet, pounds, degrees Fahrenheit).
-- The first sentence is the hook: under 15 words, a strange fact or a question the story answers.
+- The first sentence is the hook: under 15 words, in one proven shape: an impossible-sounding true fact, a precise
+  number with its consequence, the question viewers would search, a warning, or a line that speaks to "you".
   Never open with a date, "Have you ever" or "Imagine".
 - Name the place, person, ship or event in the first two sentences: viewers search for it by that name.
 - Short spoken sentences. Each one adds a new detail; save the strangest for the end.
@@ -100,7 +101,8 @@ It is the narration for a vertical short video for """ + AUDIENCE + """.
   a teaser: where it conflicts with the documented story, follow the documented story.
 - Plain narration only: no headings, emojis, scene directions or speaker labels.
 - No health, financial or legal advice.
-- End with one line inviting the viewer to follow for the next story.
+- The last sentence leads straight back into the first, so the Short loops when it replays.
+  No "follow for more" line: a replay counts for more than the ask.
 Return only the story text."""
 
 SCENES_PROMPT = """Split this exact script into 6 to 8 consecutive scenes of similar length.
@@ -108,7 +110,8 @@ Keep the original wording; every sentence must appear in exactly one scene, in o
 For each scene write an image_prompt describing one vertical illustration of that moment, with no text or lettering in the image.
 Also write, all in American English for """ + AUDIENCE + """:
 - a title under 60 characters that starts with the name people search for (the place, person, ship or event)
-  and adds a curiosity hook the video pays off; no clickbait, all caps or emojis;
+  and adds a curiosity hook the video pays off; no clickbait, all caps, emojis or hype words like amazing,
+  incredible, insane or shocking;
 - a caption for the post: one or two sentences whose first words repeat that name and tease the mystery,
   no hashtags;
 - 3 to 5 hashtags without the # sign: one for the story's name, the rest broad ones these viewers follow
@@ -428,6 +431,27 @@ def hashtags(tags: list[str]) -> str:
 
 def post_title(job: Path) -> str:
     return _scenes(job)["title"].strip()
+
+
+HYPE = {"amazing", "incredible", "insane", "epic", "unbelievable", "shocking", "crazy", "mind-blowing", "best",
+        "everything"}
+NOT_NAMES = {"the", "a", "an", "this", "that", "these", "why", "how", "what", "when", "who", "where"}
+
+
+def title_checks(title: str) -> list[tuple[bool, str]]:
+    """Packaging checks for a Shorts title, (passed, message) each: length for the feed (40) and search (60), a name,
+    number or date people search for, no hype words, few all-caps words. After youtube-agent-skill's linter (MIT)."""
+    words = re.findall(r"[A-Za-z][A-Za-z'-]*|\d+", title)
+    n, hype = len(title), sorted({w.lower() for w in words} & HYPE)
+    caps = [w for w in words if len(w) > 1 and w.isupper()]
+    named = any(w.isdigit() or (w[0].isupper() and not w.isupper() and w.lower() not in NOT_NAMES) for w in words)
+    fit = ("the Shorts feed shows it all" if n <= 40 else "the feed cuts it after 40; search shows it all" if n <= 60
+           else "search results cut it after 60")
+    return [(n <= 60, f"{n} characters: {fit}"),
+            (named, "Names a place, person, number or date" if named else
+             "No name, number or date: add the one people search for"),
+            (not hype, f"Hype words read as clickbait: {', '.join(hype)}" if hype else "No hype words"),
+            (len(caps) <= 2, f"Too many all-caps words: {' '.join(caps)}" if len(caps) > 2 else "Normal capitals")]
 
 
 def caption(job: Path) -> str:

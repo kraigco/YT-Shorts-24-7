@@ -316,6 +316,16 @@ def test_gen_images_reports_each_image():
     assert calls == [(1, 2, 1), (2, 2, 2)]
 
 
+def test_title_checks():
+    from pipeline import title_checks
+    good = title_checks("Flannan Isles: three keepers vanished in 1900")
+    assert all(ok for ok, _ in good) and good[0][1].startswith("45 characters"), good
+    assert [ok for ok, _ in title_checks("The lake that swallowed a village")] == [True, False, True, True]  # no name
+    loud = title_checks("This INSANE ghost ship is AMAZING and SO creepy, the best one you will ever hear of")
+    assert [ok for ok, _ in loud] == [False, False, False, False]
+    assert "amazing, best, insane" in loud[2][1] and "INSANE AMAZING SO" in loud[3][1]
+
+
 def test_prompts_target_tier1_viewers():
     # US/tier-1 viewers earn the highest ad rates: every prompt that writes viewer-facing text aims at them.
     script = SCRIPT_PROMPT.format(topic="x")

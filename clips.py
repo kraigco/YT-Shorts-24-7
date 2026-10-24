@@ -38,17 +38,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
 MOMENTS_PROMPT = """You pick the best moments of a long video to post as vertical short clips (YouTube Shorts, TikTok, Reels).
 Below is its transcript; each line starts with [start-end] in seconds.
-Pick up to 5 moments, best first:
+Pick up to 5 moments, best first. Strong moments have, roughly in this order: a hook in the first sentence, an
+emotional peak, a bold opinion, a surprising reveal, conflict, a quotable line, a complete short story, practical value.
 - Each is 20 to 60 seconds long and makes sense on its own, without the rest of the video.
-- It starts at the start of a sentence with a strong hook and ends right after the payoff.
+- It starts at the start of a sentence with a strong hook and ends right after the payoff. Never cut mid-sentence.
 - Moments do not overlap. Use the transcript's timestamps for start and end.
 - Follow the campaign rules below.
 For each, write in the video's language: a hook, a title under 60 characters that starts with the main subject
 people would search for and makes them watch, with no clickbait the clip doesn't pay off; a caption for the post
-(one or two sentences whose first words name that subject, no hashtags); and 3 to 5 hashtags without the # sign
-that viewers search for.
+(one or two sentences whose first words name that subject, no hashtags); 3 to 5 hashtags without the # sign
+that viewers search for; and a "score", a whole number from 0 to 100: your honest estimate of how well the clip would
+do as a Short. Be strict: most moments score 40 to 75.
 Return only JSON shaped like:
-{{"clips": [{{"start": 12.3, "end": 48.9, "hook": "...", "caption": "...", "hashtags": ["..."]}}]}}
+{{"clips": [{{"start": 12.3, "end": 48.9, "score": 70, "hook": "...", "caption": "...", "hashtags": ["..."]}}]}}
 
 Campaign rules:
 {rules}
@@ -148,14 +150,22 @@ def _save(job: Path, items: list[dict]) -> None:
     (job / "moments.json").write_text(json.dumps({"clips": items}, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def _score(value) -> int | None:
+    """Gemini's 0-100 virality guess, clamped; None when it gave none or nonsense."""
+    return round(min(max(value, 0), 100)) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
 def parse_moments(raw: str, duration: float) -> list[dict]:
-    """Usable moments from Gemini's reply: the best (first listed) 5 that fit, in video order. ValueError if none."""
+    """Usable moments from Gemini's reply: the 5 best that fit (highest score first, then as listed), in video order.
+    ValueError if none."""
     data = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))
     items = data.get("clips") if isinstance(data, dict) else None
     if not isinstance(items, list):
         raise ValueError('expected {"clips": [...]}')
+    scores = [_score(c.get("score")) if isinstance(c, dict) else None for c in items]
+    ranked = sorted(range(len(items)), key=lambda i: -1 if scores[i] is None else scores[i], reverse=True)
     kept = []
-    for c in items:
+    for c, viral in ((items[i], scores[i]) for i in ranked):
         try:
             start, end = max(0.0, float(c["start"])), min(float(duration), float(c["end"]))
             hook, tags, caption = str(c["hook"]).strip(), c.get("hashtags"), c.get("caption")
@@ -163,7 +173,7 @@ def parse_moments(raw: str, duration: float) -> list[dict]:
             continue
         if not hook or not 15 <= end - start <= 90 or any(start < k["end"] and k["start"] < end for k in kept):
             continue
-        kept.append({"start": start, "end": end, "hook": hook,
+        kept.append({"start": start, "end": end, "hook": hook, "viral": viral,
                      "caption": caption.strip() if isinstance(caption, str) else "",
                      "hashtags": [str(t) for t in tags] if isinstance(tags, list) else []})
         if len(kept) == 5:

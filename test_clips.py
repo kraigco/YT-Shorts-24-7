@@ -30,6 +30,13 @@ def test_parse_moments():
     assert clips.parse_moments(one, 60)[0]["caption"] == "He ran. The guard clapped."
     six = json.dumps({"clips": [moment(i * 100, i * 100 + 30) for i in range(6)]})
     assert [c["start"] for c in clips.parse_moments(six, 1000)] == [0, 100, 200, 300, 400]  # best 5 kept
+    assert got[0]["viral"] is None  # no score given
+    scored = json.dumps({"clips": [{**moment(0, 30), "score": 40}, {**moment(20, 50), "score": 104.6},  # overlap
+                                   {**moment(100, 130), "score": "high"}] +
+                                  [{**moment(200 + i * 40, 230 + i * 40), "score": 50 + i} for i in range(5)]})
+    got = clips.parse_moments(scored, 1000)
+    # the highest scores win overlaps and the 5 places; shown in video order
+    assert [(c["start"], c["viral"]) for c in got] == [(20, 100), (240, 51), (280, 52), (320, 53), (360, 54)]
     for bad in ["not json", "[]", '{"clips": "x"}', '{"clips": []}', json.dumps({"clips": [moment(0, 5)]})]:
         try:
             clips.parse_moments(bad, 600)

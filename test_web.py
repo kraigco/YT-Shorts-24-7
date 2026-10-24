@@ -393,7 +393,7 @@ def test_clip_review():
         (job / "layout.txt").write_text("fit")  # no source.mp4: the clip pages must not need it
         (job / "extra.txt").write_text("#ad @me")
         (job / "moments.json").write_text(json.dumps({"clips": [
-            {"start": 12.0, "end": 40.0, "hook": "<i>Hook</i>", "hashtags": ["fun"], "dropped": False},
+            {"start": 12.0, "end": 40.0, "hook": "<i>Hook</i>", "hashtags": ["fun"], "dropped": False, "viral": 82},
             {"start": 75.5, "end": 100.0, "hook": "Two", "hashtags": [], "dropped": False}]}))
         for c in clips.moments(job):
             clips.clip_path(job, c).parent.mkdir(exist_ok=True)
@@ -402,6 +402,7 @@ def test_clip_review():
         assert f'src="/files/{job.name}/clips/12000-40000.mp4?v=' in text and "&lt;i&gt;Hook" in text
         assert "<i>Hook" not in text and 'readonly value="&lt;i&gt;Hook&lt;/i&gt;"' in text and "#fun" in text and "#ad @me" in text and "0:12" in text and "1:15" in text
         assert "Paid promotion" in text and "Your turn" in text and "<span>Cut</span>" in text
+        assert ">82% viral<" in text and text.count("% viral<") == 1  # clips from before scoring show none
         for action in ("drop", "repick", "posted", "reject"):
             assert f"/job/{job.name}/{action}" in text, action
         assert call("GET", f"/files/{job.name}/clips/75500-100000.mp4")[1] == b"v"
@@ -444,6 +445,7 @@ def test_title_and_caption():
         text = call("GET", f"/job/{job.name}")[1].decode()
         assert 'id="title" type="text" readonly value="&lt;b&gt;&quot;T&quot;&lt;/b&gt;"' in text
         assert ">Cap line\n\n#a\n\n" in text and "<b>" not in text.split('id="title"')[1][:80]
+        assert "10 characters" in text and "No name, number or date" in text  # the title checks
 
 
 def test_suggest_topics():

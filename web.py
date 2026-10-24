@@ -69,7 +69,7 @@ p { margin: 0; }
 .local { margin-left: auto; font-size: 13px; color: var(--faint); }
 .wrap { max-width: 1440px; margin: 0 auto; padding: 24px 24px 64px; }
 label { display: block; margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--muted); }
-:is(input, textarea, select) + label { margin-top: 14px; }
+:is(input, textarea, select, .checks) + label { margin-top: 14px; }
 input[type=text], textarea, select { width: 100%; font: inherit; color: var(--text); background: var(--rail);
   border: 1px solid var(--line-strong); border-radius: 8px; padding: 9px 12px; caret-color: var(--amber); }
 textarea { resize: vertical; line-height: 1.55; }
@@ -174,6 +174,11 @@ h2 + .hint { margin-top: 4px; }
 button.small { min-height: 30px; padding: 0 12px; font-size: 13px; }
 .score { font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .queue li:first-child .score { color: var(--amber); }  /* amber only where the next thing happens */
+.checks { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 3px; font-size: 13px; color: var(--muted); }
+.checks li { display: flex; align-items: baseline; gap: 8px; }
+.checks li::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--green);
+                     transform: translateY(-1px); }
+.checks li.fix { color: #f8dcb0; } .checks li.fix::before { background: var(--amber); }
 .queue + .hint { padding: 6px 8px 0; }
 .edit { margin-top: 10px; }
 .edit > summary { display: inline-flex; align-items: center; min-height: 36px; cursor: pointer; list-style: none;
@@ -519,6 +524,12 @@ def scene_grid(job: Path) -> str:
     return f'<div class="grid">{"".join(cards)}</div>'
 
 
+def checks(title: str) -> str:
+    """The title's packaging checks under its field: passed ones quiet, the ones to fix in amber."""
+    return '<ul class="checks">' + "".join(f'<li{"" if ok else " class=fix"}>{esc(msg)}</li>'
+                                           for ok, msg in p.title_checks(title)) + "</ul>"
+
+
 def clip_grid(job: Path, review: bool) -> str:
     """Each clip with its caption. review adds Drop/Restore; otherwise dropped clips are left out."""
     cards = []
@@ -533,14 +544,15 @@ def clip_grid(job: Path, review: bool) -> str:
             body = (f'<video controls preload="metadata" src="/files/{job.name}/clips/{path.name}'
                     f'?v={path.stat().st_mtime_ns}"></video>' if path.exists() else '<p class="bad">Clip file missing</p>')
             body += (f'<label for="title{n}">Title</label>'
-                     f'<input id="title{n}" type="text" readonly value="{esc(c["hook"])}">'
+                     f'<input id="title{n}" type="text" readonly value="{esc(c["hook"])}">{checks(c["hook"])}'
                      f'<label for="cap{n}">Caption</label>'
                      f'<textarea id="cap{n}" readonly rows="7">{esc(clips.caption(job, n))}</textarea>')
         label = "<button>Restore</button>" if dropped else '<button class="quiet">Drop</button>'
         toggle = (f'<form method="post" action="/job/{job.name}/drop"><input type="hidden" name="n" value="{n}">'
                   f'<div class="actions">{label}</div></form>') if review else ""
+        score = f' <span class="score">{c["viral"]}% viral</span>' if c.get("viral") is not None else ""
         cards.append(f'<article class="panel shot{" dropped" if dropped else ""}">'
-                     f'<h3>Clip {n} · {clips.mmss(c["start"])}–{clips.mmss(c["end"])}</h3>{body}{toggle}</article>')
+                     f'<h3>Clip {n} · {clips.mmss(c["start"])}–{clips.mmss(c["end"])}{score}</h3>{body}{toggle}</article>')
     return f'<div class="grid clips">{"".join(cards)}</div>'
 
 
@@ -580,6 +592,7 @@ def job_page(job: Path) -> str:
                 work.append(f'<section class="panel watch"><div>{video(job)}</div><div><h2>Ready to post</h2>'
                             '<label for="title">Title</label>'
                             f'<input id="title" type="text" readonly value="{esc(p.post_title(job))}">'
+                            f'{checks(p.post_title(job))}'
                             '<label for="caption">Caption</label>'
                             f'<textarea id="caption" readonly rows="8">{esc(p.caption(job))}</textarea>'
                             f'<p class="notice">{esc(REMINDER)}</p></div></section>')
