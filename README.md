@@ -68,7 +68,7 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
    2. In a terminal run `tailscale funnel --bg 8765`. The first time, it prints a link to turn on HTTPS and Funnel for your account: open it, approve, and run the command again. It prints your address, like `https://my-pc.tail1234.ts.net`.
    3. In `.env`, set `PUBLIC_HOST` to that address and `DASHBOARD_PASSWORD` to a password of 12 or more characters, then restart the dashboard. It refuses to start with a public link and no password.
 
-   Every device, this PC included, then signs in once; a dashboard restart signs everyone out. Wrong passwords cost a second each. On a shared computer, use a private window. To turn the link off: `tailscale funnel reset`.
+   Every device, this PC included, then signs in once; a dashboard restart signs everyone out. Wrong passwords cost a second each. Change the password any time under Settings (top right); that signs every other device out. On a shared computer, use a private window. To turn the link off: `tailscale funnel reset`.
 
 ## Daily use
 
@@ -77,11 +77,10 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
 - **To start it automatically at login,** press Win+R, type `shell:startup`, and put a shortcut to `run_web.vbs` in the folder that opens. No admin rights are needed, and unlike a scheduled task it has no 72-hour run limit.
 - **Topics:** start one now with the new-topic form on the dashboard, or add them to `topics.txt` (editable on the dashboard too), one per line. Once a day, at or after `DAILY_TIME`, the dashboard takes the next one. If the PC was off at that time, it catches up when the dashboard starts.
 - **Review each job on its page.** The home page is a board: **Your turn** (needs you), **Working** (running by itself) and **Done**. Click a card:
-  - **Script:** edit it if needed, then Approve or Reject.
-  - **Scene images:** edit a scene's prompt and press Regenerate to redo it. Then Approve all images or Reject.
-  - **Rendering:** the page shows progress. If the render fails, press Retry.
+  - **A story runs by itself to the finished video:** script, scenes, images, voice and render, with no approvals on the way. The page shows progress; if a step fails, press Retry.
   - **Cancel:** any running step can be stopped with Cancel. It stops at the next safe point and keeps finished work; press Retry to continue or Reject. A cancelled job is never restarted by itself.
-  - **Finished video:** watch it, copy the caption, then Mark posted or Reject.
+  - **Finished video: one review with a revise control per part.** Edit the title, caption and hashtags (Save text). Change the script and press Remake from this script to make everything again. Change the music, or redo any scene image with a new prompt, then press Re-render video once for all those changes. Then Mark posted or Reject.
+  - **Download:** Download video saves the MP4; Download all saves a zip with the video, images, script and a post.txt holding the title and caption.
   - Errors and quota messages show on the job page. A Retry button appears whenever a job is stalled.
 - **Before posting,** turn on YouTube "Altered content" and Meta "AI info". Keep the voice credit line in the caption; it's a license requirement.
 - **Audience:** scripts, titles, captions and topic suggestions are written for viewers in the United States, Canada, the UK and Australia (American English, US units, about half the stories set in the US); change `AUDIENCE` in `pipeline.py` to retarget. Schedule uploads for US afternoon or evening (roughly 12–9 PM Eastern), then check YouTube Studio → Analytics → Audience → top geographies and "when your viewers are on YouTube" after a few weeks and adjust.

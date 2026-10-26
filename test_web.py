@@ -540,6 +540,76 @@ def test_password_login():
         web.LOGIN_DELAY = delay
 
 
+def test_change_password():
+    d = Path(tempfile.mkdtemp())
+    (d / ".env").write_text("A=1\nDASHBOARD_PASSWORD=old password 12\nB=2\n", encoding="utf-8")
+    delay, env_file = web.LOGIN_DELAY, web.ENV_FILE
+    web.LOGIN_DELAY, web.ENV_FILE = 0, d / ".env"
+    try:
+        with env(DASHBOARD_PASSWORD="old password 12", PUBLIC_HOST=None), dashboard() as (call, started, port):
+            sid = call("POST", "/login", {"password": "old password 12"})[0].getheader("Set-Cookie").split(";")[0]
+            page = call("GET", "/", Cookie=sid)[1].decode()
+            assert 'href="/settings"' in page
+            assert 'name="current"' in call("GET", "/settings", Cookie=sid)[1].decode()
+            assert call("GET", "/settings")[0].getheader("Location") == "/login"  # signed out: no settings
+            change = lambda **f: call("POST", "/settings", {"current": "old password 12", "new": "brand new pass",  # noqa: E731
+                                                            "again": "brand new pass", **f}, Cookie=sid)
+            for fields, message in (({"current": "nope"}, "Current password is wrong"),
+                                    ({"new": "short", "again": "short"}, "12 or more characters"),
+                                    ({"again": "something else"}, "do not match"),
+                                    ({"new": " padded password ", "again": " padded password "}, "spaces")):
+                resp, body = change(**fields)
+                assert resp.status in (400, 403) and message in body.decode(), (fields, body)
+            assert "old password 12" in (d / ".env").read_text(encoding="utf-8")
+            resp, _ = change()
+            assert resp.status == 303 and resp.getheader("Location") == "/settings?saved"
+            assert (d / ".env").read_text(encoding="utf-8") == "A=1\nDASHBOARD_PASSWORD=brand new pass\nB=2\n"
+            assert call("GET", "/", Cookie=sid)[0].status == 303  # every other device is signed out
+            fresh = resp.getheader("Set-Cookie").split(";")[0]
+            assert call("GET", "/", Cookie=fresh)[0].status == 200  # but not the one that changed it
+            assert "Password changed" in call("GET", "/settings?saved", Cookie=fresh)[1].decode()
+            assert call("POST", "/login", {"password": "old password 12"})[0].status == 401
+            assert call("POST", "/login", {"password": "brand new pass"})[0].status == 303
+    finally:
+        web.LOGIN_DELAY, web.ENV_FILE = delay, env_file
+
+
+def test_downloads():
+    import zipfile
+    with dashboard() as (call, started, port):
+        job = new_job("x")
+        set_status(job, "rendered")
+        (job / "script.txt").write_text("The words.", encoding="utf-8")
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "title": "Flannan Isles: gone", "caption": "Cap."}))
+        (job / "scenes").mkdir()
+        (job / "scenes" / "01.png").write_bytes(b"png")
+        (job / "video.mp4").write_bytes(b"video")
+        page = call("GET", f"/job/{job.name}")[1].decode()
+        assert f'href="/files/{job.name}/video.mp4" download="flannan-isles-gone.mp4"' in page
+        assert f'href="/job/{job.name}/assets.zip"' in page
+        resp, data = call("GET", f"/job/{job.name}/assets.zip")
+        assert resp.status == 200 and resp.getheader("Content-Type") == "application/zip"
+        assert f'filename="{job.name}.zip"' in resp.getheader("Content-Disposition")
+        z = zipfile.ZipFile(io.BytesIO(data))
+        assert sorted(z.namelist()) == ["post.txt", "scenes/01.png", "script.txt", "video.mp4"]
+        assert z.read("video.mp4") == b"video" and z.read("post.txt").decode().startswith("Flannan Isles: gone\n\nCap.")
+        clip = new_job("Podcast")
+        set_status(clip, "clips_ready")
+        (clip / "layout.txt").write_text("fit", encoding="utf-8")
+        moments = [{"start": 1.0, "end": 9.0, "hook": "First", "caption": "c1", "hashtags": ["a"]},
+                   {"start": 20.0, "end": 30.0, "hook": "Dropped", "caption": "c2", "hashtags": [], "dropped": True}]
+        (clip / "moments.json").write_text(json.dumps({"clips": moments}), encoding="utf-8")
+        (clip / "clips").mkdir()
+        for m in moments:
+            clips.clip_path(clip, m).write_bytes(b"clip")
+        z = zipfile.ZipFile(io.BytesIO(call("GET", f"/job/{clip.name}/assets.zip")[1]))
+        assert sorted(z.namelist()) == ["clips/" + clips.clip_path(clip, moments[0]).name, "post.txt"]
+        assert "First" in z.read("post.txt").decode() and "Dropped" not in z.read("post.txt").decode()
+        assert f'href="/job/{clip.name}/assets.zip"' in call("GET", f"/job/{clip.name}")[1].decode()
+        early = new_job("y")
+        assert call("GET", f"/job/{early.name}/assets.zip")[0].status == 404  # nothing finished yet
+
+
 def test_public_link_needs_a_real_password():
     for values, ok in (({"PUBLIC_HOST": "pc.ts.net", "DASHBOARD_PASSWORD": None}, False),
                        ({"PUBLIC_HOST": None, "DASHBOARD_PASSWORD": "short"}, False),

@@ -7,6 +7,7 @@ import errno
 import hashlib
 import hmac
 import html
+import io
 import mimetypes
 import os
 import re
@@ -16,6 +17,7 @@ import threading
 import time
 import urllib.parse
 import webbrowser
+import zipfile
 from datetime import date
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -47,8 +49,22 @@ REMADE = ("scenes.json", "scenes", "narration.wav", "narration.tmp.wav", "clips"
 CSP = "default-src 'self'; style-src 'unsafe-inline'; script-src 'none'; frame-ancestors 'none'"
 SESSION_SECONDS = 30 * 24 * 3600
 LOGIN_DELAY = 1.0  # seconds each wrong password costs, one guess at a time for everyone
-_KEY = secrets.token_bytes(32)  # signs session cookies; a restart signs every device out
+_KEY = secrets.token_bytes(32)  # signs session cookies; a restart or a new password signs every device out
 _login_lock = threading.Lock()
+ENV_FILE = p.ROOT / ".env"
+
+
+def set_password(new: str) -> None:
+    """Save the new password in .env for the next start, use it now, and sign every other device out."""
+    global _KEY
+    text = ENV_FILE.read_text(encoding="utf-8") if ENV_FILE.exists() else ""
+    line = f"DASHBOARD_PASSWORD={new}"
+    text, found = re.subn(r"(?m)^DASHBOARD_PASSWORD=.*$", lambda m: line, text)
+    if not found:
+        text += ("\n" if text and not text.endswith("\n") else "") + line + "\n"
+    ENV_FILE.write_text(text, encoding="utf-8")
+    os.environ["DASHBOARD_PASSWORD"] = new
+    _KEY = secrets.token_bytes(32)
 
 
 def public_host() -> str:
@@ -128,12 +144,15 @@ textarea { resize: vertical; line-height: 1.55; }
 ::placeholder { color: var(--faint); opacity: 1; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
 form.inline { display: inline; }
-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px;
-  font: inherit; font-size: 15px; font-weight: 600; line-height: 1; color: var(--text); background: var(--raised);
-  border: 1px solid var(--line-strong); border-radius: 8px; cursor: pointer;
-  transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
-button:hover { background: var(--hover); border-color: #46686a; }
-button:active { transform: translateY(1px); }
+button, a.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px;
+  padding: 0 16px; font: inherit; font-size: 15px; font-weight: 600; line-height: 1; color: var(--text);
+  background: var(--raised); border: 1px solid var(--line-strong); border-radius: 8px; cursor: pointer;
+  text-decoration: none; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
+:is(button, a.btn):hover { background: var(--hover); border-color: #46686a; }
+:is(button, a.btn):active { transform: translateY(1px); }
+.top-in .nav { font-size: 14px; font-weight: 600; color: var(--muted); text-decoration: none; }
+.top-in .nav:hover { color: var(--text); }
+.downloads { margin-top: 12px; }
 button:disabled, button:disabled:hover { cursor: progress; opacity: 0.6; transform: none; background: var(--raised);
                                          border-color: var(--line-strong); }
 button.primary, button.go { color: var(--amber-ink); background: var(--amber); border-color: var(--amber); }
@@ -386,11 +405,27 @@ def login_page(error: str = "") -> str:
                 title="Sign in", nav=False)
 
 
+def settings_page(error: str = "", saved: bool = False) -> str:
+    note = (f'<p class="alert after">{esc(error)}</p>' if error else
+            '<p class="notice after">Password changed. Every other device is signed out.</p>' if saved else "")
+    return page('<form class="panel login" method="post" action="/settings"><h1>Settings</h1>'
+                '<p class="hint">Change the dashboard password. Every other device is signed out.</p>'
+                '<label for="current">Current password</label>'
+                '<input id="current" type="password" name="current" required autocomplete="current-password">'
+                '<label for="new">New password</label>'
+                '<input id="new" type="password" name="new" required minlength="12" autocomplete="new-password">'
+                '<label for="again">New password again</label>'
+                '<input id="again" type="password" name="again" required minlength="12" autocomplete="new-password">'
+                f'{note}<div class="actions"><button class="primary">Change password</button></div></form>',
+                title="Settings")
+
+
 def page(body: str, refresh: int = 0, title: str = "", nav: bool = True) -> str:
     meta = f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""
     name = f"{esc(title)} · Shorts Studio" if title else "Shorts Studio"
     access = ('<span class="local">Local · only this PC can open it</span>' if not os.environ.get("DASHBOARD_PASSWORD")
               else '<span class="local">Private · password protected</span>' + (
+                  '<a class="nav" href="/settings">Settings</a>'
                   '<form method="post" action="/logout"><button class="small">Log out</button></form>' if nav else ""))
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<title>{name}</title><meta name="viewport" content="width=device-width, initial-scale=1">{meta}'
@@ -661,11 +696,44 @@ def scene_grid(job: Path) -> str:
     return f'<div class="grid">{"".join(cards)}</div>'
 
 
+def downloads(job: Path) -> str:
+    """Download buttons for the finished work: the video itself, and everything as one zip."""
+    links = []
+    if (job / "video.mp4").exists():
+        name = p.slugify(p.post_title(job)) if (job / "scenes.json").exists() else job.name
+        links.append(f'<a class="btn" href="/files/{job.name}/video.mp4" download="{name}.mp4">Download video</a>')
+    links.append(f'<a class="btn" href="/job/{job.name}/assets.zip">Download all (zip)</a>')
+    return f'<div class="actions downloads">{"".join(links)}</div>'
+
+
+def assets_zip(job: Path) -> bytes | None:
+    """Everything made for the post: the video (or the kept clips), images and script, and post.txt with the title
+    and caption to paste. None when nothing is finished yet."""
+    files, post = [], ""
+    if clips.is_clip(job):
+        for n, c in enumerate(clips.moments(job) if (job / "moments.json").exists() else [], 1):
+            path = clips.clip_path(job, c)
+            if not c.get("dropped") and path.exists():
+                files.append(path)
+                post += f"Clip {n}: {c['hook']}\n\n{clips.caption(job, n)}\n\n"
+    elif (job / "video.mp4").exists():
+        files = [f for f in (job / "video.mp4", job / "script.txt", *p.scene_images(job)) if f.exists()]
+        post = f"{p.post_title(job)}\n\n{p.caption(job)}\n"
+    if not files:
+        return None
+    buf = io.BytesIO()  # ponytail: built in memory, fine for one Short's few tens of MB
+    with zipfile.ZipFile(buf, "w") as z:  # stored, not deflated: video and images are compressed already
+        for f in files:
+            z.write(f, f.relative_to(job).as_posix())
+        z.writestr("post.txt", post)
+    return buf.getvalue()
+
+
 def post_panel(job: Path, data: dict) -> str:
     """The video beside the words that go with it, editable: title, caption and hashtags, then the full text to copy."""
     title, text = data["title"].strip(), p.caption(job)
     tags = " ".join(f"#{t}" for t in data["hashtags"])
-    return (f'<section class="panel watch"><div>{video(job)}</div>'
+    return (f'<section class="panel watch"><div>{video(job)}{downloads(job)}</div>'
             f'<form method="post" action="/job/{job.name}/save_post"><h2>Ready to post</h2>'
             '<label for="title">Title</label>'
             f'<input id="title" type="text" name="title" required maxlength="100" value="{esc(title)}">{checks(title)}'
@@ -792,12 +860,12 @@ def job_page(job: Path) -> str:
             elif status == "clips_ready":
                 work += ['<div class="section-head"><h2>Clips</h2><p class="hint">Watch each one and drop the weak '
                          'ones. Pick again asks Gemini for new moments.</p></div>'
-                         f'<p class="notice">{esc(CLIP_REMINDER)}</p>', clip_grid(job, review=True)]
+                         f'<p class="notice">{esc(CLIP_REMINDER)}</p>', downloads(job), clip_grid(job, review=True)]
                 actions[:0] = [button(job, "posted", "Mark posted", "go"), button(job, "repick", "Pick again")]
             elif status == "done" and (job / "moments.json").exists():
-                work.append(clip_grid(job, review=False))
+                work += [downloads(job), clip_grid(job, review=False)]
             elif status in ("done", "rejected") and (job / "video.mp4").exists():
-                work.append(f'<section class="panel solo">{video(job)}</section>')
+                work.append(f'<section class="panel solo">{video(job)}{downloads(job)}</section>')
         except Exception as e:  # e.g. a corrupt scenes.json: say why, and keep Reject reachable
             work = [f'<div class="alert">Can\'t show this step: {esc(repr(e))}</div>']
             actions, retry = [button(job, "retry", "Retry", "go")], True
@@ -927,6 +995,12 @@ class Handler(BaseHTTPRequestHandler):
         job = find_job(parts[1]) if len(parts) > 1 else None
         if parts == ["login"]:
             self.send_html(login_page()) if os.environ.get("DASHBOARD_PASSWORD") else self.redirect("/")
+        elif parts == ["settings"]:
+            if not os.environ.get("DASHBOARD_PASSWORD"):
+                return self.redirect("/")
+            self.send_html(settings_page(saved=urllib.parse.urlsplit(self.path).query == "saved"))
+        elif job and parts[0] == "job" and parts[2:] == ["assets.zip"]:
+            self.send_zip(job)
         elif parts == [""]:
             self.send_html(home(picked=urllib.parse.urlsplit(self.path).query == "pick=all"))
         elif job and parts[0] == "job" and len(parts) == 2:
@@ -946,6 +1020,20 @@ class Handler(BaseHTTPRequestHandler):
             self.redirect("/", self.cookie(session(int(time.time()) + SESSION_SECONDS), SESSION_SECONDS))
         elif parts == ["logout"]:
             self.redirect("/login", self.cookie("", 0))
+        elif parts == ["settings"]:
+            if not os.environ.get("DASHBOARD_PASSWORD"):
+                return self.redirect("/")
+            new = self.form.get("new", "")
+            if not password_ok(self.form.get("current", "")):
+                return self.send_html(settings_page("Current password is wrong."), 403)
+            problem = ("The new password needs 12 or more characters." if len(new) < 12 else
+                       "The two new passwords do not match." if new != self.form.get("again") else
+                       "No spaces at the start or end, and no line breaks." if new != new.strip() or "\n" in new
+                       else "")
+            if problem:
+                return self.send_html(settings_page(problem), 400)
+            set_password(new)  # a new signing key: this device gets a fresh session, every other is signed out
+            self.redirect("/settings?saved", self.cookie(session(int(time.time()) + SESSION_SECONDS), SESSION_SECONDS))
         elif parts == ["new"]:
             topic = self.form.get("topic", "").strip()
             if not topic:
@@ -1011,6 +1099,18 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Security-Policy", CSP)
         self.send_header("Cache-Control", "no-store")  # nothing left behind on a shared computer
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def send_zip(self, job: Path) -> None:
+        data = assets_zip(job)
+        if data is None:
+            return self.send_error(404)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header("Content-Disposition", f'attachment; filename="{job.name}.zip"')
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
