@@ -10,8 +10,8 @@ from pipeline import get_status, new_job, set_status
 def dashboard():
     """Real server on an ephemeral port; JOBS and topics in a temp dir; runner.start only records calls."""
     d = Path(tempfile.mkdtemp())
-    orig = (pipeline.JOBS, runner.TOPICS, runner.start)
-    pipeline.JOBS, runner.TOPICS = d, d / "topics.txt"
+    orig = (pipeline.JOBS, runner.TOPICS, runner.NICHE, runner.start)
+    pipeline.JOBS, runner.TOPICS, runner.NICHE = d, d / "topics.txt", d / "niche.txt"
     started = []
     runner.start = lambda fn, *args: started.append((fn, *args))
     server = web.make_server(0)
@@ -36,7 +36,7 @@ def dashboard():
     finally:
         server.shutdown()
         server.server_close()
-        pipeline.JOBS, runner.TOPICS, runner.start = orig
+        pipeline.JOBS, runner.TOPICS, runner.NICHE, runner.start = orig
 
 
 def version(page: bytes) -> str:
@@ -452,7 +452,7 @@ def test_suggest_topics():
     with dashboard() as (call, started, port):
         new_job("Old story")
         calls, orig = [], web.p.suggest_topics
-        web.p.suggest_topics = lambda avoid, n=5, theme="": (calls.append(avoid), ["New one", "Two"])[1]
+        web.p.suggest_topics = lambda avoid, n=5, theme="", niche="": (calls.append(avoid), ["New one", "Two"])[1]
         try:
             runner.TOPICS.write_text("A\n", encoding="utf-8")
             page = call("GET", "/")[1]
@@ -471,10 +471,10 @@ def test_suggest_topics():
             assert calls == [["A", "Typed", "Old story"]] and not runner.SUGGESTING.is_set()
             assert 'http-equiv="refresh"' not in call("GET", "/")[1].decode()
             # A story already in the file is never appended twice, whatever Gemini returns.
-            web.p.suggest_topics = lambda avoid, n=5, theme="": ["two: again", "Fresh: y [70% viral]"]
+            web.p.suggest_topics = lambda avoid, n=5, theme="", niche="": ["two: again", "Fresh: y [70% viral]"]
             runner._suggest()
             assert runner.TOPICS.read_text(encoding="utf-8") == "A\nTyped\nNew one\nTwo\nFresh: y [70% viral]\n"
-            def down(avoid, n=5, theme=""):
+            def down(avoid, n=5, theme="", niche=""):
                 raise pipeline.QuotaError("Gemini free-tier quota hit")
             web.p.suggest_topics = down
             runner._suggest()
@@ -694,7 +694,7 @@ def test_find_best():
     with dashboard() as (call, started, port):
         runner.TOPICS.write_text("Queued one\n", encoding="utf-8")
         calls, orig = [], web.p.suggest_topics
-        web.p.suggest_topics = lambda avoid, n=5, theme="": (calls.append((avoid, theme)), [
+        web.p.suggest_topics = lambda avoid, n=5, theme="", niche="": (calls.append((avoid, theme)), [
             "Queued one: again", "Aswang: a hunter [85% viral]", "Tikbalang: a trickster [60% viral]"])[1]
         try:
             assert 'formaction="/find"' in call("GET", "/")[1].decode()
@@ -713,7 +713,7 @@ def test_find_best():
             assert started == [(runner.advance, job)] and not runner.SUGGESTING.is_set()
             assert runner.TOPICS.read_text(encoding="utf-8") == "Queued one\nTikbalang: a trickster [60% viral]\n"
             assert calls == [(["Queued one"], "Filipino horror stories")]
-            web.p.suggest_topics = lambda avoid, n=5, theme="": []
+            web.p.suggest_topics = lambda avoid, n=5, theme="", niche="": []
             runner._suggest("zzz")
             page = call("GET", "/")[1].decode()
             assert "No story for “zzz” had its own Wikipedia article" in page and len(runner.jobs()) == 1
@@ -722,6 +722,31 @@ def test_find_best():
             web.p.suggest_topics = orig
             runner.SUGGESTING.clear()
             runner.FINDING.clear()
+
+
+def test_channel_niche():
+    with dashboard() as (call, started, port):
+        text = call("GET", "/")[1].decode()
+        assert 'action="/niche"' in text and 'name="niche" maxlength="200" value=""' in text
+        assert f'placeholder="{pipeline.DEFAULT_NICHE}"' in text  # empty: the default niche applies
+        resp, _ = call("POST", "/niche", {"niche": " Abandoned  <places>\nand ghost towns "})
+        assert resp.status == 303 and resp.getheader("Location") == "/"
+        assert runner.NICHE.read_text(encoding="utf-8") == "Abandoned <places> and ghost towns"
+        assert 'value="Abandoned &lt;places&gt; and ghost towns"' in call("GET", "/")[1].decode()
+        niches, orig = [], web.p.suggest_topics
+        web.p.suggest_topics = lambda avoid, n=5, theme="", niche="": (niches.append(niche), [])[1]
+        try:
+            runner._suggest()
+            call("POST", "/niche", {"niche": "y" * 300})
+            assert runner.NICHE.read_text(encoding="utf-8") == "y" * 200
+            call("POST", "/niche", {"niche": "  "})  # empty: back to the default
+            assert not runner.NICHE.exists()
+            runner._suggest()
+            assert niches == ["Abandoned <places> and ghost towns", ""]
+        finally:
+            web.p.suggest_topics = orig
+        resp, _ = call("POST", "/niche", {"niche": "Evil"}, Origin="http://evil.example")
+        assert resp.status == 403 and not runner.NICHE.exists()
 
 
 def test_start_next_topic_now():

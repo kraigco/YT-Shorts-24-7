@@ -76,6 +76,7 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
 - **Stop it:** double-click `stop_web.bat`. A running step stops too and resumes on the next start. (To watch the output in a console window instead of `dashboard.log`, run `wscript run_web.vbs console`.)
 - **To start it automatically at login,** press Win+R, type `shell:startup`, and put a shortcut to `run_web.vbs` in the folder that opens. No admin rights are needed, and unlike a scheduled task it has no 72-hour run limit.
 - **Topics:** start one now with the new-topic form on the dashboard, or add them to `topics.txt` (editable on the dashboard too), one per line. Once a day, at or after `DAILY_TIME`, the dashboard takes the next one. If the PC was off at that time, it catches up when the dashboard starts.
+- **Channel niche:** set it once under Up next (saved in `niche.txt`); Suggest and Find best only pick stories in it. Leave it empty for the default: true mysteries, legends and strange stories from history.
 - **Review each job on its page.** The home page is a board: **Your turn** (needs you), **Working** (running by itself) and **Done**. Click a card:
   - **A story runs by itself to the finished video:** script, scenes, images, voice and render, with no approvals on the way. The page shows progress; if a step fails, press Retry.
   - **Cancel:** any running step can be stopped with Cancel. It stops at the next safe point and keeps finished work; press Retry to continue or Reject. A cancelled job is never restarted by itself.

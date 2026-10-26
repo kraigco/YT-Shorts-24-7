@@ -28,6 +28,7 @@ ALLOWED: dict[str, set[str]] = {
 }
 
 TOPICS: Path = p.ROOT / "topics.txt"
+NICHE: Path = p.ROOT / "niche.txt"  # the channel's niche, set on the dashboard; missing = p.DEFAULT_NICHE
 BUSY: set[str] = set()  # jobs with a step running; guarded by _lock
 CANCEL: set[str] = set()  # busy jobs whose step should stop at its next safe point; guarded by _lock
 _lock = threading.Lock()
@@ -269,7 +270,8 @@ def suggest(theme: str = "") -> bool:
 def _suggest(theme: str = "") -> None:
     errors = FIND_ERROR if theme else SUGGEST_ERROR
     try:
-        new = p.suggest_topics(_lines(TOPICS) + [t for j in jobs() for t in _lines(j / "topic.txt")[:1]], theme=theme)
+        new = p.suggest_topics(_lines(TOPICS) + [t for j in jobs() for t in _lines(j / "topic.txt")[:1]], theme=theme,
+                               niche=" ".join(_lines(NICHE)))
         # appended to the file as it is now: the daily run may have taken a topic while Gemini worked
         current = _lines(TOPICS)
         have = {l.split(":", 1)[0].strip().casefold() for l in current}  # each line starts "Article title:"
