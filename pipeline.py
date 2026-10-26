@@ -8,6 +8,7 @@ import os
 import random
 import re
 import subprocess
+import queue
 import threading
 import time
 import urllib.error
@@ -465,10 +466,10 @@ def local_image(prompt: str) -> bytes:
 
 
 def image_mode() -> str:
-    """Who draws scene images, from LOCAL_IMAGES (the dashboard's Settings switch): auto, pc or cloud.
+    """Who draws scene images, from LOCAL_IMAGES (the dashboard's Settings switch): auto, pc, both or cloud.
     "on" (the first setting) means auto; empty or anything else means cloud."""
     mode = os.environ.get("LOCAL_IMAGES", "").strip().lower()
-    return "auto" if mode == "on" else mode if mode in ("auto", "pc") else "cloud"
+    return "auto" if mode == "on" else mode if mode in ("auto", "pc", "both") else "cloud"
 
 
 def draw(prompt: str, ref: Path | None) -> bytes:
@@ -486,10 +487,14 @@ def draw(prompt: str, ref: Path | None) -> bytes:
         return local_image(prompt)
 
 
+_cloud_out_until = 0.0  # when Cloudflare's used-up free quota resets (00:00 UTC); until then it isn't asked
+
+
 def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -> list[Path]:
-    """One 9:16 image per scene, 4 at a time; existing images are kept unless named in only. Every prompt starts
-    with style.txt (the channel's look) and the story's own color palette, and ref.png is sent as a character
-    reference when it exists.
+    """One 9:16 image per scene; existing images are kept unless named in only. Every prompt starts with style.txt
+    (the channel's look) and the story's own color palette, and ref.png is sent as a character reference when it
+    exists. Drawn by the Settings switch (image_mode): this PC one at a time, Cloudflare four at once, or both
+    together from one list of scenes; once Cloudflare's quota is used up, this PC takes its scenes (not in cloud).
     on_image(done, total, scene_number) is called after each saved image, in the order they finish.
     The first failure, or an error from on_image (Cancel), starts no new image: running ones finish and are saved."""
     data = json.loads(scenes_json.read_text(encoding="utf-8"))
@@ -503,47 +508,93 @@ def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -
     ref = ROOT / "ref.png"
     written, numbers, stop = [], todo(len(scenes), existing, only), threading.Event()
 
-    def one(n: int) -> Path | None:
-        if stop.is_set():  # checked here: a worker freed by a failure would otherwise take the next scene
+    # Who draws, from one shared list of scenes: this PC (one at a time) and/or Cloudflare (four at once).
+    mode = image_mode()
+    here = mode == "pc" or (mode == "auto" and idle_seconds() < AWAY_AFTER)
+    cloud = mode in ("cloud", "both") or (mode == "auto" and not here)
+    if cloud and mode != "cloud" and time.time() < _cloud_out_until:
+        cloud = False  # used up today: don't ask again until it resets
+    pc = mode != "cloud" and (mode in ("pc", "both") or here or not cloud)
+    refp = ref if ref.exists() else None
+    left, lock, results, workers = list(numbers), threading.Lock(), queue.Queue(), []
+
+    def one(n: int, source) -> Path | None:
+        if stop.is_set():
             return None
-        try:
-            prompt = f"{style} {scenes[n - 1]['image_prompt']}"
-            for attempt in range(3):  # the safety filter flags some monster scenes: a new seed, then a gentler prompt
-                try:
-                    data = draw(prompt + (GENTLER if attempt == 2 else ""), ref if ref.exists() else None)
+        prompt = f"{style} {scenes[n - 1]['image_prompt']}"
+        for attempt in range(3):  # the safety filter flags some monster scenes: a new seed, then a gentler prompt
+            try:
+                data = source(prompt + (GENTLER if attempt == 2 else ""))
+                break
+            except Flagged as e:
+                if attempt == 2:
+                    raise RuntimeError(f"Cloudflare's safety filter blocked scene {n}'s image 3 times: "
+                                       "make its prompt gentler and press Regenerate") from e
+        for old in out_dir.glob(f"{n:02d}.*"):
+            old.unlink()
+        path = out_dir / f"{n:02d}{image_ext(data)}"
+        path.write_bytes(data)  # saved as it arrives, so a quota error keeps the others
+        return path
+
+    def take() -> int | None:
+        with lock:
+            return left.pop(0) if left and not stop.is_set() else None
+
+    def launch(source) -> None:
+        with lock:
+            if source is local_image and any(w.name == "pc" for w in workers):
+                return  # one drawer on the graphics card
+            w = threading.Thread(target=work, args=(source,), name="pc" if source is local_image else "cloud",
+                                 daemon=True)
+            workers.append(w)
+        w.start()
+
+    def work(source) -> None:
+        while (n := take()) is not None:
+            ack = threading.Event()
+            try:
+                results.put((n, one(n, source), ack))
+            except QuotaError as e:  # Cloudflare is used up: its scene goes back for this PC, unless Cloudflare only
+                global _cloud_out_until
+                _cloud_out_until = (int(time.time()) // 86400 + 1) * 86400  # it resets at 00:00 UTC
+                if mode == "cloud":
+                    results.put((n, e, ack))
+                    return
+                with lock:
+                    left.insert(0, n)
+                launch(local_image)
+                return
+            except BaseException as e:
+                results.put((n, e, ack))
+                return
+            while not ack.wait(0.2) and not stop.is_set():  # handled first, so a Cancel stops before the next
+                pass
+
+    for source in ([local_image] if pc else []) + ([lambda prompt: cf_image(prompt, refp)] * 4 if cloud else []):
+        launch(source)
+    try:
+        while True:
+            try:
+                n, got, ack = results.get(timeout=0.2)
+            except queue.Empty:
+                if not any(w.is_alive() for w in list(workers)) and results.empty():
                     break
-                except Flagged as e:
-                    if attempt == 2:
-                        raise RuntimeError(f"Cloudflare's safety filter blocked scene {n}'s image 3 times: "
-                                           "make its prompt gentler and press Regenerate") from e
-            for old in out_dir.glob(f"{n:02d}.*"):
-                old.unlink()
-            path = out_dir / f"{n:02d}{image_ext(data)}"
-            path.write_bytes(data)  # saved as it arrives, so a quota error keeps the others
-            return path
-        except BaseException:
-            stop.set()
-            raise
-
-    def finished(path: Path | None, n: int) -> None:
-        if path:
-            written.append(path)
-            if on_image:
-                on_image(len(written), len(numbers), n)
-
-    if image_mode() != "cloud":  # this PC may draw, one at a time anyway: in turn here, so a Cancel or failure
-        for n in numbers:        # stops before the next image instead of after minutes of queued ones
-            finished(one(n), n)
-        return sorted(written)
-    # ponytail: 4 requests at once on Cloudflare; raise it if its rate limit allows more
-    with ThreadPoolExecutor(4) as pool:  # leaving the block waits for running images
-        futures = {pool.submit(one, n): n for n in numbers}
-        try:
-            for f in as_completed(futures):
-                finished(f.result(), futures[f])
-        except BaseException:
-            stop.set()
-            raise
+                continue
+            try:
+                if isinstance(got, BaseException):
+                    raise got
+                if got:
+                    written.append(got)
+                    if on_image:
+                        on_image(len(written), len(numbers), n)
+            finally:
+                ack.set()
+    except BaseException:
+        stop.set()
+        raise
+    finally:
+        while alive := [w for w in list(workers) if w.is_alive()]:  # running images finish and are saved
+            alive[0].join()
     return sorted(written)
 
 

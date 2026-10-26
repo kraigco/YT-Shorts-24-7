@@ -489,7 +489,9 @@ def info_page(name: str) -> str:
                 title=title, nav=False)
 
 
-IMAGE_CHOICES = {"auto": "Auto: this PC while you're here, Cloudflare while you're away",
+IMAGE_CHOICES = {"both": "Both at once, fastest: this PC and Cloudflare together, this PC alone once Cloudflare's "
+                         "daily limit is used up",
+                 "auto": "Auto: this PC while you're here, Cloudflare while you're away",
                  "pc": "This PC (about 90 s an image, no daily limit)",
                  "cloud": "Cloudflare (seconds an image, about 60 a day)"}
 

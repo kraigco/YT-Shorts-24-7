@@ -634,7 +634,7 @@ def test_scene_images_switch():
             (d / "local" / "bin").mkdir(parents=True)
             (d / "local" / "bin" / "sd-cli.exe").write_bytes(b"")
             assert 'value="auto" checked>' in call("GET", "/settings")[1].decode()  # the old "on" reads as auto
-            for mode in ("pc", "cloud", "auto"):
+            for mode in ("pc", "cloud", "both", "auto"):
                 resp, _ = call("POST", "/settings/images", {"images": mode})
                 assert resp.status == 303 and resp.getheader("Location") == "/settings?images"
                 assert os.environ["LOCAL_IMAGES"] == mode and pipeline.image_mode() == mode

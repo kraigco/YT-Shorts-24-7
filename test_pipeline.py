@@ -667,6 +667,43 @@ def test_cancel_stops_drawing_on_this_pc_at_once():
         else: os.environ["LOCAL_IMAGES"] = orig[1]
 
 
+def test_both_draws_with_this_pc_and_cloudflare_together():
+    # both: this PC and Cloudflare share one list of scenes; once Cloudflare is used up, this PC draws the rest and
+    # Cloudflare isn't asked again until it resets. cloud: a used-up quota still stops the job.
+    import tempfile, threading, pipeline as g
+    d = Path(tempfile.mkdtemp())
+    (d / "scenes.json").write_text(json.dumps(GOOD))  # 6 scenes
+    png, who, lock, asked = bytes([0x89]) + b"PNG fake", [], threading.Lock(), [0]
+    def pc(prompt):
+        threading.Event().wait(0.05)
+        with lock: who.append("pc")
+        return png
+    def cloud(prompt, ref):
+        with lock:
+            asked[0] += 1
+            if asked[0] > 2:
+                raise g.QuotaError("used up")
+            who.append("cloud")
+        return png
+    orig = (g.cf_image, g.local_image, os.environ.get("LOCAL_IMAGES"), g._cloud_out_until)
+    g.cf_image, g.local_image, g._cloud_out_until = cloud, pc, 0.0
+    try:
+        os.environ["LOCAL_IMAGES"] = "both"
+        assert len(g.gen_images(d / "scenes.json")) == 6
+        assert who.count("cloud") == 2 and who.count("pc") == 4, who
+        assert g._cloud_out_until > g.time.time()
+        os.environ["LOCAL_IMAGES"], g._cloud_out_until = "cloud", 0.0
+        try:
+            g.gen_images(d / "scenes.json", only={1})
+            assert False, "cloud only: the quota error must reach the job"
+        except g.QuotaError:
+            pass
+    finally:
+        g.cf_image, g.local_image, g._cloud_out_until = orig[0], orig[1], orig[3]
+        if orig[2] is None: os.environ.pop("LOCAL_IMAGES", None)
+        else: os.environ["LOCAL_IMAGES"] = orig[2]
+
+
 def test_images_use_the_storys_palette():
     import tempfile, pipeline as g
     d = Path(tempfile.mkdtemp())
