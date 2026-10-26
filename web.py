@@ -51,9 +51,12 @@ REMADE = ("scenes.json", "scenes", "narration.wav", "narration.tmp.wav", "clips"
 # The one script a page may run: the Copy buttons. The CSP pins it by hash, so nothing else, injected or not, runs.
 COPY_JS = ('document.addEventListener("click",function(e){var b=e.target.closest("[data-copy]");if(!b)return;'
            'var t=document.getElementById(b.dataset.copy),v=t.value!==undefined?t.value:t.textContent;'
-           'function done(){b.textContent="Copied";setTimeout(function(){b.textContent="Copy"},1500)}'
-           'if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(v).then(done)}'
-           'else{t.select&&t.select();document.execCommand("copy");done()}});')
+           'function show(s){b.textContent=s;setTimeout(function(){b.textContent="Copy"},1500)}'
+           # refused (no focus, old phone browser): select it and try the old way; if that fails too, it is selected
+           'function old(){t.focus();t.select&&t.select();var ok=false;try{ok=document.execCommand("copy")}catch(x){}'
+           'show(ok?"Copied":"Selected")}'
+           'if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(v).then(function(){'
+           'show("Copied")},old)}else{old()}});')
 CSP = ("default-src 'self'; style-src 'unsafe-inline'; "
        f"script-src 'sha256-{base64.b64encode(hashlib.sha256(COPY_JS.encode()).digest()).decode()}'; "
        "frame-ancestors 'none'")
