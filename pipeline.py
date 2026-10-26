@@ -32,6 +32,10 @@ class QuotaError(Exception):
     """A free-tier quota is used up; retry on the next daily run."""
 
 
+class Flagged(RuntimeError):
+    """Cloudflare's safety filter blocked a generated image."""
+
+
 class Cancelled(Exception):
     """The user pressed Cancel; the step stopped at a safe point."""
 
@@ -386,8 +390,12 @@ def cf_image(prompt: str, ref: Path | None) -> bytes:
     if is_quota(resp.status_code, resp.text):
         raise QuotaError("Cloudflare Workers AI free allocation used up")
     if resp.status_code != 200:
-        raise RuntimeError(f"Cloudflare HTTP {resp.status_code}: {resp.text[:500]}")
+        error = Flagged if '"code":3030' in resp.text.replace(" ", "") else RuntimeError
+        raise error(f"Cloudflare HTTP {resp.status_code}: {resp.text[:500]}")
     return base64.b64decode(resp.json()["result"]["image"])
+
+
+GENTLER = " Calm and non-threatening, seen from a distance, family-friendly."
 
 
 def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -> list[Path]:
@@ -411,7 +419,15 @@ def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -
         if stop.is_set():  # checked here: a worker freed by a failure would otherwise take the next scene
             return None
         try:
-            data = cf_image(f"{style} {scenes[n - 1]['image_prompt']}", ref if ref.exists() else None)
+            prompt = f"{style} {scenes[n - 1]['image_prompt']}"
+            for attempt in range(3):  # the safety filter flags some monster scenes: a new seed, then a gentler prompt
+                try:
+                    data = cf_image(prompt + (GENTLER if attempt == 2 else ""), ref if ref.exists() else None)
+                    break
+                except Flagged as e:
+                    if attempt == 2:
+                        raise RuntimeError(f"Cloudflare's safety filter blocked scene {n}'s image 3 times: "
+                                           "make its prompt gentler and press Regenerate") from e
             for old in out_dir.glob(f"{n:02d}.*"):
                 old.unlink()
             path = out_dir / f"{n:02d}{image_ext(data)}"

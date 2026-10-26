@@ -512,6 +512,32 @@ def test_gen_images_reports_each_image():
     assert [c[:2] for c in calls] == [(1, 2), (2, 2)] and {c[2] for c in calls} == {1, 2}  # completion order
 
 
+def test_flagged_image_retries_then_softens():
+    # A flagged image gets a new seed, then a gentler prompt; the job fails only if all three are flagged.
+    import tempfile, pipeline as g
+    d = Path(tempfile.mkdtemp())
+    (d / "scenes.json").write_text(json.dumps({**GOOD, "scenes": GOOD["scenes"][:1]}))
+    prompts, orig = [], g.cf_image
+    def flag_twice(prompt, ref):
+        prompts.append(prompt)
+        if len(prompts) < 3:
+            raise g.Flagged("flagged")
+        return bytes([0x89]) + b"PNG fake"
+    g.cf_image = flag_twice
+    try:
+        assert len(g.gen_images(d / "scenes.json")) == 1
+        assert prompts[0] == prompts[1] and prompts[2] == prompts[0] + g.GENTLER
+        prompts.clear()
+        g.cf_image = lambda prompt, ref: prompts.append(prompt) or (_ for _ in ()).throw(g.Flagged("flagged"))
+        try:
+            g.gen_images(d / "scenes.json", only={1})
+            assert False, "should fail after 3 flags"
+        except RuntimeError as e:
+            assert "scene 1's image 3 times" in str(e) and len(prompts) == 3
+    finally:
+        g.cf_image = orig
+
+
 def test_images_use_the_storys_palette():
     import tempfile, pipeline as g
     d = Path(tempfile.mkdtemp())
