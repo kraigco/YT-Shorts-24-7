@@ -289,6 +289,15 @@ h2 + .hint { margin-top: 4px; }
 .track.ok i, .steps.ok li::before { background: var(--green); }
 .track.off i, .steps.off li::before { background: var(--line); }
 @keyframes sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.spin { display: inline-block; width: 0.85em; height: 0.85em; margin-right: 7px; vertical-align: -0.08em;
+        border: 2px solid var(--cyan); border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.pct { font-family: var(--mono); font-weight: 500; margin-right: 6px; }
+progress.bar { display: block; width: 100%; height: 6px; margin: 2px 0 4px; border: 0; border-radius: 3px;
+               background: var(--line); accent-color: var(--cyan); }
+progress.bar::-webkit-progress-bar { background: var(--line); border-radius: 3px; }
+progress.bar::-webkit-progress-value { background: var(--cyan); border-radius: 3px; }
+progress.bar::-moz-progress-bar { background: var(--cyan); border-radius: 3px; }
 .rail { display: grid; gap: 16px; }
 .queue { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 2px; counter-reset: q; }
 .queue li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: baseline;
@@ -402,6 +411,7 @@ video { display: block; width: 100%; max-height: 78vh; border-radius: 6px; backg
 }
 @media (prefers-reduced-motion: reduce) {
   .track.work i.now, .steps.work .now::before { animation: none; }
+  .spin { animation: none; border-right-color: var(--cyan); opacity: 0.6; }
   * { transition: none !important; }
 }
 """
@@ -552,6 +562,50 @@ def fingerprint(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+RENDER_SECONDS = 900  # a MoneyPrinterTurbo render takes about 15 minutes on this PC
+
+
+def progress(job: Path) -> int | None:
+    """A rough share of a story video made, 0-100, for the % on cards and the job page; None for clip jobs.
+    Images weigh most (about 90 s each on this PC), then the render, timed against its usual length."""
+    status = p.get_status(job)
+    if status in ("rendered", "done"):
+        return 100
+    if status == "drafted":
+        return 5 if (job / "script.txt").exists() else 0
+    if status == "script_ok":
+        try:
+            total = len(p._scenes(job)["scenes"])
+        except (OSError, ValueError, KeyError):
+            return 10  # no scenes yet
+        return 15 + 45 * min(len(p.scene_images(job)), total) // total
+    if status == "images_ok":
+        step = current_step(job)
+        for words, pct in (("Burning", 95), ("Whisper", 90), ("whoosh", 87)):
+            if words in step:
+                return pct
+        elapsed = time.time() - (job / "status").stat().st_mtime  # status turned images_ok as the render began
+        return 60 + int(25 * min(1.0, elapsed / RENDER_SECONDS))
+    return None
+
+
+def working(job: Path) -> bool:
+    """Busy on a step right now, not waiting its turn for the graphics card."""
+    return runner.is_busy(job) and not current_step(job).startswith("Waiting")
+
+
+def doing(job: Path) -> str:
+    """A spinner while it works, then its % while unfinished: what the status line starts with."""
+    pct = progress(job)
+    spin = '<span class="spin" role="img" aria-label="Working"></span>' if working(job) else ""
+    return spin + (f'<span class="pct">{pct}%</span>' if pct is not None and pct < 100 else "")
+
+
+def bar(job: Path) -> str:
+    pct = progress(job)
+    return f'<progress class="bar" value="{pct}" max="100">{pct}%</progress>' if pct is not None and pct < 100 else ""
+
+
 def stage(job: Path) -> tuple[int, str]:
     """(current stage 0-5, 6 once posted, -1 if rejected; state: busy, you, stalled, done, rejected or error)."""
     status, action = p.get_status(job), next_step(job)
@@ -641,7 +695,7 @@ def card(job: Path, index: int, state: str, picked: bool | None = None) -> str:
             f'aria-label="Select: {title}"{" checked" if picked else ""}>Select</label>') if picked is not None else ""
     foot = f'<div class="card-foot">{pick}{delete}</div>' if pick or delete else ""
     return (f'<li class="card{" off" if t == "off" else ""}"><a href="/job/{job.name}">{thumb}<div class="card-body">'
-            f'<h3>{title}</h3><p class="state {t}">{esc(status_text(job))}</p>'
+            f'<h3>{title}</h3><p class="state {t}">{doing(job) if t != "off" else ""}{esc(status_text(job))}</p>'
             f'{track(job, index, state)}<p class="meta">{"Clips" if kind == "clip" else "Story"} · {day(job)}{step}</p>'
             f'</div></a>{foot}</li>')
 
@@ -1076,7 +1130,8 @@ def job_page(job: Path) -> str:
             f'<header class="job-head"><h1>{esc(title)}</h1><p class="meta">{kind} · {esc(job.name)}'
             + (f" · Topic score {score}%" if (score := p.viral(job)) is not None else "") + '</p></header>'
             f'<section class="panel status-card" aria-label="Progress">'
-            f'<ol class="steps {t}" aria-label="{step_text(job, index)}">{steps}</ol><p class="status {t}">{line}</p>'
+            f'<ol class="steps {t}" aria-label="{step_text(job, index)}">{steps}</ol>'
+            f'<p class="status {t}">{doing(job) if t != "off" else ""}{line}</p>{bar(job) if t != "off" else ""}'
             + ('<p class="hint">Retry runs this step again and keeps the finished work. If it fails the same way twice, '
                'Reject the job and start the topic again.</p>' if retry else "")
             + (f'<div class="actions">{"".join(actions)}</div>' if actions else "") + "</section>")

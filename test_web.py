@@ -224,6 +224,32 @@ def test_images_show_while_drawing():
         assert f"/files/{job.name}/scenes/01.png" in body and "Not drawn yet." in body and "Redo image" not in body
 
 
+def test_progress_and_spinner():
+    # Each unfinished video shows its rough %, and a spinner only while it is working (not while it waits its turn).
+    with dashboard() as (call, started, port):
+        job = new_job("half drawn")
+        set_status(job, "script_ok")
+        (job / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
+        (job / "scenes").mkdir()
+        for n in range(1, 4):
+            (job / "scenes" / f"{n:02d}.png").write_bytes(b"png")
+        assert web.progress(job) == 15 + 45 * 3 // len(GOOD["scenes"])
+        runner.BUSY.add(job.name)
+        try:
+            runner.log(job, "Image 3/6 done")
+            page = call("GET", f"/job/{job.name}")[1].decode()
+            home = call("GET", "/")[1].decode()
+            runner.log(job, "Waiting for another video's images to finish…")
+            waiting = call("GET", f"/job/{job.name}")[1].decode()
+        finally:
+            runner.BUSY.discard(job.name)
+        pct = f"{web.progress(job)}%"
+        assert 'class="spin"' in page and pct in page and '<progress class="bar"' in page and pct in home
+        assert 'class="spin"' not in waiting and pct in waiting
+        set_status(job, "rendered")
+        assert web.progress(job) == 100 and "%</span>" not in web.doing(job)
+
+
 def test_second_server_cannot_share_port():
     a = web.make_server(0)
     try:
