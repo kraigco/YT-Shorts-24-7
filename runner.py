@@ -151,7 +151,8 @@ def advance(job: Path) -> None:
                 start(_narrate_early, job)  # TTS (~45 s CPU) runs while the images generate
                 say(f"{len(p._scenes(job)['scenes'])} scenes ready")
             elif action == "make_images":
-                say("Generating scene images with Cloudflare…")
+                say({"pc": "Drawing scene images on this PC (about 90 s each)…", "cloud": "Generating scene images with "
+                     "Cloudflare…"}.get(p.image_mode(), "Drawing scene images (this PC while you're here, else Cloudflare)…"))
                 gen_images(job / "scenes.json", on_image=lambda done, total, n: say(f"Image {done}/{total} done"))
             elif action == "await_images":
                 log(job, "Images ready")
