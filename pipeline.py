@@ -490,7 +490,6 @@ def build_render_args(job: Path, clips: list[Path], clip_seconds: int, task_id: 
             "--video-aspect", "9:16",
             "--video-clip-duration", str(clip_seconds),
             "--custom-audio-file", str(job / "narration.wav"),
-            "--subtitle-enabled",
             "--task-id", task_id]
     bgm = bgm_file(job)
     return args + (["--bgm-file", bgm] if bgm else ["--bgm-type", "none"])
@@ -534,7 +533,7 @@ def render(job: Path, on_step=None, cancelled=None) -> Path:
         except BaseException:
             pool.shutdown(cancel_futures=True)  # queued clips never start; running ones end in seconds
             raise
-    say("Rendering with MoneyPrinterTurbo (subtitles + music), a few minutes…")
+    say("Rendering with MoneyPrinterTurbo (music), a few minutes…")
     mpt_home = ROOT / os.environ["MPT_HOME"]
     proc = run_cmd(
         # clip limit above the longest scene, so mpt never trims a scene clip
@@ -546,7 +545,7 @@ def render(job: Path, on_step=None, cancelled=None) -> Path:
         raise RuntimeError("\n".join(proc.stderr.splitlines()[-20:]))
     result = json.loads(proc.stdout.strip().splitlines()[-1])["result"]
     out = job / "video.mp4"
-    shutil.copyfile(mpt_home / result["videos"][0], out)
+    burn_captions(job, mpt_home / result["videos"][0], say, cancelled)
     return out
 
 
@@ -668,3 +667,146 @@ def next_action(job: Path) -> str:
         return "await_images"
     return {"drafted": "await_script", "images_ok": "render", "rendered": "await_post",
             "clips_ready": "await_clips"}.get(status, "none")
+
+
+# Captions: the narration word by word, burned onto every story video (MoneyPrinterTurbo's own are off).
+CAPTIONS_HEAD = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, \
+StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Word,Arial Black,95,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,8,4,5,60,60,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+CAPTION_AT = r"{\pos(540,1190)\blur1}"  # 62% down: clear of the title and YouTube's buttons; blur softens the edges
+POP = r"{\fscx110\fscy110\t(0,80,\fscx100\fscy100)}"  # each new chunk pops in
+YELLOW, WHITE = r"{\c&H00E0FF&}", r"{\c&HFFFFFF&}"  # ASS colours are BGR
+LINGER = 0.5  # seconds a chunk stays up into a pause
+FIT = 16  # characters that fit one caption line, with room for the pop-in's 110%
+
+
+def _spread(words: list[str], start: float, end: float) -> list[dict]:
+    """Times words back to back from start to end, each by its length."""
+    per_char, out = (end - start) / sum(len(x) for x in words), []
+    for x in words:
+        out.append({"start": start, "end": start + per_char * len(x), "word": x})
+        start = out[-1]["end"]
+    return out
+
+
+def _key(word: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", word.lower())
+
+
+def align_words(words: list[str], heard: list[dict], total: float) -> list[dict]:
+    """The script's words timed by Whisper's (heard), so captions spell names as written. A misheard stretch keeps
+    its time; words Whisper missed share the gap between their neighbours (all of 0..total if it heard nothing)."""
+    timed: list = [None] * len(words)
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
+            None, [_key(x) for x in words], [_key(h["word"]) for h in heard], autojunk=False).get_opcodes():
+        if tag == "equal" or tag == "replace" and i2 - i1 == j2 - j1:
+            timed[i1:i2] = [{"start": h["start"], "end": h["end"], "word": x}
+                            for x, h in zip(words[i1:i2], heard[j1:j2])]
+        elif tag == "replace":
+            timed[i1:i2] = _spread(words[i1:i2], heard[j1]["start"], heard[j2 - 1]["end"])
+    i = 0
+    while i < len(words):  # fill each run of missed words
+        j = i
+        while j < len(words) and timed[j] is None:
+            j += 1
+        if j > i:
+            timed[i:j] = _spread(words[i:j], timed[i - 1]["end"] if i else 0.0,
+                                 timed[j]["start"] if j < len(words) else total)
+        i = j + 1
+    return timed
+
+
+def heard_words(wav: Path, cancelled=None) -> list[dict]:
+    """Whisper's word timings for the narration, on clip mode's CPU model."""
+    import clips  # not at the top: clips imports this module
+    segments, _ = clips.whisper().transcribe(str(wav), word_timestamps=True)
+    words = []
+    for s in segments:
+        if cancelled and cancelled():
+            raise Cancelled("cancelled")
+        words += [{"start": x.start, "end": x.end, "word": x.word.strip()} for x in s.words or []]
+    return words
+
+
+def caption_chunks(words: list[dict]) -> list[list[dict]]:
+    """1-3 words on screen: a new chunk after punctuation, and a longer phrase split evenly (4 = 2 + 2, not 3 + 1)."""
+    chunks, phrase = [], []
+    for i, x in enumerate(words):
+        phrase.append(x)
+        if re.search(r"[.,!?:;…—][\"'”’)]*$", x["word"]) or i == len(words) - 1:
+            n = -(-len(phrase) // 3)
+            chunks += [phrase[len(phrase) * k // n:len(phrase) * (k + 1) // n] for k in range(n)]
+            phrase = []
+    return chunks
+
+
+def _seps(words: list[str]) -> list[str]:
+    """What follows each word: one line break where a too-wide chunk splits most evenly. Ours, as libass's own
+    wrapping would re-flow the line mid pop-in."""
+    seps = [" "] * (len(words) - 1) + [""]
+    if len(words) > 1 and len(" ".join(words)) > FIT:  # ponytail: counts characters, not pixels
+        k = min(range(1, len(words)), key=lambda k: max(len(" ".join(words[:k])), len(" ".join(words[k:]))))
+        seps[k - 1] = r"\N"
+    return seps
+
+
+def captions_ass(chunks: list[list[dict]]) -> str:
+    """One event per spoken word: its chunk in white with that word in yellow. A chunk pops in and stays up until
+    the next one, at most LINGER s past its last word."""
+    from clips import ass_time  # not at the top: clips imports this module
+    events = []
+    for c, nxt in zip(chunks, chunks[1:] + [None]):
+        # escaped: braces can't open a tag, and a word joiner keeps a backslash from starting \N
+        words = [x["word"].upper().replace("\\", "\\" + chr(0x2060)).replace("{", r"\{").replace("}", r"\}")
+                 for x in c]
+        seps, end, pop = _seps([x["word"] for x in c]), c[-1]["end"] + LINGER, POP
+        if nxt:
+            end = min(end, nxt[0]["start"])  # never overlaps the next chunk: libass would stack them
+        for k, x in enumerate(c):
+            stop = c[k + 1]["start"] if k + 1 < len(c) else end
+            if stop > x["start"]:
+                text = "".join((YELLOW + w + WHITE if j == k else w) + s
+                               for j, (w, s) in enumerate(zip(words, seps)))
+                events.append(f"Dialogue: 0,{ass_time(x['start'])},{ass_time(stop)},Word,,0,0,0,,"
+                              f"{CAPTION_AT}{pop}{text}\n")
+                pop = ""
+    return CAPTIONS_HEAD + "".join(events)
+
+
+def burn_captions(job: Path, video: Path, say, cancelled=None) -> None:
+    """video (MoneyPrinterTurbo's) with the narration's captions burned in → video.mp4, audio copied. Whisper times
+    the approved script's words; if it fails they are spread over the narration by length."""
+    wav = job / "narration.wav"
+    say("Timing captions with Whisper (CPU)…")
+    try:
+        heard = heard_words(wav, cancelled)
+    except Cancelled:
+        raise
+    except Exception as e:  # every video gets captions, if need be timed by word length
+        say(f"Whisper failed ({e}); captions timed by word length")
+        heard = []
+    subs = job / "captions.ass"
+    subs.write_text(captions_ass(caption_chunks(align_words(narration_text(job).split(), heard, wav_seconds(wav)))),
+                    encoding="utf-8")
+    say("Burning in captions…")
+    part = job / "video.part.mp4"  # a killed ffmpeg must not leave a file that looks finished
+    proc = run_cmd(["ffmpeg", "-loglevel", "error", "-y", "-i", str(video),
+                    "-vf", f"subtitles={subs.name}",  # relative (cwd=job): no Windows drive colon to escape
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+                    "-c:a", "copy", "-movflags", "+faststart", part.name],
+                   cancelled, cwd=job, text=True, encoding="utf-8", errors="replace")
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg failed: {proc.stderr.strip()[-500:]}")
+    os.replace(part, job / "video.mp4")

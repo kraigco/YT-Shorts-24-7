@@ -134,6 +134,7 @@ def test_render_args_spaces():
     assert a[a.index("--custom-audio-file") + 1] == str(job / "narration.wav")
     assert a[a.index("--video-clip-duration") + 1] == "7"
     assert a[a.index("--video-aspect") + 1] == "9:16"  # mpt 1.3.9 rejects "portrait"
+    assert "--subtitle-enabled" not in a  # burn_captions adds ours
 
 
 def test_scene_durations():
@@ -631,6 +632,113 @@ def test_ad_flags():
     assert ad_flags("Nine hikers died on Dyatlov Pass. Their tent in Sussex was cut open; a heroine's method.") == []
     assert ad_flags("Blood soaked the floor. The corpse was MUTILATED, blood dried, and he killed himself.") == [
         "blood", "corpse", "mutilated", "killed himself"]
+
+
+def _w(start, end, word):
+    return {"start": start, "end": end, "word": word}
+
+
+def _times(words):
+    return [(round(x["start"], 3), round(x["end"], 3)) for x in words]
+
+
+def test_align_words_keeps_the_script_spelling():
+    script = "Dyatlov Pass, nine hikers vanished.".split()
+    heard = [_w(0.5, 0.7, "the"), _w(0.7, 0.9, "at"), _w(0.9, 1.3, "love"), _w(1.3, 1.7, "Pass,"),
+             _w(1.8, 2.1, "nine"), _w(3.0, 3.6, "vanished.")]  # the name misheard, "hikers" missed
+    got = align_words(script, heard, 4.0)
+    assert [x["word"] for x in got] == script
+    assert _times(got) == [(0.5, 1.3), (1.3, 1.7), (1.8, 2.1), (2.1, 3.0), (3.0, 3.6)]  # missed: between neighbours
+    one = align_words(["Siobhan", "ran."], [_w(0.2, 0.6, " Shivon"), _w(0.6, 0.9, " ran")], 1.0)
+    assert [(x["start"], x["word"]) for x in one] == [(0.2, "Siobhan"), (0.6, "ran.")]
+    edges = align_words(["So", "it", "ends"], [_w(1.0, 1.5, "it")], 3.0)  # missed at the start and the end
+    assert _times(edges) == [(0.0, 1.0), (1.0, 1.5), (1.5, 3.0)]
+
+
+def test_align_words_without_whisper_spreads_by_length():
+    assert _times(align_words(["a", "bbb", "cccc"], [], 8.0)) == [(0.0, 1.0), (1.0, 4.0), (4.0, 8.0)]
+
+
+def test_heard_words():
+    import clips
+    from types import SimpleNamespace as NS
+    class Fake:
+        def transcribe(self, path, **kw):
+            self.path, self.kw = path, kw
+            return iter([NS(words=[NS(start=0.1, end=0.4, word=" Hi"), NS(start=0.4, end=0.9, word=" there.")]),
+                         NS(words=None)]), NS(duration=1.0)
+    orig, clips._whisper = clips._whisper, Fake()
+    try:
+        assert heard_words(Path("n.wav")) == [_w(0.1, 0.4, "Hi"), _w(0.4, 0.9, "there.")]
+        assert clips._whisper.path == "n.wav" and clips._whisper.kw["word_timestamps"]
+        try: heard_words(Path("n.wav"), cancelled=lambda: True); assert False
+        except Cancelled: pass
+    finally:
+        clips._whisper = orig
+
+
+def test_caption_chunks():
+    text = "In 1959, nine hikers left camp. Why? The tent was cut open from inside. Nobody knows why"
+    chunks = caption_chunks([_w(i, i + 1, t) for i, t in enumerate(text.split())])
+    assert [" ".join(x["word"] for x in c) for c in chunks] == [
+        "In 1959,", "nine hikers", "left camp.", "Why?",  # 4 words split 2 + 2, never 3 + 1
+        "The tent", "was cut", "open from inside.", "Nobody knows why"]
+    assert caption_chunks([]) == []
+
+
+def test_captions_ass_highlights_the_spoken_word():
+    text = captions_ass([[_w(0.0, 0.4, "Hi{\\b1}"), _w(0.5, 1.0, "there,")], [_w(2.0, 2.5, "you.")]])
+    events = [l.split(",", 9) for l in text.splitlines() if l.startswith("Dialogue:")]
+    assert [(e[1], e[2]) for e in events] == [("0:00:00.00", "0:00:00.50"), ("0:00:00.50", "0:00:01.50"),
+                                           ("0:00:02.00", "0:00:03.00")]  # lingers 0.5 s, never overlaps
+    hi = "HI\\{\\" + chr(0x2060) + "B1\\}"  # braces escaped, the backslash can't start a tag or \N
+    yellow = lambda word: "{\\c&H00E0FF&}" + word + "{\\c&HFFFFFF&}"
+    assert events[0][9].endswith(yellow(hi) + " THERE,") and events[1][9].endswith(hi + " " + yellow("THERE,"))
+    assert events[2][9].endswith(yellow("YOU."))
+    assert ["\\t(" in e[9] for e in events] == [True, False, True]  # pop in once per chunk
+    assert all(e[3] == "Word" and "\\pos(540," in e[9] for e in events)
+    assert "PlayResY: 1920" in text and "Style: Word,Arial Black," in text
+    # A wide chunk gets our own line break: libass's wrapping (now off) re-flowed it mid pop-in.
+    import re
+    wide = captions_ass([[_w(0, 1, "family"), _w(1, 2, "members"), _w(2, 3, "suffered.")]])
+    assert [re.sub(r"{[^}]*}", "", l.split(",", 9)[9]) for l in wide.splitlines() if l.startswith("Dialogue:")] == [
+        "FAMILY MEMBERS\\NSUFFERED."] * 3 and "WrapStyle: 2" in wide
+
+
+def test_burn_captions():
+    import subprocess, tempfile, wave, clips
+    job = Path(tempfile.mkdtemp())
+    (job / "scenes.json").write_text(json.dumps({**GOOD, "scenes": [{"narration": "Hello there, friend.",
+                                                                     "image_prompt": "p"}]}))
+    with wave.open(str(job / "narration.wav"), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(b"\0\0" * 16000)
+    src = job / "mpt.mp4"  # what MoneyPrinterTurbo made
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=navy:s=1080x1920:d=2:r=30",
+                    "-f", "lavfi", "-i", "sine=d=2", "-shortest", "-pix_fmt", "yuv420p", str(src)], check=True)
+    def probe(path):
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name,width:"
+                              "format=duration", "-of", "json", str(path)], capture_output=True, text=True).stdout
+        data = json.loads(out)
+        return float(data["format"]["duration"]), [(s["codec_type"], s["codec_name"]) for s in data["streams"]]
+    def brightest(path):  # brightest pixel in the caption band
+        return max(subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", "1", "-i", str(path), "-frames:v", "1",
+                                   "-vf", "crop=1080:300:0:1040,format=gray", "-f", "rawvideo", "-"],
+                                  capture_output=True, check=True).stdout)
+    class Broken:
+        def transcribe(self, *a, **kw):
+            raise RuntimeError("no model")
+    orig, clips._whisper, steps = clips._whisper, Broken(), []
+    try:
+        burn_captions(job, src, steps.append)
+    finally:
+        clips._whisper = orig
+    out = job / "video.mp4"
+    (seconds, streams), (want, src_streams) = probe(out), probe(src)
+    assert abs(seconds - want) < 0.05 and streams == src_streams, (seconds, streams)  # audio copied as is
+    assert brightest(src) < 100 < 200 < brightest(out)  # white text on navy
+    subs = (job / "captions.ass").read_text(encoding="utf-8")
+    assert "HELLO" in subs and "FRIEND." in subs and "0:00:00.00" in subs  # Whisper failed: spread over the 2 s
+    assert any("Whisper" in s for s in steps) and not list(job.glob("*.part.mp4"))
 
 
 if __name__ == "__main__":
