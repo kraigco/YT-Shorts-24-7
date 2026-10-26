@@ -135,6 +135,10 @@ DESCRIPTION_RULES = """YouTube search reads it, so write 150 to 250 words in 3 o
   the place) only where they read naturally; say "legend says" for anything unproven. End with a short question
   viewers will want to answer in the comments"""
 
+TITLE_RULES = """a title under 60 characters that starts with the name people search for (the place, person, ship or
+  event) and adds a curiosity hook the video pays off; no clickbait, all caps, emojis or hype words like amazing,
+  incredible, insane or shocking"""
+
 # Background music moods and the stories each fits; tools/music.py makes the tracks, named <mood>_NN.mp3.
 MOODS = {"eerie": "horror, ghosts, curses, folklore creatures", "mystery": "vanishings and the unexplained",
          "tense": "danger, a chase, a race against time", "sad": "tragedy and loss",
@@ -153,9 +157,7 @@ do, in plain physical words (height, build, head or no head, eyes, wings, skin o
 same way in every scene it appears in. It must never look like a cat, dog, owl or other ordinary animal, or cute,
 unless the accounts say so.
 Also write, all in American English for """ + AUDIENCE + """:
-- a title under 60 characters that starts with the name people search for (the place, person, ship or event)
-  and adds a curiosity hook the video pays off; no clickbait, all caps, emojis or hype words like amazing,
-  incredible, insane or shocking;
+- """ + TITLE_RULES + """;
 - a caption: the post's description. """ + DESCRIPTION_RULES + """;
 - 3 to 5 hashtags without the # sign: the story's name first, then its place or state, then broad ones these
   viewers follow and search (like cryptids, folklore, mystery);
@@ -804,6 +806,9 @@ def viral(job: Path) -> int | None:
 
 
 CTA = re.compile(r"\b(follow|subscribe)\b", re.IGNORECASE)
+# What each viral check's Rework redoes, in viral_checks' order. Ad words go to the script: remaking from it
+# writes a new title and description too.
+CHECK_PARTS = ("script", "script", "description", "script", "script", "title", "script")
 
 
 def viral_checks(job: Path) -> list[tuple[bool, str]]:
@@ -872,6 +877,40 @@ def write_description(job: Path) -> str:
     data.pop("description", None)
     (job / "scenes.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     return text
+
+
+REWORK_TITLE = """Write a new title for this Short, in American English for """ + AUDIENCE + """: """ + TITLE_RULES + """.
+The current title "{title}" needs these fixes:
+{fixes}
+Return only the title.
+
+Script:
+{script}"""
+
+
+def rework_title(job: Path) -> str:
+    """A new title fixing the failing title checks (a viral check's Rework); saved in place of the old one."""
+    data = _scenes(job)
+    fixes = "\n".join(f"- {msg}" for ok, msg in title_checks(data["title"]) if not ok)
+    raw = gemini(REWORK_TITLE.format(title=data["title"], fixes=fixes, script=narration_text(job)))
+    title = " ".join(raw.strip().splitlines()[0].strip(' "“”').split())[:100]
+    if not title:
+        raise ValueError("Gemini returned no title")
+    data["title"] = title
+    (job / "scenes.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    return title
+
+
+def rework_script(job: Path) -> str:
+    """The script rewritten to fix the failing script checks (a viral check's Rework), keeping its story and facts,
+    by the rules it was first written to. Saving it and remaking the video is the caller's."""
+    script = (job / "script.txt").read_text(encoding="utf-8") if (job / "script.txt").exists() else narration_text(job)
+    topic = (job / "topic.txt").read_text(encoding="utf-8") if (job / "topic.txt").exists() else post_title(job)
+    fixes = "\n".join(f"- {msg}" for (ok, msg), part in zip(viral_checks(job), CHECK_PARTS)
+                      if not ok and part == "script")
+    return gemini(f"Rewrite this script, keeping its story and facts, to fix these review notes:\n{fixes}\n\n"
+                  f"Script:\n{script}\n\nThe rewrite follows every rule of the original brief:\n"
+                  + SCRIPT_PROMPT.format(topic=topic, hook=random.choice(HOOKS))).strip()
 
 
 def caption(job: Path) -> str:

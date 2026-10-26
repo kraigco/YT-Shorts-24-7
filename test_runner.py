@@ -117,6 +117,32 @@ def test_rewrite_description():
         runner.p.write_description = orig
 
 
+def test_rework():
+    # Rework: a title is fixed in place; a script fix makes the video again from the new script, but only once
+    # Gemini has written it, so a failure leaves the finished video as it was.
+    job, made = tmp_job("rendered"), []
+    (job / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
+    (job / "script.txt").write_text("Old words.", encoding="utf-8")
+    (job / "video.mp4").write_bytes(b"v")
+    orig = (runner.p.rework_title, runner.p.rework_script, runner.advance)
+    def down(j):
+        raise QuotaError("Gemini free-tier quota hit")
+    runner.p.rework_title, runner.p.rework_script = lambda j: made.append("title"), down
+    runner.advance = lambda j: made.append(get_status(j))
+    try:
+        runner.rework(job, "title")
+        assert made == ["title"] and get_status(job) == "rendered"
+        runner.rework(job, "script")
+        assert "Couldn't rework the script: Gemini free-tier quota hit" in runner.read_note(job)
+        assert made == ["title"] and get_status(job) == "rendered" and (job / "video.mp4").exists()
+        runner.p.rework_script = lambda j: "New words."
+        runner.rework(job, "script")
+        assert made == ["title", "script_ok"] and (job / "script.txt").read_text(encoding="utf-8") == "New words."
+        assert not any((job / f).exists() for f in ("scenes.json", "video.mp4"))
+    finally:
+        runner.p.rework_title, runner.p.rework_script, runner.advance = orig
+
+
 def test_upload_to_youtube():
     import sys, types
     fake, calls = types.ModuleType("uploader"), []

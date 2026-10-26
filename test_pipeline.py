@@ -64,6 +64,7 @@ def test_viral_check():
         (job / "scenes.json").write_text(scenes(story, "Flannan Isles: three keepers vanished in 1900"))
         checks = viral_checks(job)
         assert len(checks) == 7 and all(ok for ok, _ in checks), checks
+        assert len(CHECK_PARTS) == len(checks)  # each check's Rework knows what to redo
         assert viral_score(job) == 85  # half the topic's 70, half every check passing
         bad = ("Have you ever wondered about a strange place where blood was everywhere and nobody knew why it "
                "happened at all? Nobody knows.")
@@ -71,6 +72,30 @@ def test_viral_check():
         assert [ok for ok, _ in viral_checks(job)] == [False] * 7 and viral_score(job) == 35  # name past 120 chars
         (job / "viral.txt").unlink()
         assert viral_score(job) == 0  # no topic score: the checks alone
+
+
+def test_rework_fixes_only_what_failed():
+    # Rework hands Gemini the failing checks' notes for that part, with the rules the part was first written to.
+    import tempfile, pipeline
+    with tempfile.TemporaryDirectory() as d:
+        job = Path(d)
+        (job / "topic.txt").write_text("Mothman: red eyes over Point Pleasant", encoding="utf-8")
+        script = "Have you ever seen red eyes glowing at night on a lonely road? They watched. Follow for more."
+        (job / "script.txt").write_text(script, encoding="utf-8")
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "title": "THIS IS INSANE", "caption": "Mothman, 1966.",
+                                                     "scenes": [{"narration": script, "image_prompt": "p"}]}))
+        prompts, orig = [], pipeline.gemini
+        pipeline.gemini = lambda prompt, json_mode=False: prompts.append(prompt) or ' "Mothman: The Red Eyes" \n'
+        try:
+            assert rework_title(job) == "Mothman: The Red Eyes" == post_title(job)  # saved in place
+            assert "Hype words read as clickbait: insane" in prompts[0] and "under 60 characters" in prompts[0]
+            pipeline.gemini = lambda prompt, json_mode=False: prompts.append(prompt) or " Mothman watched. Follow. "
+            assert rework_script(job) == "Mothman watched. Follow."
+        finally:
+            pipeline.gemini = orig
+        for note in ("aim under 15", "Say “Mothman” in the first two sentences", "120-145 word", script):
+            assert note in prompts[1], note
+        assert "checks pass" not in prompts[1] and "description" not in prompts[1]  # only the script's own notes
 
 
 def test_run_cmd_output():

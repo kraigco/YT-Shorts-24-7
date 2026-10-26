@@ -22,6 +22,7 @@ ALLOWED: dict[str, set[str]] = {
     "regen": {"script_ok", "rendered"}, "approve_images": {"script_ok"},
     "rerender": {"rendered"}, "revise_script": {"rendered"}, "save_post": {"rendered"}, "thumbnail": {"rendered", "done"},
     "restyle": {"rendered"}, "youtube": {"rendered"}, "describe": {"rendered"},
+    "rework": {"rendered"},
     "drop": {"clips_ready"}, "repick": {"clips_ready"},
     "posted": {"rendered", "clips_ready"},
     "reject": {"drafted", "script_ok", "images_ok", "rendered", "clipping", "clips_ready"},
@@ -37,6 +38,8 @@ _drawing = threading.Lock()  # one job draws its images at a time: it then rende
 _waiting: dict[str, tuple] = {}  # jobs waiting to draw: name -> (viral score, -arrival); guarded by _lock
 NOTE_LIMIT = 1500
 SCHEDULER_INTERVAL = 30  # seconds between scheduler checks
+STALE = "rerender"  # marker file: an image or the music changed after the video was made
+REMADE = ("scenes.json", "scenes", "narration.wav", "narration.tmp.wav", "clips", "video.mp4", "caption.txt", STALE)
 CANCELLED_NOTE = "Cancelled. Press Retry to pick up where it stopped, or Reject."
 SUGGESTING = threading.Event()  # set while Gemini suggests topics; one request at a time
 SUGGEST_ERROR: list[str] = []  # the last suggestion failure, until the home page shows it
@@ -416,6 +419,39 @@ def describe_post(job: Path) -> None:
         log(job, f"Couldn't rewrite the description: {e}")
     finally:
         _release(job)
+
+
+def unmake(job: Path) -> None:
+    """Deletes everything made from the script (scenes, images, voice, video), so advance makes it all again."""
+    for path in (job / name for name in REMADE):
+        shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
+
+
+def rework(job: Path, part: str) -> None:
+    """A failing viral check's Rework button, in the background: Gemini fixes the title or description in place, or
+    rewrites the script and the video is made again from it. The finished video stays until Gemini has answered."""
+    if not _claim(job):
+        return
+    remake = False
+    try:
+        note(job, "")
+        log(job, f"Reworking the {part} with Gemini…")
+        if part == "script":
+            (job / "script.txt").write_text(p.rework_script(job), encoding="utf-8")
+            unmake(job)
+            p.set_status(job, "script_ok")
+            remake = True
+        else:
+            p.rework_title(job) if part == "title" else p.write_description(job)
+            _phone_copy(job)
+        log(job, f"Reworked the {part}")
+    except Exception as e:  # quota, network: everything stays as it was
+        note(job, f"Couldn't rework the {part}: {e}")
+        log(job, f"Couldn't rework the {part}: {e}")
+    finally:
+        _release(job)
+    if remake:
+        advance(job)  # scenes, images, voice and video from the new script
 
 
 def upload_youtube(job: Path) -> None:

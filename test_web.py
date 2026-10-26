@@ -878,6 +878,12 @@ def test_review_and_revise_at_the_end():
         assert scenes()["title"] == "New title" and scenes()["description"]  # blanks are never saved
         call("POST", f"/job/{job.name}/describe", {})
         assert started[-1] == (runner.describe_post, job)  # Rewrite description: Gemini, in the background
+        # Each failing viral check has a Rework button for its part; a made-up part does nothing.
+        assert f'action="/job/{job.name}/rework"' in page and 'name="part" value="title"' in page
+        call("POST", f"/job/{job.name}/rework", {"part": "title"})
+        assert started[-1] == (runner.rework, job, "title")
+        call("POST", f"/job/{job.name}/rework", {"part": "video"})
+        assert started[-1] == (runner.rework, job, "title")
         started.clear()
         assert "/rerender" not in call("GET", f"/job/{job.name}")[1].decode()
         # Redone images wait for one Re-render, however many there are.

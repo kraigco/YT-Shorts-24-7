@@ -13,7 +13,6 @@ import mimetypes
 import os
 import re
 import secrets
-import shutil
 import sys
 import threading
 import time
@@ -48,8 +47,7 @@ STALE_TOPICS = ("A run took topics since you opened this page — your text is b
                 "check it and save again.")
 NEXT_STATUS = {"approve_script": "script_ok", "approve_images": "images_ok", "repick": "clipping",
                "posted": "done", "reject": "rejected", "rerender": "images_ok", "revise_script": "script_ok"}
-STALE = "rerender"  # marker file: an image or the music changed after the video was made
-REMADE = ("scenes.json", "scenes", "narration.wav", "narration.tmp.wav", "clips", "video.mp4", "caption.txt", STALE)
+STALE = runner.STALE
 # No scripts at all, and no framing, so another site can't overlay the buttons (clickjacking).
 # The one script a page may run: the Copy buttons. The CSP pins it by hash, so nothing else, injected or not, runs.
 COPY_JS = ('document.addEventListener("click",function(e){var b=e.target.closest("[data-copy]");if(!b)return;'
@@ -317,6 +315,7 @@ button.small { min-height: 30px; padding: 0 12px; font-size: 13px; }
 .checks li::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--green);
                      transform: translateY(-1px); }
 .checks li.fix { color: #f8dcb0; } .checks li.fix::before { background: var(--amber); }
+.checks li form { margin-left: auto; flex: none; }
 .queue + .hint { padding: 6px 8px 0; }
 .edit { margin-top: 10px; }
 .edit > summary { display: inline-flex; align-items: center; min-height: 36px; cursor: pointer; list-style: none;
@@ -1008,9 +1007,14 @@ def viral_panel(job: Path) -> str:
     """The finished Short's chance before posting: the topic's score and the checks a creator can still fix."""
     how = ("Half the topic's score when it started, half these checks." if p.viral(job) is not None else
            "These checks alone: this topic started without a score.")
+    rows = "".join(f'<li>{esc(msg)}</li>' if ok else
+                   f'<li class=fix>{esc(msg)}<form method="post" action="/job/{job.name}/rework">'
+                   f'<input type="hidden" name="part" value="{part}"><button class="small">Rework {part}</button></form></li>'
+                   for (ok, msg), part in zip(p.viral_checks(job), p.CHECK_PARTS))
     return (f'<section class="panel viral"><h2>Viral check <span class="score">{p.viral_score(job)}%</span></h2>'
             f'<p class="hint">A guess before posting. {how} The real numbers come from YouTube Studio once '
-            f'it is up.</p>{check_list(p.viral_checks(job))}</section>')
+            'it is up. Rework fixes a check with Gemini: the title and description in seconds; the script remakes '
+            f'the video from it, in a few minutes.</p><ul class="checks">{rows}</ul></section>')
 
 
 def ad_check(*texts: str) -> str:
@@ -1166,8 +1170,7 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
             return
         (job / "script.txt").write_text(script, encoding="utf-8")
     if action == "revise_script":  # Remake: everything after the script is made again from it
-        for path in (job / name for name in REMADE):
-            shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
+        runner.unmake(job)
     if action == "regen":
         n = form.get("n", "")
         if n.isdecimal() and 1 <= int(n) <= len(p._scenes(job)["scenes"]):
@@ -1200,6 +1203,8 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
         runner._save_scenes(job, data)
     if action == "describe":
         runner.start(runner.describe_post, job)  # Gemini takes seconds: the page shows it working
+    if action == "rework" and form.get("part") in p.CHECK_PARTS:
+        runner.start(runner.rework, job, form["part"])
     if action == "drop":
         n = form.get("n", "")
         if n.isdecimal() and 1 <= int(n) <= len(clips.moments(job)):
