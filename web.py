@@ -41,7 +41,7 @@ CLIP_REMINDER = ("Before posting: turn on Paid promotion (YouTube) or Branded co
                  "follow the campaign's rules, then submit each post link to the campaign. Post them from a separate "
                  "account, never your story channel: clips of someone else's video count as reused content, which "
                  "can cost a channel its monetization.")
-STALE_TOPICS = ("The daily run took a topic since you opened this page — your text is below; "
+STALE_TOPICS = ("A run took topics since you opened this page — your text is below; "
                 "check it and save again.")
 NEXT_STATUS = {"approve_script": "script_ok", "approve_images": "images_ok", "repick": "clipping",
                "posted": "done", "reject": "rejected", "rerender": "images_ok", "revise_script": "script_ok"}
@@ -606,7 +606,7 @@ def queue(topics: str, daily: str) -> str:
     for n, line in enumerate(lines[:8]):
         m = re.search(r"\s*\[(\d{1,3})% viral\]$", line)
         title, _, hook = (line[:m.start()] if m else line).partition(": ")
-        when = (f'<div class="when"><span>Starts by itself at {daily}</span><form method="post" action="/topics/start">'
+        when = (f'<div class="when"><span>Starts by itself Sunday at {daily}</span><form method="post" action="/topics/start">'
                 f'<input type="hidden" name="version" value="{fingerprint(topics)}">'
                 '<button class="primary small">Start now</button></form></div>') if n == 0 else ""
         score = (f'<span class="score" title="Gemini\'s guess blended with Wikipedia lookups, not a promise">'
@@ -632,10 +632,11 @@ def topics_panel(unsaved: str | None, nudge: bool = False) -> str:
              '<p class="hint after">Suggest asks Gemini for fresh true stories, best first, in a few seconds. '
              'The % blends its guess with how often people look each story up on Wikipedia. Not a promise.</p>')
     return (f'<section class="panel" id="topics" aria-labelledby="h-topics"><h2 id="h-topics">Up next</h2>'
-            f'<p class="hint">Each day at {daily} the first topic starts by itself.</p>{notes}{queue(topics, daily)}'
+            f'<p class="hint">Every Sunday at {daily} the first {runner.WEEKLY} topics start by themselves, one for '
+            f'each day of the week; Gemini adds more first if the list is short.</p>{notes}{queue(topics, daily)}'
             f'<form method="post" action="/topics"><input type="hidden" name="version" value="{fingerprint(topics)}">'
             f'<details class="edit"{editing}><summary>Edit list</summary>'
-            '<textarea name="topics" rows="10" aria-label="Daily topics, one per line">'
+            '<textarea name="topics" rows="10" aria-label="Topics, one per line">'
             f'{esc(topics if unsaved is None else unsaved)}</textarea>'
             '<div class="actions"><button>Save list</button></div></details>'
             f'<div class="actions"><button{" class=\"primary\"" if nudge and not topics.strip() else ""} '
@@ -722,8 +723,8 @@ def first_run() -> str:
             'It runs by itself to the finished video, captions and all, and stops once for you to watch, '
             'revise and post.</p>'
             f'<form method="post" action="/find"><button class="primary"{busy}>Find the best story in my niche</button>'
-            '</form><p class="hint">Or type a story or a theme above. Each day at the time in Up next, the first '
-            'topic in the list starts by itself.</p></section>')
+            '</form><p class="hint">Or type a story or a theme above. Every Sunday at the time in Up next, the '
+            f'first {runner.WEEKLY} topics in the list start by themselves.</p></section>')
 
 
 def niche_panel() -> str:

@@ -288,7 +288,7 @@ def test_stale_topics_form_not_saved():
         resp, body = call("POST", "/topics", {"topics": "A\nB\n<i>C</i>\n", "version": old})
         text = body.decode()
         assert resp.status == 409 and runner.TOPICS.read_text(encoding="utf-8") == "B\n"
-        assert "The daily run took a topic" in text and "A\nB\n&lt;i&gt;C&lt;/i&gt;" in text and "<i>C" not in text
+        assert "A run took topics" in text and "A\nB\n&lt;i&gt;C&lt;/i&gt;" in text and "<i>C" not in text
         resp, _ = call("POST", "/topics", {"topics": "B\nC\n", "version": version(body)})
         assert resp.status == 303 and runner.TOPICS.read_text(encoding="utf-8") == "B\nC\n"
 

@@ -9,7 +9,7 @@ import shutil
 import threading
 import time
 import traceback
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import clips
@@ -319,11 +319,31 @@ def resume_all() -> None:
             note(job, f"Skipped: {e}")
 
 
-def daily() -> None:
+WEEKLY = 7  # videos started each Sunday: one to schedule for each day of the week
+
+
+def batch_due(today: date, last: str) -> bool:
+    """True on the first daily run on or after Sunday that hasn't made this week's batch (last: its date), so a PC
+    that was off on Sunday makes it the next day it runs."""
+    sunday = today - timedelta(days=(today.weekday() + 1) % 7)
+    return last < f"{sunday:%Y-%m-%d}"
+
+
+def daily(today: date | None = None) -> None:
+    """Every day: finish unfinished jobs (e.g. ones a quota stopped). Sundays: start the week's videos, one after
+    another, asking Gemini for topics first if the list is short."""
     resume_all()
-    topic = pop_topic()
-    if topic:
-        advance(p.new_job(topic))
+    marker = p.JOBS / ".last_batch"
+    today = today or date.today()
+    if not batch_due(today, marker.read_text(encoding="utf-8").strip() if marker.exists() else ""):
+        return
+    marker.write_text(f"{today:%Y-%m-%d}", encoding="utf-8")  # first, so a crash can't make a second batch
+    for _ in range(3):  # each try adds about 5
+        if len(_lines(TOPICS)) >= WEEKLY:
+            break
+        _suggest()
+    for job in [p.new_job(t) for _ in range(WEEKLY) if (t := pop_topic())]:  # all on the dashboard at once
+        advance(job)
 
 
 def daily_due(now: datetime, last: str, daily_time: str) -> bool:

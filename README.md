@@ -2,7 +2,7 @@
 
 Turns a topic into a storytelling Short at $0 running cost, with your approval at every step:
 
-1. **Topic:** taken from `topics.txt` each day, or typed into the dashboard.
+1. **Topic:** 7 taken from `topics.txt` every Sunday, one Short for each day of the week, or typed into the dashboard.
 2. **Script:** written by Gemini. You approve or edit it.
 3. **Scene images:** 6–8 per video, from Cloudflare. You approve or redo each one.
 4. **Narration:** your cloned voice, made by PocketTTS on the CPU.
@@ -65,7 +65,7 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
 - **Start the dashboard:** double-click `run_web.vbs`. It runs with no console window and opens http://127.0.0.1:8765 in your browser; double-click it again any time to reopen the page. Output and errors go to `dashboard.log`. Set `DASHBOARD_PORT` in `.env` to use another port.
 - **Stop it:** double-click `stop_web.bat`. A running step stops too and resumes on the next start. (To watch the output in a console window instead of `dashboard.log`, run `wscript run_web.vbs console`.)
 - **To start it automatically at login,** press Win+R, type `shell:startup`, and put a shortcut to `run_web.vbs` in the folder that opens. No admin rights are needed, and unlike a scheduled task it has no 72-hour run limit.
-- **Topics:** start one now with the new-topic form on the dashboard, or add them to `topics.txt` (editable on the dashboard too), one per line. Once a day, at or after `DAILY_TIME`, the dashboard takes the next one. If the PC was off at that time, it catches up when the dashboard starts.
+- **Topics:** start one now with the new-topic form on the dashboard, or add them to `topics.txt` (editable on the dashboard too), one per line. Every Sunday, at or after `DAILY_TIME`, the dashboard takes the next 7 and makes them one after another, so you can schedule one upload for each day of the week; if the list has fewer than 7, Gemini suggests more first. If the PC was off on Sunday, it catches up the next day it runs. The other days, the same run only finishes jobs a limit stopped.
 - **Channel niche:** set it once under Up next (saved in `niche.txt`); Suggest and Find best only pick stories in it. Leave it empty for the default: true mysteries, legends and strange stories from history.
 - **Review each job on its page.** The home page is a board: **Your turn** (needs you), **Working** (running by itself) and **Done**. Click a card:
   - **A story runs by itself to the finished video:** script, scenes, images, voice and render, with no approvals on the way. The page shows progress; if a step fails, press Retry.
@@ -91,6 +91,6 @@ Ask Claude Code "make scene images for: <topic or script>". The `scene-images` s
 
 ## Free-tier limits
 
-- **Cloudflare:** 10,000 neurons a day, resetting at 00:00 UTC. That's about 60 images, and each video uses 6–8 plus any redos.
+- **Cloudflare:** 10,000 neurons a day, resetting at 00:00 UTC. That's about 60 images, and each video uses 6–8 plus any redos. A Sunday batch of 7 uses about 50, so a week with many redos finishes on Monday.
 - **Gemini:** limits are per Google project. Check them in AI Studio.
 - **If a limit is hit,** the job page says so. Press Retry after the reset, or the job resumes on the next daily run.
