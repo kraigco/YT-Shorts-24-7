@@ -5,15 +5,18 @@ and slow steps run in background threads.
 """
 import errno
 import hashlib
+import hmac
 import html
 import mimetypes
 import os
 import re
+import secrets
 import threading
 import time
 import urllib.parse
 import webbrowser
 from datetime import date
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -39,6 +42,47 @@ NEXT_STATUS = {"approve_script": "script_ok", "approve_images": "images_ok", "re
                "posted": "done", "reject": "rejected"}
 # No scripts at all, and no framing, so another site can't overlay the buttons (clickjacking).
 CSP = "default-src 'self'; style-src 'unsafe-inline'; script-src 'none'; frame-ancestors 'none'"
+SESSION_SECONDS = 30 * 24 * 3600
+LOGIN_DELAY = 1.0  # seconds each wrong password costs, one guess at a time for everyone
+_KEY = secrets.token_bytes(32)  # signs session cookies; a restart signs every device out
+_login_lock = threading.Lock()
+
+
+def public_host() -> str:
+    """The Tailscale Funnel name the dashboard answers to besides this PC, e.g. my-pc.tail1234.ts.net."""
+    return re.sub(r"^https?://", "", os.environ.get("PUBLIC_HOST", "").strip()).strip("/").lower()
+
+
+def check_access() -> None:
+    """Refuse to start with a public link and no real password: the dashboard deletes jobs and spends quotas."""
+    password = os.environ.get("DASHBOARD_PASSWORD", "")
+    if public_host() and not password:
+        raise SystemExit("PUBLIC_HOST is set but DASHBOARD_PASSWORD is empty: anyone with the link could use it.")
+    if password and len(password) < 12:
+        raise SystemExit("DASHBOARD_PASSWORD must be at least 12 characters.")
+
+
+def session(expiry: int) -> str:
+    """A session cookie value: when it ends, signed with this run's key."""
+    return f"{expiry}.{hmac.new(_KEY, str(expiry).encode(), 'sha256').hexdigest()}"
+
+
+def signed_in(cookies: str) -> bool:
+    try:
+        value = SimpleCookie(cookies)["sid"].value
+        expiry = int(value.split(".", 1)[0])
+    except (CookieError, KeyError, ValueError):
+        return False
+    return expiry > time.time() and hmac.compare_digest(value, session(expiry))
+
+
+def password_ok(given: str) -> bool:
+    # ponytail: one guess a second for the whole internet; a 12+ character password outlasts that for good
+    with _login_lock:
+        ok = hmac.compare_digest(given.encode(), os.environ.get("DASHBOARD_PASSWORD", "").encode())
+        if not ok:
+            time.sleep(LOGIN_DELAY)
+        return ok
 CSS = """
 :root {
   color-scheme: dark;
@@ -72,7 +116,7 @@ p { margin: 0; }
 .wrap { max-width: 1440px; margin: 0 auto; padding: 24px 24px 64px; }
 label { display: block; margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--muted); }
 :is(input, textarea, select, .checks) + label { margin-top: 14px; }
-input[type=text], textarea, select { width: 100%; font: inherit; color: var(--text); background: var(--rail);
+input:is([type=text], [type=password]), textarea, select { width: 100%; font: inherit; color: var(--text); background: var(--rail);
   border: 1px solid var(--line-strong); border-radius: 8px; padding: 9px 12px; caret-color: var(--amber); }
 textarea { resize: vertical; line-height: 1.55; }
 :is(input, textarea, select):hover { border-color: #46686a; }
@@ -118,6 +162,9 @@ h2 + .hint { margin-top: 4px; }
 .start label { margin: 0; font-size: 16px; color: var(--text); white-space: nowrap; }
 .start input { flex: 1; min-width: 0; }
 .start-note { margin: -8px 0 20px; }
+.login { max-width: 400px; margin: 10vh auto 0; }
+.login h1 { font-size: 22px; }
+.login label { margin-top: 18px; }
 .mood { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 18px; }
 .mood label { margin: 0; color: var(--text); }
 .mood select { width: auto; max-width: 100%; }
@@ -326,14 +373,27 @@ def stages(job: Path) -> tuple[str, ...]:
     return CLIP_STAGES if clips.is_clip(job) else STAGES
 
 
-def page(body: str, refresh: int = 0, title: str = "") -> str:
+def login_page(error: str = "") -> str:
+    note = f'<p class="alert after">{esc(error)}</p>' if error else ""
+    return page('<form class="panel login" method="post" action="/login"><h1>Sign in</h1>'
+                '<p class="hint">This dashboard is private. On a shared computer, use a private window.</p>'
+                '<label for="pw">Password</label>'
+                '<input id="pw" type="password" name="password" required autofocus autocomplete="current-password">'
+                f'{note}<div class="actions"><button class="primary">Sign in</button></div></form>',
+                title="Sign in", nav=False)
+
+
+def page(body: str, refresh: int = 0, title: str = "", nav: bool = True) -> str:
     meta = f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""
     name = f"{esc(title)} · Shorts Studio" if title else "Shorts Studio"
+    access = ('<span class="local">Local · only this PC can open it</span>' if not os.environ.get("DASHBOARD_PASSWORD")
+              else '<span class="local">Private · password protected</span>' + (
+                  '<form method="post" action="/logout"><button class="small">Log out</button></form>' if nav else ""))
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<title>{name}</title><meta name="viewport" content="width=device-width, initial-scale=1">{meta}'
             f'<style>{CSS}</style></head><body>{SPRITE}<header class="top"><div class="top-in">'
             f'<a class="brand" href="/">{LAMP}Shorts Studio</a>'
-            '<span class="local">Local · only this PC can open it</span></div></header>'
+            f'{access}</div></header>'
             f'<main class="wrap">{body}</main></body></html>')
 
 
@@ -794,19 +854,28 @@ class Handler(BaseHTTPRequestHandler):
                      for k, v in urllib.parse.parse_qsl(body.decode("utf-8", "replace"))}
         port = self.server.server_address[1]
         hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        origins = {f"http://{h}" for h in hosts}
+        if public := public_host():  # the Funnel link, if set up
+            hosts.add(public)
+            origins.add(f"https://{public}")
         origin = self.headers.get("Origin")
         if self.headers.get("Host") not in hosts or (
-                self.command == "POST" and origin is not None and origin not in {f"http://{h}" for h in hosts}):
+                self.command == "POST" and origin is not None and origin not in origins):
             return self.send_error(403)
+        path = urllib.parse.urlsplit(self.path).path
+        if os.environ.get("DASHBOARD_PASSWORD") and path != "/login" and not signed_in(self.headers.get("Cookie", "")):
+            return self.redirect("/login")  # with a password set, nothing else answers without a session
         try:
-            method(urllib.parse.urlsplit(self.path).path.split("/")[1:])
+            method(path.split("/")[1:])
         except Exception as e:
             self.send_error(500, explain=str(e))
             raise  # the console gets the traceback
 
     def get(self, parts: list[str]) -> None:
         job = find_job(parts[1]) if len(parts) > 1 else None
-        if parts == [""]:
+        if parts == ["login"]:
+            self.send_html(login_page()) if os.environ.get("DASHBOARD_PASSWORD") else self.redirect("/")
+        elif parts == [""]:
             self.send_html(home(picked=urllib.parse.urlsplit(self.path).query == "pick=all"))
         elif job and parts[0] == "job" and len(parts) == 2:
             self.send_html(job_page(job))
@@ -817,7 +886,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def post(self, parts: list[str]) -> None:
         job = find_job(parts[1]) if len(parts) == 3 and parts[0] == "job" else None
-        if parts == ["new"]:
+        if parts == ["login"]:
+            if not os.environ.get("DASHBOARD_PASSWORD"):
+                return self.redirect("/")
+            if not password_ok(self.form.get("password", "")):
+                return self.send_html(login_page("Wrong password."), 401)
+            self.redirect("/", self.cookie(session(int(time.time()) + SESSION_SECONDS), SESSION_SECONDS))
+        elif parts == ["logout"]:
+            self.redirect("/login", self.cookie("", 0))
+        elif parts == ["new"]:
             topic = self.form.get("topic", "").strip()
             if not topic:
                 return self.redirect("/")
@@ -881,15 +958,24 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Security-Policy", CSP)
+        self.send_header("Cache-Control", "no-store")  # nothing left behind on a shared computer
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
 
-    def redirect(self, location: str) -> None:
+    def redirect(self, location: str, cookie: str = "") -> None:
         self.send_response(303)
         self.send_header("Location", location)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def cookie(self, value: str, max_age: int) -> str:
+        """The session cookie: never readable by page scripts, and over the Funnel link only sent over HTTPS."""
+        https = self.headers.get("Host") == public_host() or self.headers.get("X-Forwarded-Proto") == "https"
+        secure = "; Secure" if https else ""
+        return f"sid={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}"
 
     def send_file(self, base: Path, rel: str) -> None:
         """Serve a file from inside base (a job folder) only, honouring one byte range for video."""
@@ -908,6 +994,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(206 if m else 200)
         self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
         self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(end - start + 1))
         if m:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
@@ -934,6 +1021,7 @@ def make_server(port: int = 0) -> ThreadingHTTPServer:
 
 def main(browser=webbrowser.open) -> None:
     p.load_env()
+    check_access()
     try:
         runner.parse_daily_time(os.environ.get("DAILY_TIME"))
     except ValueError as e:

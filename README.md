@@ -60,7 +60,15 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
    .venv\Scripts\python test_runner.py
    .venv\Scripts\python test_web.py
    .venv\Scripts\python test_clips.py
+   .venv\Scripts\python test_music.py
    ```
+
+8. **Open it from anywhere (optional).** The PC stays the server; Tailscale Funnel gives it a public HTTPS link and the dashboard asks for a password.
+   1. Install Tailscale from tailscale.com/download and sign in.
+   2. In a terminal run `tailscale funnel --bg 8765`. The first time, it prints a link to turn on HTTPS and Funnel for your account: open it, approve, and run the command again. It prints your address, like `https://my-pc.tail1234.ts.net`.
+   3. In `.env`, set `PUBLIC_HOST` to that address and `DASHBOARD_PASSWORD` to a password of 12 or more characters, then restart the dashboard. It refuses to start with a public link and no password.
+
+   Every device, this PC included, then signs in once; a dashboard restart signs everyone out. Wrong passwords cost a second each. On a shared computer, use a private window. To turn the link off: `tailscale funnel reset`.
 
 ## Daily use
 

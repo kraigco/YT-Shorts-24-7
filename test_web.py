@@ -1,4 +1,4 @@
-import contextlib, http.client, io, json, os, pathlib, re, tempfile, threading, urllib.parse
+import contextlib, http.client, io, json, os, pathlib, re, tempfile, threading, time, urllib.parse
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -485,6 +485,72 @@ def test_suggest_topics():
         finally:
             web.p.suggest_topics = orig
             runner.SUGGESTING.clear()
+
+
+@contextmanager
+def env(**values):
+    """Set (or, with None, remove) environment variables for the block."""
+    old = {k: os.environ.get(k) for k in values}
+    try:
+        for k, v in values.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        yield
+    finally:
+        for k, v in old.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+def test_password_login():
+    public = "my-pc.tail1234.ts.net"
+    delay, web.LOGIN_DELAY = web.LOGIN_DELAY, 0
+    try:
+        with env(DASHBOARD_PASSWORD="correct horse battery", PUBLIC_HOST=f"https://{public}/"), \
+                dashboard() as (call, started, port):
+            job = new_job("x")
+            for path in ("/", f"/job/{job.name}", f"/files/{job.name}/topic.txt", "/nope"):
+                resp, _ = call("GET", path)  # nothing but the sign-in page without a session
+                assert resp.status == 303 and resp.getheader("Location") == "/login", path
+            resp, _ = call("POST", "/new", {"topic": "sneaky"})
+            assert resp.status == 303 and resp.getheader("Location") == "/login" and runner.jobs() == [job]
+            assert 'type="password"' in call("GET", "/login")[1].decode()
+            resp, body = call("POST", "/login", {"password": "wrong"})
+            assert resp.status == 401 and "Wrong password" in body.decode() and not resp.getheader("Set-Cookie")
+            resp, _ = call("POST", "/login", {"password": "correct horse battery"}, Host=public,
+                           Origin=f"https://{public}")
+            cookie = resp.getheader("Set-Cookie")
+            assert resp.status == 303 and resp.getheader("Location") == "/"
+            assert all(a in cookie for a in ("HttpOnly", "Secure", "SameSite=Lax", "Max-Age=2592000")), cookie
+            sid = cookie.split(";")[0]
+            resp, body = call("GET", "/", Cookie=sid, Host=public)
+            assert resp.status == 200 and "Log out" in body.decode() and resp.getheader("Cache-Control") == "no-store"
+            assert call("GET", f"/files/{job.name}/topic.txt", Cookie=sid)[1] == b"x"
+            for bad in (sid[:-1] + ("0" if sid[-1] != "0" else "1"), f"sid={web.session(int(time.time()) - 1)}",
+                        "sid=", "sid=abc.def", "junk"):
+                assert call("GET", "/", Cookie=bad)[0].status == 303, bad  # forged, expired or broken
+            assert call("GET", "/", Host="evil.example", Cookie=sid)[0].status == 403
+            assert call("POST", "/new", {"topic": "y"}, Cookie=sid, Origin="https://evil.example")[0].status == 403
+            resp, _ = call("POST", "/logout", {}, Cookie=sid)
+            assert resp.status == 303 and resp.getheader("Location") == "/login"
+            assert "Max-Age=0" in resp.getheader("Set-Cookie")
+        with env(DASHBOARD_PASSWORD=None, PUBLIC_HOST=None), dashboard() as (call, started, port):
+            assert call("GET", "/")[0].status == 200  # no password set: this PC only, no sign-in
+            assert call("GET", "/login")[0].getheader("Location") == "/"
+            assert call("GET", "/", Host=public)[0].status == 403
+    finally:
+        web.LOGIN_DELAY = delay
+
+
+def test_public_link_needs_a_real_password():
+    for values, ok in (({"PUBLIC_HOST": "pc.ts.net", "DASHBOARD_PASSWORD": None}, False),
+                       ({"PUBLIC_HOST": None, "DASHBOARD_PASSWORD": "short"}, False),
+                       ({"PUBLIC_HOST": "pc.ts.net", "DASHBOARD_PASSWORD": "twelve chars"}, True),
+                       ({"PUBLIC_HOST": None, "DASHBOARD_PASSWORD": None}, True)):
+        with env(**values):
+            try:
+                web.check_access()
+                assert ok, values
+            except SystemExit as e:
+                assert not ok and str(e), values
 
 
 def test_music_mood():
