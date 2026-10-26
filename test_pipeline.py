@@ -195,15 +195,39 @@ def test_whooshes_mixed_into_the_finished_video():
     assert after[11200:12800].max() > 0.02 and after[:8000].max() < 0.001 and after.max() < 1  # at the cut only
 
 
-def test_caption():
+def test_music_credit_in_caption():
     import tempfile
     with tempfile.TemporaryDirectory() as d:
+        bgm, job = Path(d) / "storage" / "bgm", Path(d) / "job"
+        bgm.mkdir(parents=True)
+        job.mkdir()
+        (bgm / "eerie_km-hush.mp3").write_bytes(b"x")
+        line = 'Music: "Hush" by Kevin MacLeod (incompetech.com), licensed under CC BY 4.0'
+        (bgm / "credits.json").write_text(json.dumps({"eerie_km-hush.mp3": line}), encoding="utf-8")
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "mood": "eerie", "caption": "Cap."}))
+        orig = os.environ.get("MPT_HOME")
+        os.environ["MPT_HOME"] = d
+        try:
+            assert music_credit(job) == line  # CC BY: the license asks for this line wherever it is posted
+            assert caption(job) == f"Cap.\n\n#a #b\n\n{CREDIT}\n{line}"
+            (bgm / "credits.json").unlink()
+            assert music_credit(job) == "" and caption(job).endswith(CREDIT)  # our own music needs no credit
+        finally:
+            os.environ.pop("MPT_HOME") if orig is None else os.environ.__setitem__("MPT_HOME", orig)
+
+
+def test_caption():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as home:
+        orig = os.environ.get("MPT_HOME")
+        os.environ["MPT_HOME"] = home  # no music, so no music credit
         (Path(d) / "scenes.json").write_text(json.dumps(GOOD))
         c = caption(Path(d))  # older jobs have no caption line: the title stands in
         assert c.startswith("T\n\n#a #b") and c.endswith("Voice: Kyutai Pocket TTS (CC-BY-4.0)")
         (Path(d) / "scenes.json").write_text(json.dumps({**GOOD, "caption": "Three men vanished. Nobody knows why."}))
         assert caption(Path(d)) == f"Three men vanished. Nobody knows why.\n\n#a #b\n\n{CREDIT}"
         assert post_title(Path(d)) == "T"
+        os.environ.pop("MPT_HOME") if orig is None else os.environ.__setitem__("MPT_HOME", orig)
     assert parse_scenes(json.dumps({**GOOD, "caption": " Hook. "}))["caption"] == "Hook."
     assert parse_scenes(json.dumps({**GOOD, "caption": 5}))["caption"] == ""
 

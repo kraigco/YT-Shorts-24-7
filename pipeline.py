@@ -570,10 +570,22 @@ def bgm_file(job: Path) -> str:
         mood = _scenes(job).get("mood")
     except (OSError, ValueError):
         mood = None
-    folder = ROOT / os.environ.get("MPT_HOME", "mpt_home") / "storage" / "bgm"
-    tracks = sorted(f.name for f in folder.glob(f"{mood if mood in MOODS else 'mystery'}_*")
+    tracks = sorted(f.name for f in bgm_folder().glob(f"{mood if mood in MOODS else 'mystery'}_*")
                     if f.suffix.lower() in BGM_EXTS)
     return tracks[zlib.crc32(job.name.encode()) % len(tracks)] if tracks else ""
+
+
+def bgm_folder() -> Path:
+    return ROOT / os.environ.get("MPT_HOME", "mpt_home") / "storage" / "bgm"
+
+
+def music_credit(job: Path) -> str:
+    """The credit line a licensed track needs in the post (bgm/credits.json, e.g. Kevin MacLeod's CC BY tracks);
+    '' for original music."""
+    try:
+        return json.loads((bgm_folder() / "credits.json").read_text(encoding="utf-8")).get(bgm_file(job), "")
+    except (OSError, ValueError, AttributeError):
+        return ""
 
 
 def render(job: Path, on_step=None, cancelled=None) -> Path:
@@ -718,6 +730,7 @@ def caption(job: Path) -> str:
     """Post description / Instagram caption. Jobs from before captions existed use the title."""
     data = _scenes(job)
     text = f"{(data.get('caption') or data['title']).strip()}\n\n{hashtags(data['hashtags'])}\n\n{CREDIT}"
+    text += f"\n{music}" if (music := music_credit(job)) else ""
     (job / "caption.txt").write_text(text, encoding="utf-8")
     return text
 
