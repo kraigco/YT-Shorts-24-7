@@ -441,16 +441,24 @@ def local_image(prompt: str) -> bytes:
         out.unlink(missing_ok=True)
 
 
+def image_mode() -> str:
+    """Who draws scene images, from LOCAL_IMAGES (the dashboard's Settings switch): auto, pc or cloud.
+    "on" (the first setting) means auto; empty or anything else means cloud."""
+    mode = os.environ.get("LOCAL_IMAGES", "").strip().lower()
+    return "auto" if mode == "on" else mode if mode in ("auto", "pc") else "cloud"
+
+
 def draw(prompt: str, ref: Path | None) -> bytes:
-    """With LOCAL_IMAGES=on: the graphics card draws while the user is at the PC; away, Cloudflare draws, and the
-    graphics card takes over once Cloudflare's daily quota is used up. Off: Cloudflare only."""
-    local = os.environ.get("LOCAL_IMAGES", "").strip().lower() == "on"
-    if local and idle_seconds() < AWAY_AFTER:
+    """pc: the graphics card always draws. auto: the graphics card while the user is at the PC; away, Cloudflare,
+    and the graphics card once Cloudflare's daily quota is used up. cloud: Cloudflare only. Read on every image,
+    so a switch on the dashboard applies to the next one."""
+    mode = image_mode()
+    if mode == "pc" or (mode == "auto" and idle_seconds() < AWAY_AFTER):
         return local_image(prompt)
     try:
         return cf_image(prompt, ref)
     except QuotaError:
-        if not local:
+        if mode == "cloud":
             raise
         return local_image(prompt)
 

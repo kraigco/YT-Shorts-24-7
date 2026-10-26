@@ -576,6 +576,34 @@ def test_change_password():
         web.LOGIN_DELAY, web.ENV_FILE = delay, env_file
 
 
+def test_scene_images_switch():
+    # Settings, even with no password: who draws scene images, saved to .env and used at once. The PC choices need
+    # the image tools.
+    d = Path(tempfile.mkdtemp())
+    (d / ".env").write_text("A=1\nLOCAL_IMAGES=on\n", encoding="utf-8")
+    env_file, local_dir = web.ENV_FILE, pipeline.LOCAL_DIR
+    web.ENV_FILE, pipeline.LOCAL_DIR = d / ".env", d / "local"
+    try:
+        with env(DASHBOARD_PASSWORD=None, PUBLIC_HOST=None, LOCAL_IMAGES="on"), dashboard() as (call, started, port):
+            assert 'href="/settings"' in call("GET", "/")[1].decode()
+            text = call("GET", "/settings")[1].decode()
+            assert 'value="pc" disabled' in text and "image tools first" in text and 'name="current"' not in text
+            assert call("POST", "/settings/images", {"images": "pc"})[0].status == 400  # no tools yet
+            (d / "local" / "bin").mkdir(parents=True)
+            (d / "local" / "bin" / "sd-cli.exe").write_bytes(b"")
+            assert 'value="auto" checked>' in call("GET", "/settings")[1].decode()  # the old "on" reads as auto
+            for mode in ("pc", "cloud", "auto"):
+                resp, _ = call("POST", "/settings/images", {"images": mode})
+                assert resp.status == 303 and resp.getheader("Location") == "/settings?images"
+                assert os.environ["LOCAL_IMAGES"] == mode and pipeline.image_mode() == mode
+                assert (d / ".env").read_text(encoding="utf-8") == f"A=1\nLOCAL_IMAGES={mode}\n"
+                text = call("GET", "/settings?images")[1].decode()
+                assert f'value="{mode}" checked>' in text and "Saved" in text
+            assert call("POST", "/settings/images", {"images": "bogus"})[0].status == 400
+    finally:
+        web.ENV_FILE, pipeline.LOCAL_DIR = env_file, local_dir
+
+
 def test_virality_shown():
     with dashboard() as (call, started, port):
         job = new_job("Flannan Isles: three keepers [76% viral]")

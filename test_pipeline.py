@@ -520,8 +520,8 @@ def test_gen_images_reports_each_image():
 
 
 def test_draw_uses_this_pc_when_the_user_is_here():
-    # LOCAL_IMAGES=on: at the PC the graphics card draws; away, Cloudflare, then the graphics card on quota. Off:
-    # Cloudflare only, quota errors and all.
+    # auto (or the old "on"): at the PC the graphics card draws; away, Cloudflare, then the graphics card on quota.
+    # pc: always the graphics card. cloud or empty: Cloudflare only, quota errors and all.
     import os, pipeline as g
     calls, idle, quota = [], [0.0], [False]
     def cloud(prompt, ref):
@@ -538,12 +538,18 @@ def test_draw_uses_this_pc_when_the_user_is_here():
         assert g.draw("p", None) == b"cloud" and calls == ["cloud"]  # away
         quota[0], calls[:] = True, []
         assert g.draw("p", None) == b"pc" and calls == ["cloud", "pc"]  # away, quota used up
-        os.environ["LOCAL_IMAGES"], idle[0], calls[:] = "", 0.0, []
-        try:
-            g.draw("p", None)
-            assert False, "off: the quota error must reach the job"
-        except g.QuotaError:
-            assert calls == ["cloud"]
+        os.environ["LOCAL_IMAGES"], quota[0], calls[:] = "auto", False, []
+        assert g.draw("p", None) == b"cloud" and g.image_mode() == "auto"  # still away
+        os.environ["LOCAL_IMAGES"], calls[:] = "pc", []
+        assert g.draw("p", None) == b"pc" and calls == ["pc"]  # away, but pc means pc
+        quota[0] = True
+        for mode in ("", "cloud", "bogus"):
+            os.environ["LOCAL_IMAGES"], idle[0], calls[:] = mode, 0.0, []
+            try:
+                g.draw("p", None)
+                assert False, "cloud: the quota error must reach the job"
+            except g.QuotaError:
+                assert calls == ["cloud"] and g.image_mode() == "cloud"
     finally:
         g.cf_image, g.local_image, g.idle_seconds = orig[:3]
         if orig[3] is None: os.environ.pop("LOCAL_IMAGES", None)

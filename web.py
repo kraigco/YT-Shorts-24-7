@@ -70,16 +70,21 @@ _login_lock = threading.Lock()
 ENV_FILE = p.ROOT / ".env"
 
 
-def set_password(new: str) -> None:
-    """Save the new password in .env for the next start, use it now, and sign every other device out."""
-    global _KEY
+def set_env(name: str, value: str) -> None:
+    """Save name=value in .env for the next start, and use it now."""
     text = ENV_FILE.read_text(encoding="utf-8") if ENV_FILE.exists() else ""
-    line = f"DASHBOARD_PASSWORD={new}"
-    text, found = re.subn(r"(?m)^DASHBOARD_PASSWORD=.*$", lambda m: line, text)
+    line = f"{name}={value}"
+    text, found = re.subn(rf"(?m)^{name}=.*$", lambda m: line, text)
     if not found:
         text += ("\n" if text and not text.endswith("\n") else "") + line + "\n"
     ENV_FILE.write_text(text, encoding="utf-8")
-    os.environ["DASHBOARD_PASSWORD"] = new
+    os.environ[name] = value
+
+
+def set_password(new: str) -> None:
+    """Save the new password in .env for the next start, use it now, and sign every other device out."""
+    global _KEY
+    set_env("DASHBOARD_PASSWORD", new)
     _KEY = secrets.token_bytes(32)
 
 
@@ -221,6 +226,13 @@ h2 + .hint { margin-top: 4px; }
 .login { max-width: 400px; margin: 10vh auto 0; }
 .login h1 { font-size: 22px; }
 .login label { margin-top: 18px; }
+.login + .login { margin-top: 16px; }
+.choices { border: 0; padding: 0; margin: 14px 0 0; min-width: 0; }
+.choices legend { padding: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
+.login .choice { display: flex; gap: 10px; align-items: baseline; margin: 12px 0 0; font-size: 15px; font-weight: 400;
+  color: var(--text); cursor: pointer; }
+.choice input { accent-color: var(--amber); }
+.choice:has(input:disabled) { color: var(--muted); cursor: default; }
 .board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .col { min-width: 0; }  /* a lane is a heading over its cards, not a box around them */
 .col-head { display: flex; align-items: center; gap: 8px; padding: 2px 2px 12px; border-bottom: 1px solid var(--line);
@@ -468,19 +480,39 @@ def info_page(name: str) -> str:
                 title=title, nav=False)
 
 
-def settings_page(error: str = "", saved: bool = False) -> str:
-    note = (f'<p class="alert after">{esc(error)}</p>' if error else
-            '<p class="notice after">Password changed. Every other device is signed out.</p>' if saved else "")
-    return page('<form class="panel login" method="post" action="/settings"><h1>Settings</h1>'
-                '<p class="hint">Change the dashboard password. Every other device is signed out.</p>'
-                '<label for="current">Current password</label>'
-                '<input id="current" type="password" name="current" required autocomplete="current-password">'
-                '<label for="new">New password</label>'
-                '<input id="new" type="password" name="new" required minlength="12" autocomplete="new-password">'
-                '<label for="again">New password again</label>'
-                '<input id="again" type="password" name="again" required minlength="12" autocomplete="new-password">'
-                f'{note}<div class="actions"><button class="primary">Change password</button></div></form>',
-                title="Settings")
+IMAGE_CHOICES = {"auto": "Auto: this PC while you're here, Cloudflare while you're away",
+                 "pc": "This PC (about 90 s an image, no daily limit)",
+                 "cloud": "Cloudflare (seconds an image, about 60 a day)"}
+
+
+def local_images_ready() -> bool:
+    return (p.LOCAL_DIR / "bin" / "sd-cli.exe").exists()
+
+
+def settings_page(error: str = "", saved: bool = False, images_saved: bool = False) -> str:
+    """Scene images (who draws them) for everyone; the password form too when one is set."""
+    ready, current = local_images_ready(), p.image_mode()
+    choices = "".join(f'<label class="choice"><input type="radio" name="images" value="{m}"'
+                      f'{" checked" if m == current else ""}{"" if ready or m == "cloud" else " disabled"}>'
+                      f'{esc(text)}</label>' for m, text in IMAGE_CHOICES.items())
+    after = ('<p class="notice after">Saved. The next scene image uses it.</p>' if images_saved else "" if ready else
+             '<p class="hint after">This PC needs its image tools first: see "Images on this PC" in the README.</p>')
+    body = ('<form class="panel login" method="post" action="/settings/images"><h1>Settings</h1>'
+            f'<fieldset class="choices"><legend>Scene images: who draws them</legend>{choices}</fieldset>{after}'
+            '<div class="actions"><button class="primary">Save</button></div></form>')
+    if os.environ.get("DASHBOARD_PASSWORD"):
+        note = (f'<p class="alert after">{esc(error)}</p>' if error else
+                '<p class="notice after">Password changed. Every other device is signed out.</p>' if saved else "")
+        body += ('<form class="panel login" method="post" action="/settings"><h2>Password</h2>'
+                 '<p class="hint">Change the dashboard password. Every other device is signed out.</p>'
+                 '<label for="current">Current password</label>'
+                 '<input id="current" type="password" name="current" required autocomplete="current-password">'
+                 '<label for="new">New password</label>'
+                 '<input id="new" type="password" name="new" required minlength="12" autocomplete="new-password">'
+                 '<label for="again">New password again</label>'
+                 '<input id="again" type="password" name="again" required minlength="12" autocomplete="new-password">'
+                 f'{note}<div class="actions"><button class="primary">Change password</button></div></form>')
+    return page(body, title="Settings")
 
 
 def page(body: str, refresh: int = 0, title: str = "", nav: bool = True) -> str:
@@ -488,7 +520,8 @@ def page(body: str, refresh: int = 0, title: str = "", nav: bool = True) -> str:
     name = f"{esc(title)} · Shorts Studio" if title else "Shorts Studio"
     kits = ('<a class="nav" href="https://onedrive.live.com/" target="_blank" rel="noopener" title="Shorts Studio '
             'folder: each finished video, thumbnail and post text">OneDrive</a>' if nav and runner.kit_dir() else "")
-    access = ('<span class="local">Local · only this PC can open it</span>' + kits if not os.environ.get("DASHBOARD_PASSWORD")
+    access = ('<span class="local">Local · only this PC can open it</span>' + kits + (
+                  '<a class="nav" href="/settings">Settings</a>' if nav else "") if not os.environ.get("DASHBOARD_PASSWORD")
               else '<span class="local">Private · password protected</span>' + kits + (
                   '<a class="nav" href="/settings">Settings</a>'
                   '<form method="post" action="/logout"><button class="small">Log out</button></form>' if nav else ""))
@@ -1165,9 +1198,8 @@ class Handler(BaseHTTPRequestHandler):
         elif parts in (["about"], ["privacy"]):
             self.send_html(info_page(parts[0]))
         elif parts == ["settings"]:
-            if not os.environ.get("DASHBOARD_PASSWORD"):
-                return self.redirect("/")
-            self.send_html(settings_page(saved=urllib.parse.urlsplit(self.path).query == "saved"))
+            query = urllib.parse.urlsplit(self.path).query
+            self.send_html(settings_page(saved=query == "saved", images_saved=query == "images"))
         elif job and parts[0] == "job" and parts[2:] == ["assets.zip"]:
             self.send_zip(job)
         elif parts == [""]:
@@ -1205,6 +1237,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_html(settings_page(problem), 400)
             set_password(new)  # a new signing key: this device gets a fresh session, every other is signed out
             self.redirect("/settings?saved", self.cookie(session(int(time.time()) + SESSION_SECONDS), SESSION_SECONDS))
+        elif parts == ["settings", "images"]:  # read by pipeline.draw on every image: no restart
+            mode = self.form.get("images", "")
+            if mode not in IMAGE_CHOICES or (mode != "cloud" and not local_images_ready()):
+                return self.send_error(400)
+            set_env("LOCAL_IMAGES", mode)
+            self.redirect("/settings?images")
         elif parts == ["new"]:
             topic = self.form.get("topic", "").strip()
             if not topic:

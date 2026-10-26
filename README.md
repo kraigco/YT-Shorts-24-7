@@ -70,7 +70,10 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
 
 ## Images on this PC (optional)
 
-With an NVIDIA graphics card (4 GB is enough), scene images can be drawn on this PC with the same FLUX.2 klein 4B model Cloudflare uses, so the look matches, with no daily limit. It takes about 90 seconds an image, against a few seconds on Cloudflare. With `LOCAL_IMAGES=on` in `.env`, the PC draws while you're at it (keyboard or mouse used in the last 10 minutes); while you're away Cloudflare draws, and the PC takes over once Cloudflare's daily limit is used up.
+With an NVIDIA graphics card (4 GB is enough), scene images can be drawn on this PC with the same FLUX.2 klein 4B model Cloudflare uses, so the look matches, with no daily limit. It takes about 90 seconds an image, against a few seconds on Cloudflare. Pick who draws on the dashboard's **Settings** page (saved as `LOCAL_IMAGES` in `.env`; the next image uses it, no restart):
+- **Auto** (`auto`): the PC draws while you're at it (keyboard or mouse used in the last 10 minutes); while you're away Cloudflare draws, and the PC takes over once Cloudflare's daily limit is used up.
+- **This PC** (`pc`): always the PC.
+- **Cloudflare** (`cloud`, or empty): Cloudflare only; at its daily limit the job waits for the next day.
 
 Setup, into `tools\local_image\` (git-ignored, about 6 GB):
 - `bin\`: the [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp/releases) Windows release built for CUDA 12 (CUDA 13 builds dropped older cards such as the GTX 10 series), with its CUDA runtime DLLs.
