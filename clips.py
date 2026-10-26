@@ -113,16 +113,21 @@ _whisper = None  # loaded once: slow to build
 _whisper_lock = threading.Lock()
 
 
-def transcribe(job: Path, on_step=None, cancelled=None) -> None:
-    """Word-timed transcript of the source → transcript.json. cancelled() is checked after every segment."""
+def whisper():
+    """The CPU Whisper model, shared with story captions (pipeline.heard_words)."""
     global _whisper
-    src = _source(job)
     with _whisper_lock:
         if _whisper is None:
             from faster_whisper import WhisperModel
             _whisper = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+    return _whisper
+
+
+def transcribe(job: Path, on_step=None, cancelled=None) -> None:
+    """Word-timed transcript of the source → transcript.json. cancelled() is checked after every segment."""
+    src = _source(job)
     # ponytail: decodes the whole audio into RAM (~230 MB per hour); split the source if multi-hour videos are common
-    segments, info = _whisper.transcribe(str(src), word_timestamps=True, vad_filter=True)
+    segments, info = whisper().transcribe(str(src), word_timestamps=True, vad_filter=True)
     out, shown = [], 0
     for s in segments:
         if cancelled and cancelled():

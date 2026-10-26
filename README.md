@@ -32,10 +32,7 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
    mkdir mpt_home
    copy .mpt-venv\Lib\site-packages\app\_assets\config.example.toml mpt_home\config.toml
    ```
-   In `mpt_home\config.toml`, set:
-   - `listen_host = "127.0.0.1"`
-   - `subtitle_provider = "whisper"`
-   - in the `[whisper]` section: `model_size = "small"`, `device = "cpu"`, `compute_type = "int8"`
+   In `mpt_home\config.toml`, set `listen_host = "127.0.0.1"`. Captions are not MoneyPrinterTurbo's: the dashboard times the script's words with Whisper and burns them in itself.
 
 3. **Get the free API keys and put them in `.env`.**
    - **Gemini:** create a key at https://aistudio.google.com and set `GEMINI_API_KEY`.
