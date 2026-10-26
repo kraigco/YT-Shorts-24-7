@@ -192,8 +192,6 @@ def test_posted_reject_and_topics():
         other = new_job("y")
         call("POST", f"/job/{other.name}/reject", {})
         assert get_status(other) == "rejected"
-        call("POST", "/topics", {"topics": "One\r\nTwo\r\n", "version": version(call("GET", "/")[1])})
-        assert runner.TOPICS.read_text(encoding="utf-8") == "One\nTwo\n"
 
 
 def test_home_never_refreshes():
@@ -323,18 +321,22 @@ def test_unc_path_never_resolved():
         assert seen and not [s for s in seen if "evil.example" in s], seen
 
 
-def test_stale_topics_form_not_saved():
-    # The daily run pops topic A after the page loaded; saving the stale form must not put A back.
+def test_remove_topic():
+    # Each queued topic has its own trash button; there is no list to edit. A stale page removes nothing, so a topic
+    # the daily run took meanwhile can't shift the button onto the wrong one.
     with dashboard() as (call, started, port):
-        runner.TOPICS.write_text("A\nB\n", encoding="utf-8")
-        old = version(call("GET", "/")[1])
-        runner.TOPICS.write_text("B\n", encoding="utf-8")
-        resp, body = call("POST", "/topics", {"topics": "A\nB\n<i>C</i>\n", "version": old})
-        text = body.decode()
-        assert resp.status == 409 and runner.TOPICS.read_text(encoding="utf-8") == "B\n"
-        assert "A run took topics" in text and "A\nB\n&lt;i&gt;C&lt;/i&gt;" in text and "<i>C" not in text
-        resp, _ = call("POST", "/topics", {"topics": "B\nC\n", "version": version(body)})
-        assert resp.status == 303 and runner.TOPICS.read_text(encoding="utf-8") == "B\nC\n"
+        runner.TOPICS.write_text("A: one [70% viral]\n\nB\nC\n", encoding="utf-8")
+        page = call("GET", "/")[1]
+        assert page.decode().count('action="/topics/remove"') == 3 and 'name="topics"' not in page.decode()
+        assert 'aria-label="Remove A"' in page.decode()
+        resp, _ = call("POST", "/topics/remove", {"version": version(page), "n": "1"})
+        assert resp.status == 303 and runner.TOPICS.read_text(encoding="utf-8") == "A: one [70% viral]\nC\n"
+        resp, _ = call("POST", "/topics/remove", {"version": version(page), "n": "0"})  # stale page
+        assert runner.TOPICS.read_text(encoding="utf-8") == "A: one [70% viral]\nC\n"
+        page = call("GET", "/")[1]
+        for n in ("2", "x", "-1"):  # past the end or not a number: nothing happens
+            call("POST", "/topics/remove", {"version": version(page), "n": n})
+        assert runner.TOPICS.read_text(encoding="utf-8") == "A: one [70% viral]\nC\n"
 
 
 def test_corrupt_scenes_still_rejectable():
@@ -501,14 +503,15 @@ def test_suggest_topics():
             runner.TOPICS.write_text("A\n", encoding="utf-8")
             page = call("GET", "/")[1]
             assert 'formaction="/topics/suggest"' in page.decode()
-            resp, _ = call("POST", "/topics/suggest", {"topics": "A\nTyped", "version": version(page)})
-            # Gemini takes seconds: the typed list is saved and the request answers at once
-            assert resp.status == 303 and runner.TOPICS.read_text(encoding="utf-8") == "A\nTyped"
+            resp, _ = call("POST", "/topics/suggest", {"version": version(page)})
+            # Gemini takes seconds: the request answers at once
+            assert resp.status == 303 and runner.TOPICS.read_text(encoding="utf-8") == "A\n"
+            runner.TOPICS.write_text("A\nTyped", encoding="utf-8")
             assert started == [(runner._suggest, "")] and runner.SUGGESTING.is_set()
             page = call("GET", "/")[1]  # while it works, the page says so, updates itself, and blocks a second click
             text = page.decode()
             assert "Asking Gemini" in text and 'http-equiv="refresh"' in text and 'suggest" disabled' in text
-            call("POST", "/topics/suggest", {"topics": "A\nTyped", "version": version(page)})  # a double click
+            call("POST", "/topics/suggest", {"version": version(page)})  # a double click
             assert len(started) == 1
             runner._suggest()
             assert runner.TOPICS.read_text(encoding="utf-8") == "A\nTyped\nNew one\nTwo\n"
@@ -524,7 +527,7 @@ def test_suggest_topics():
             runner._suggest()
             assert "quota hit" in call("GET", "/")[1].decode()  # the failure is shown once
             assert "quota hit" not in call("GET", "/")[1].decode() and not runner.SUGGESTING.is_set()
-            resp, _ = call("POST", "/topics/suggest", {"topics": "x", "version": "stale"})
+            resp, _ = call("POST", "/topics/suggest", {"version": "stale"})
             assert resp.status == 409 and "Fresh: y" in runner.TOPICS.read_text(encoding="utf-8") and len(started) == 1
         finally:
             web.p.suggest_topics = orig
@@ -1035,7 +1038,6 @@ def test_studio_board():
         assert "&lt;b&gt;Wait&lt;/b&gt;" in home and "<b>Wait" not in home
         assert f'src="/files/{waiting.name}/scenes/01.png?v=' in home  # a story's first scene is its thumbnail
         assert "<b>Tunguska event</b>" in home and ">82%<" in home and "<b>Plain topic</b>" in home
-        assert "[82% viral]" in home.split('name="topics"')[1]  # the raw line stays editable
         assert 'action="/new"' in home and 'formaction="/topics/suggest"' in home and 'id="clips"' in home
         assert "/static/" not in home  # nothing to fetch: icons are inline, fonts are the system's
 

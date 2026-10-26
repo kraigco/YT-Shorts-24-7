@@ -43,8 +43,6 @@ CLIP_REMINDER = ("Before posting: turn on Paid promotion (YouTube) or Branded co
                  "follow the campaign's rules, then submit each post link to the campaign. Post them from a separate "
                  "account, never your story channel: clips of someone else's video count as reused content, which "
                  "can cost a channel its monetization.")
-STALE_TOPICS = ("A run took topics since you opened this page — your text is below; "
-                "check it and save again.")
 NEXT_STATUS = {"approve_script": "script_ok", "approve_images": "images_ok", "repick": "clipping",
                "posted": "done", "reject": "rejected", "rerender": "images_ok", "revise_script": "script_ok"}
 STALE = runner.STALE
@@ -298,6 +296,10 @@ progress.bar::-webkit-progress-value { background: var(--cyan); border-radius: 3
 progress.bar::-moz-progress-bar { background: var(--cyan); border-radius: 3px; }
 .rail { display: grid; gap: 16px; }
 .queue { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 2px; counter-reset: q; }
+.queue .end { display: flex; align-items: center; gap: 2px; }
+button.icon { min-height: 32px; width: 32px; padding: 0; justify-content: center; color: var(--faint);
+              background: transparent; border-color: transparent; }
+button.icon:hover { color: var(--red); background: var(--red-soft); border-color: transparent; }
 .queue li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: baseline;
             padding: 8px; border-radius: 8px; counter-increment: q; }
 .queue li::before { content: counter(q); color: var(--faint); font-size: 13px; text-align: right;
@@ -317,13 +319,7 @@ button.small { min-height: 30px; padding: 0 12px; font-size: 13px; }
 .checks li.fix { color: #f8dcb0; } .checks li.fix::before { background: var(--amber); }
 .checks li form { margin-left: auto; flex: none; }
 .queue + .hint { padding: 6px 8px 0; }
-.edit { margin-top: 10px; }
-.edit > summary { display: inline-flex; align-items: center; min-height: 36px; cursor: pointer; list-style: none;
-                  color: var(--text); font-size: 14px; font-weight: 600; text-decoration: underline;
-                  text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
-.edit > summary:hover { color: var(--amber-hi); text-decoration-color: currentColor; }
-.edit > summary::-webkit-details-marker, .fold > summary::-webkit-details-marker { display: none; }
-.edit textarea { margin-top: 4px; }
+.fold > summary::-webkit-details-marker { display: none; }
 .niche textarea { margin-top: 10px; resize: vertical; font-size: 15px; }
 .niche .actions { margin-top: 10px; }
 .niche .hint { margin-top: 10px; font-size: 13px; }
@@ -404,7 +400,8 @@ video { display: block; width: 100%; max-height: 78vh; border-radius: 6px; backg
 }
 @media (pointer: coarse) {  /* phones: every control at least 44 px tall, so thumbs never miss */
   button, a.btn, button.small, button.copy, .del summary, .card .del summary, .bulk .del summary,
-  .folded > summary, .edit > summary, .pick, .back { min-height: 44px; }
+  .folded > summary, .pick, .back { min-height: 44px; }
+  button.icon { width: 44px; }
   button.small, button.copy { padding: 0 14px; font-size: 14px; }
   .pick input { width: 20px; height: 20px; }
 }
@@ -414,13 +411,16 @@ video { display: block; width: 100%; max-height: 78vh; border-radius: 6px; backg
   * { transition: none !important; }
 }
 """
-# Drawn icons: a page for a story, a play frame for clips, a back chevron. Stroke styles come from .ico.
+# Drawn icons: a page for a story, a play frame for clips, a back chevron, a trash can. Stroke styles come from .ico.
 SPRITE = ('<svg class="sprite" aria-hidden="true">'
           '<symbol id="i-story" viewBox="0 0 24 24"><path d="M7 3.5h6.5L18 8v12.5H7z"/><path d="M13.5 3.5V8H18"/>'
           '<path d="M10 12.5h5M10 16h5"/></symbol>'
           '<symbol id="i-clip" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/>'
           '<path d="M10.5 9.5v5l4.5-2.5z"/></symbol>'
-          '<symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></symbol></svg>')
+          '<symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></symbol>'
+          '<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>'
+          '<path d="M10.5 11v5.5M13.5 11v5.5"/></symbol></svg>')
+TRASH = '<svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg>'
 LAMP = ('<svg class="lamp" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#f4e6c8" stroke-width="1.5" '
         'stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v2.5"/><path d="M9.5 4.5h5l1.5 3H8z"/>'
         '<rect x="7.5" y="7.5" width="9" height="10" rx="2"/>'
@@ -746,9 +746,9 @@ def pick_bar(picked: bool) -> str:
 
 def queue(topics: str, daily: str) -> str:
     """The daily topics as a list: title, hook and Gemini's virality guess; the first one starts next."""
-    lines = [l.strip() for l in topics.splitlines() if l.strip()]
+    lines = [l.strip() for l in topics.splitlines() if l.strip()]  # numbered as runner._lines numbers them
     items = []
-    for n, line in enumerate(lines[:8]):
+    for n, line in enumerate(lines):
         m = re.search(r"\s*\[(\d{1,3})% viral\]$", line)
         title, _, hook = (line[:m.start()] if m else line).partition(": ")
         when = (f'<div class="when"><span>Starts by itself Sunday at {daily}</span><form method="post" action="/topics/start">'
@@ -756,22 +756,22 @@ def queue(topics: str, daily: str) -> str:
                 '<button class="primary small">Start now</button></form></div>') if n == 0 else ""
         score = (f'<span class="score" title="Gemini\'s guess blended with Wikipedia lookups, not a promise">'
                  f'{m[1]}%</span>') if m else ""
+        trash = (f'<form method="post" action="/topics/remove"><input type="hidden" name="version" '
+                 f'value="{fingerprint(topics)}"><input type="hidden" name="n" value="{n}">'
+                 f'<button class="icon" aria-label="Remove {esc(title)}" title="Remove">{TRASH}</button></form>')
         items.append(f'<li><div><b>{esc(title)}</b>{f"<span class=hook>{esc(hook)}</span>" if hook else ""}{when}'
-                     f'</div>{score}</li>')
-    more = f'<p class="hint">and {len(lines) - 8} more in the list</p>' if len(lines) > 8 else ""
-    return (f'<ol class="queue">{"".join(items)}</ol>{more}' if items else
-            '<p class="empty">No topics queued. Suggest a few, or add your own with Edit list.</p>')
+                     f'</div><div class="end">{score}{trash}</div></li>')
+    return (f'<ol class="queue">{"".join(items)}</ol>' if items else
+            '<p class="empty">No topics queued. Suggest a few, or type a story above to start it now.</p>')
 
 
-def topics_panel(unsaved: str | None, nudge: bool = False) -> str:
+def topics_panel(nudge: bool = False) -> str:
     """nudge: Suggest is the primary action (an empty list, once the first-run panel has done its job)."""
     topics = read(runner.TOPICS)
     daily = esc(os.environ.get("DAILY_TIME") or "09:00")
     error = runner.SUGGEST_ERROR.pop() if runner.SUGGEST_ERROR else ""  # shown once
     asking = runner.SUGGESTING.is_set()
-    notes = ("" if unsaved is None else f'<p class="alert">{esc(STALE_TOPICS)}</p>') + (
-        f'<p class="alert after">{esc(error)}</p>' if error else "")
-    editing = " open" if unsaved is not None else ""
+    notes = f'<p class="alert after">{esc(error)}</p>' if error else ""
     after = ('<p class="notice after">Asking Gemini for 5 fresh topics. It takes a few seconds; this page updates by '
              'itself.</p>' if asking and not runner.FINDING else
              '<p class="hint after">Suggest asks Gemini for fresh true stories, best first, in a few seconds. '
@@ -779,12 +779,8 @@ def topics_panel(unsaved: str | None, nudge: bool = False) -> str:
     return (f'<section class="panel" id="topics" aria-labelledby="h-topics"><h2 id="h-topics">Up next</h2>'
             f'<p class="hint">Every Sunday at {daily} the first {runner.WEEKLY} topics start by themselves, one for '
             f'each day of the week; Gemini adds more first if the list is short.</p>{notes}{queue(topics, daily)}'
-            f'<form method="post" action="/topics"><input type="hidden" name="version" value="{fingerprint(topics)}">'
-            f'<details class="edit"{editing}><summary>Edit list</summary>'
-            '<textarea name="topics" rows="10" aria-label="Topics, one per line">'
-            f'{esc(topics if unsaved is None else unsaved)}</textarea>'
-            '<div class="actions"><button>Save list</button></div></details>'
-            f'<div class="actions"><button{" class=\"primary\"" if nudge and not topics.strip() else ""} '
+            f'<form method="post" action="/topics/suggest"><input type="hidden" name="version" '
+            f'value="{fingerprint(topics)}"><div class="actions"><button{" class=\"primary\"" if nudge and not topics.strip() else ""} '
             'formaction="/topics/suggest"'
             f'{" disabled" if asking else ""}>{"Asking Gemini…" if asking else "Suggest 5 topics"}</button></div>'
             f'{after}</form></section>')
@@ -814,9 +810,8 @@ def clip_panel(error: str) -> str:
             f'<span class="hint">{ready}</span></summary>{body}</details>')
 
 
-def home(unsaved: str | None = None, clip_error: str = "", picked: bool = False) -> str:
+def home(clip_error: str = "", picked: bool = False) -> str:
     """The review board (Your turn, Working, Done) with New story on top and topics and clip mode in the rail.
-    unsaved: topics text that wasn't saved because topics.txt changed after the form was loaded.
     picked: Select all, every Done and Rejected job ticked."""
     rows = [(j, *stage(j)) for j in runner.jobs()[::-1]]
     group = lambda *states: [r for r in rows if r[2] in states]  # noqa: E731
@@ -835,7 +830,7 @@ def home(unsaved: str | None = None, clip_error: str = "", picked: bool = False)
              + column("done", "Done", finished, 'Posted videos move to the <a href="/archive">archive</a>.', folded,
                       tools=pick_bar(picked) if finished or rejected else ""))
     board = f'<div class="board">{board}</div>' if rows else first_run()
-    rail = niche_panel() + topics_panel(unsaved, nudge=bool(rows)) + clip_panel(clip_error)
+    rail = niche_panel() + topics_panel(nudge=bool(rows)) + clip_panel(clip_error)
     # No auto-refresh on home, since it would wipe half-typed input; the exception is the few seconds Gemini suggests topics.
     return page(f'<h1 class="sr">Jobs</h1><div class="studio"><div>{start_form()}{board}</div>'
                 f'<aside class="rail" aria-label="Plan">{rail}</aside></div>',
@@ -1351,14 +1346,17 @@ class Handler(BaseHTTPRequestHandler):
             job = p.new_job(topic)
             runner.start(runner.advance, job)
             self.redirect(f"/job/{job.name}")
-        elif parts in (["topics"], ["topics", "suggest"]):
-            topics = self.form.get("topics", "")
-            if self.form.get("version") != fingerprint(read(runner.TOPICS)):  # don't re-queue a popped topic
-                return self.send_html(home(topics), 409)
-            runner.TOPICS.write_text(topics, encoding="utf-8")
-            if parts[-1] == "suggest":
-                runner.suggest()  # the home page shows progress until the topics arrive
+        elif parts == ["topics", "suggest"]:
+            if self.form.get("version") != fingerprint(read(runner.TOPICS)):  # a stale page, e.g. a double click
+                return self.send_html(home(), 409)
+            runner.suggest()  # the home page shows progress until the topics arrive
             self.redirect("/")
+        elif parts == ["topics", "remove"]:  # a topic's trash button; a stale page could point at another topic
+            n, lines = self.form.get("n", ""), runner._lines(runner.TOPICS)
+            if self.form.get("version") == fingerprint(read(runner.TOPICS)) and n.isdecimal() and int(n) < len(lines):
+                del lines[int(n)]
+                runner.TOPICS.write_text("".join(l + "\n" for l in lines), encoding="utf-8")
+            self.redirect("/#topics")
         elif parts == ["find"]:  # Find best: the typed theme, or the channel's niche when the box is empty
             theme = " ".join(self.form.get("topic", "").split())[:120]
             runner.suggest(theme or read(runner.NICHE).strip() or p.DEFAULT_NICHE)
