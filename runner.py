@@ -34,6 +34,7 @@ BUSY: set[str] = set()  # jobs with a step running; guarded by _lock
 CANCEL: set[str] = set()  # busy jobs whose step should stop at its next safe point; guarded by _lock
 _lock = threading.Lock()
 _drawing = threading.Lock()  # one job draws its images at a time: it then renders on the CPU while the next draws
+_waiting: dict[str, tuple] = {}  # jobs waiting to draw: name -> (viral score, -arrival); guarded by _lock
 NOTE_LIMIT = 1500
 SCHEDULER_INTERVAL = 30  # seconds between scheduler checks
 CANCELLED_NOTE = "Cancelled. Press Retry to pick up where it stopped, or Reject."
@@ -116,6 +117,25 @@ def _save_scenes(job: Path, data: dict) -> None:
     (job / "scenes.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def _wait_to_draw(job: Path, say) -> None:
+    """Take the drawing turn (the caller releases _drawing): the waiting job with the highest viral score goes first,
+    ties to whoever came first, so the best topics finish first. Cancel works while waiting."""
+    with _lock:
+        _waiting[job.name] = (p.viral(job) or 0, -time.monotonic())
+    try:
+        if _drawing.locked():
+            say("Waiting for another video's images to finish…")
+        while True:
+            with _lock:  # turn check and grab in one step: a blocked acquire would beat a better job arriving later
+                if max(_waiting, key=_waiting.get) == job.name and _drawing.acquire(blocking=False):
+                    return
+            time.sleep(0.5)
+            _check(job)
+    finally:
+        with _lock:
+            _waiting.pop(job.name, None)
+
+
 def _promote(job: Path, old: str, new: str) -> bool:
     """Move the job from old to new; False if it left old meanwhile, e.g. a Reject, which must win."""
     if p.get_status(job) != old:
@@ -152,10 +172,7 @@ def advance(job: Path) -> None:
                 start(_narrate_early, job)  # TTS (~45 s CPU) runs while the images generate
                 say(f"{len(p._scenes(job)['scenes'])} scenes ready")
             elif action == "make_images":
-                if _drawing.locked():
-                    say("Waiting for another video's images to finish…")
-                while not _drawing.acquire(timeout=5):
-                    _check(job)  # Cancel works while waiting
+                _wait_to_draw(job, say)
                 try:
                     say({"pc": "Drawing scene images on this PC (about 90 s each)…", "cloud": "Generating scene images "
                          "with Cloudflare…"}.get(p.image_mode(), "Drawing scene images (this PC while you're here, else "

@@ -78,6 +78,29 @@ def test_redo_all_images_keeps_the_video_until_done():
     assert calls == [] and get_status(other) == "rendered" and "kept the video" in runner.read_note(other)
 
 
+def test_drawing_turns_go_to_the_highest_score():
+    # Waiting videos get the graphics card best viral score first, never in a polling race.
+    jobs, order = [], []
+    for score in (70, 90, 80):
+        job = tmp_job("script_ok")
+        (job / "viral.txt").write_text(str(score), encoding="utf-8")
+        jobs.append(job)
+    runner._drawing.acquire()  # another video is drawing
+    def wait(job):
+        runner._wait_to_draw(job, lambda text: None)
+        order.append(pipeline.viral(job))
+        runner._drawing.release()
+    threads = [threading.Thread(target=wait, args=(j,)) for j in jobs]
+    for t in threads:
+        t.start()
+        time.sleep(0.1)  # 70 arrives first: arrival must not beat score
+    time.sleep(0.5)
+    runner._drawing.release()
+    for t in threads:
+        t.join(15)
+    assert order == [90, 80, 70] and not runner._waiting
+
+
 def test_rewrite_description():
     job, orig = tmp_job("rendered"), runner.p.write_description
     runner.p.write_description = lambda j: None
