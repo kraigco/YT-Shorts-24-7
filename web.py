@@ -450,8 +450,10 @@ def settings_page(error: str = "", saved: bool = False) -> str:
 def page(body: str, refresh: int = 0, title: str = "", nav: bool = True) -> str:
     meta = f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""
     name = f"{esc(title)} · Shorts Studio" if title else "Shorts Studio"
-    access = ('<span class="local">Local · only this PC can open it</span>' if not os.environ.get("DASHBOARD_PASSWORD")
-              else '<span class="local">Private · password protected</span>' + (
+    kits = ('<a class="nav" href="https://onedrive.live.com/" target="_blank" rel="noopener" title="Shorts Studio '
+            'folder: each finished video, thumbnail and post text">OneDrive</a>' if nav and runner.kit_dir() else "")
+    access = ('<span class="local">Local · only this PC can open it</span>' + kits if not os.environ.get("DASHBOARD_PASSWORD")
+              else '<span class="local">Private · password protected</span>' + kits + (
                   '<a class="nav" href="/settings">Settings</a>'
                   '<form method="post" action="/logout"><button class="small">Log out</button></form>' if nav else ""))
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
