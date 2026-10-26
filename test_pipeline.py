@@ -131,11 +131,11 @@ def test_parse_scenes():
     assert parse_scenes(json.dumps(GOOD))["title"] == "T"
     fenced = "```json\n" + json.dumps(GOOD) + "\n```"
     assert len(parse_scenes(fenced)["scenes"]) == 6
-    assert len(parse_scenes(json.dumps({**GOOD, "scenes": GOOD["scenes"][:5]}))["scenes"]) == 5  # hook, 3 facts, end
+    assert len(parse_scenes(json.dumps({**GOOD, "scenes": GOOD["scenes"][:4]}))["scenes"]) == 4  # a 25 s script
     many = [{"narration": f"Sentence {i}.", "image_prompt": f"p{i}"} for i in range(10)]  # a scene per sentence
     merged = parse_scenes(json.dumps({**GOOD, "scenes": many}))["scenes"]
     assert len(merged) == 8 and " ".join(s["narration"] for s in merged) == " ".join(s["narration"] for s in many)
-    for bad in ["not json", json.dumps({**GOOD, "scenes": GOOD["scenes"][:4]}),
+    for bad in ["not json", json.dumps({**GOOD, "scenes": GOOD["scenes"][:3]}),
                 json.dumps({**GOOD, "scenes": [{"narration": "", "image_prompt": "p"}] * 6})]:
         try: parse_scenes(bad); assert False, bad
         except ValueError: pass
