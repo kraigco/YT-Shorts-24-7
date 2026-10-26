@@ -798,6 +798,74 @@ def test_burn_captions():
     assert any("Whisper" in s for s in steps) and not list(job.glob("*.part.mp4"))
 
 
+def test_thumbnail_text():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        job = Path(d)
+        (job / "topic.txt").write_text("Skinwalker Ranch: Invisible entities stalked researchers", encoding="utf-8")
+        assert thumbnail_text(job) == "Skinwalker Ranch"  # the story's name; no scenes.json yet
+        (job / "scenes.json").write_text(json.dumps(GOOD))
+        assert thumbnail_text(job) == "Skinwalker Ranch"  # older scenes.json: no thumbnail field
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "thumbnail": " They  Never Left "}))
+        assert thumbnail_text(job) == "They Never Left"
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "thumbnail": "one two three four five"}))
+        assert thumbnail_text(job) == "one two three four"
+        (job / "scenes.json").write_text(json.dumps(GOOD))
+        (job / "topic.txt").write_text("The Strange Lost Colony of Roanoke", encoding="utf-8")
+        assert thumbnail_text(job) == "The Strange Lost Colony"  # at most 4 words
+
+
+def test_thumbnail_ass():
+    import re
+    events =lambda text: [l.split(",", 9)[9] for l in thumbnail_ass(text).splitlines() if l.startswith("Dialogue:")]
+    yellow = lambda word: "{\\c&H00E0FF&}" + word + "{\\c&HFFFFFF&}"
+    one = events("No Exit")  # fits one line at full size; the last word in the captions' yellow
+    assert len(one) == 1 and "\\fs190" in one[0] and one[0].endswith("NO " + yellow("EXIT")), one
+    two = events("Skinwalker Ranch")  # too wide for one line: two, same size, shrunk to fit SKINWALKER
+    sizes = {re.search(r"\\fs(\d+)", e)[1] for e in two}
+    assert len(two) == 2 and two[0].endswith("}SKINWALKER") and two[1].endswith(yellow("RANCH")), two
+    assert len(sizes) == 1 and 150 <= int(sizes.pop()) < 190
+    assert [len(events(t)) for t in ("They Never Left", "Mothman", "")] == [2, 1, 0]
+    tricky = events("Don't {stop}: 100% \"real\" a\\N")
+    assert all(w in "".join(tricky) for w in ("DON'T \\{STOP\\}:", "100%", '"REAL"')) and "{STOP}" not in tricky[0]
+    assert tricky[-1].endswith(yellow("A\\" + chr(0x2060) + "N")), tricky  # a backslash can't start \N
+
+
+def test_make_thumbnail():
+    import subprocess, tempfile
+    job = Path(tempfile.mkdtemp())
+    (job / "scenes").mkdir()
+    (job / "topic.txt").write_text("Bell Witch: an invisible entity", encoding="utf-8")
+    for name, colour, size in (("01.png", "navy", "72x128"), ("02.jpg", "red", "100x100")):  # 02 square: fills
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c={colour}:s={size}",
+                        "-frames:v", "1", str(job / "scenes" / name)], check=True)
+    def check(path):  # 1080x1920 JPEG under 2 MB; its pixels at 270x480, the size of a phone's grid tile
+        probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height",
+                                "-of", "csv=p=0", str(path)], capture_output=True, text=True, check=True).stdout
+        assert probe.strip() == "mjpeg,1080,1920" and path.stat().st_size < 2_000_000, probe
+        raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(path), "-vf", "scale=270:480",
+                              "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+        return [[tuple(raw[(y * 270 + x) * 3:(y * 270 + x) * 3 + 3]) for x in range(270)] for y in range(480)]
+    white = lambda p: min(p) > 200
+    yellow = lambda p: p[0] > 200 and p[1] > 170 and p[2] < 90
+    def text_rows(px, kind):
+        return [y for y, row in enumerate(px) if any(kind(p) for p in row)]
+    px = check(make_thumbnail(job))
+    assert (job / "thumbnail.jpg").exists() and not list(job.glob("*.ass"))
+    for kind in (white, yellow):  # BELL white, WITCH yellow, in the upper third (18-38%) clear of the grid's crop
+        rows = text_rows(px, kind)
+        assert rows and 0.18 * 480 <= rows[0] and rows[-1] <= 0.38 * 480, (kind, rows[:1], rows[-1:])
+    assert sum(px[2][135]) < sum(px[470][135]) / 2  # dark at the top so the text reads
+    pixels = [p for row in px for p in row]  # the captions' true white and #FFE000, not squeezed into TV range
+    assert any(min(p) > 248 for p in pixels) and any(p[0] > 248 and 214 < p[1] < 234 and p[2] < 12 for p in pixels)
+    px = check(make_thumbnail(job, 2, "Kelly-Hopkinsville"))  # one long word: shrunk to fit
+    assert all(p[0] > 150 and p[1] < 80 for p in (px[479][0], px[479][269], px[300][0], px[300][269]))  # no bars
+    assert not any(white(p) or yellow(p) for row in px for p in row[:15] + row[-15:])  # 60 px side margins
+    check(make_thumbnail(job, 1, "Don't {stop}: 100% \"real\" C:\\N"))
+    try: make_thumbnail(job, 3); assert False
+    except ValueError as e: assert "3" in str(e)
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:

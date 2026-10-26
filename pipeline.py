@@ -873,3 +873,67 @@ def burn_captions(job: Path, video: Path, say, cancelled=None) -> None:
     if proc.returncode != 0:
         raise RuntimeError(f"ffmpeg failed: {proc.stderr.strip()[-500:]}")
     os.replace(part, job / "video.mp4")
+
+
+# Thumbnail: a scene of the story with 2-4 words in the captions' style, twice their size.
+THUMB_FS = 190  # biggest text (ASS size; Arial Black's capitals are then 96 px tall)
+THUMB_FIT = 900  # px a line may span: 1080 less 60 px margins and the outline
+THUMB_Y = 538  # text centre, 28% down: the Shorts buttons cover the bottom, the grid's centre crop keeps 18-38%
+EM = 0.71  # Arial Black's em is 0.71 of its ASS size, which counts ascent + descent
+DIM = "(0.3+0.35*(1-cos(PI*clip((Y-290)/580,0,1))))"  # brightness: x0.3 above 15% down, back to x1 by 45%
+
+
+def thumbnail_text(job: Path) -> str:
+    """scenes.json's "thumbnail" words, else the story's name (topic.txt before the colon); at most 4 words."""
+    text = _scenes(job).get("thumbnail") if (job / "scenes.json").exists() else None
+    if not isinstance(text, str) or not text.strip():
+        text = (job / "topic.txt").read_text(encoding="utf-8").split(":")[0]
+    return " ".join(text.split()[:4])
+
+
+def _caps_em(line: str) -> float:
+    # ponytail: rough Arial Black capital widths (most are 0.67-0.83 em); read the font's metrics if text spills
+    return sum(0.4 if c in " I'.,:;!-" else 1.0 if c in "MW%" else 0.8 for c in line)
+
+
+def thumbnail_ass(text: str) -> str:
+    """The text in capitals: one line if it fits at full size, else two split most evenly, both shrunk to fit the
+    widest; white with the last word in yellow."""
+    words = text.upper().split()
+    lines = [words] if words else []
+    if len(words) > 1 and _caps_em(" ".join(words)) * EM * THUMB_FS > THUMB_FIT:
+        k = min(range(1, len(words)), key=lambda k: max(_caps_em(" ".join(words[:k])), _caps_em(" ".join(words[k:]))))
+        lines = [words[:k], words[k:]]
+    size = min([THUMB_FS] + [int(THUMB_FIT / EM / _caps_em(" ".join(ws))) for ws in lines])
+    pitch = size * 4 // 5  # capitals only: no room needed for descenders
+    events = []
+    for i, ws in enumerate(lines):
+        # escaped as in captions_ass: braces can't open a tag, a word joiner keeps a backslash from starting \N
+        ws = [w.replace("\\", "\\" + chr(0x2060)).replace("{", r"\{").replace("}", r"\}") for w in ws]
+        if i == len(lines) - 1:
+            ws[-1] = YELLOW + ws[-1] + WHITE
+        y = THUMB_Y + (2 * i - len(lines) + 1) * pitch // 2
+        events.append(f"Dialogue: 0,0:00:00.00,0:00:01.00,Word,,0,0,0,,"
+                      rf"{{\pos(540,{y})\fs{size}\bord{size // 10}\shad{size // 24}\blur1}}{' '.join(ws)}" "\n")
+    return CAPTIONS_HEAD + "".join(events)
+
+
+def make_thumbnail(job: Path, scene: int = 1, text: str | None = None) -> Path:
+    """<job>/thumbnail.jpg, 1080x1920: scene `scene`'s image filling the frame, darkened at the top, with the text
+    (default: thumbnail_text) burned in by libass like the captions. A JPEG well under YouTube's 2 MB limit."""
+    image = next((p for p in scene_images(job) if p.stem == f"{scene:02d}"), None)
+    if image is None:
+        raise ValueError(f"scene {scene} has no image")
+    subs = job / "thumbnail.ass"
+    subs.write_text(thumbnail_ass(thumbnail_text(job) if text is None else text), encoding="utf-8")
+    proc = subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"scenes/{image.name}", "-vf",
+                           "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,format=gbrp,"
+                           f"geq=r='r(X,Y)*{DIM}':g='g(X,Y)*{DIM}':b='b(X,Y)*{DIM}',"
+                           "scale=out_range=tv,format=yuv444p,"  # libass's colours come out right only in TV range
+                           f"subtitles={subs.name}",  # relative (cwd=job): no Windows drive colon to escape
+                           "-frames:v", "1", "-q:v", "3", "thumbnail.jpg"],
+                          cwd=job, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    subs.unlink()
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg failed: {proc.stderr.strip()[-500:]}")
+    return job / "thumbnail.jpg"
