@@ -11,6 +11,7 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import threading
 import time
 import urllib.parse
@@ -39,7 +40,9 @@ CLIP_REMINDER = ("Before posting: turn on Paid promotion (YouTube) or Branded co
 STALE_TOPICS = ("The daily run took a topic since you opened this page — your text is below; "
                 "check it and save again.")
 NEXT_STATUS = {"approve_script": "script_ok", "approve_images": "images_ok", "repick": "clipping",
-               "posted": "done", "reject": "rejected"}
+               "posted": "done", "reject": "rejected", "rerender": "images_ok", "revise_script": "script_ok"}
+STALE = "rerender"  # marker file: an image or the music changed after the video was made
+REMADE = ("scenes.json", "scenes", "narration.wav", "narration.tmp.wav", "clips", "video.mp4", "caption.txt", STALE)
 # No scripts at all, and no framing, so another site can't overlay the buttons (clickjacking).
 CSP = "default-src 'self'; style-src 'unsafe-inline'; script-src 'none'; frame-ancestors 'none'"
 SESSION_SECONDS = 30 * 24 * 3600
@@ -115,7 +118,7 @@ p { margin: 0; }
 .local { margin-left: auto; font-size: 13px; color: var(--faint); }
 .wrap { max-width: 1440px; margin: 0 auto; padding: 24px 24px 64px; }
 label { display: block; margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--muted); }
-:is(input, textarea, select, .checks) + label { margin-top: 14px; }
+:is(input, textarea, select, .checks, .actions) + label { margin-top: 14px; }
 input:is([type=text], [type=password]), textarea, select { width: 100%; font: inherit; color: var(--text); background: var(--rail);
   border: 1px solid var(--line-strong); border-radius: 8px; padding: 9px 12px; caret-color: var(--amber); }
 textarea { resize: vertical; line-height: 1.55; }
@@ -654,8 +657,39 @@ def scene_grid(job: Path) -> str:
                      f'<form method="post" action="/job/{job.name}/regen"><input type="hidden" name="n" value="{n}">'
                      f'<label for="prompt{n}">Image prompt</label>'
                      f'<textarea id="prompt{n}" name="prompt" rows="5">{esc(scene["image_prompt"])}</textarea>'
-                     '<div class="actions"><button>Regenerate</button></div></form></article>')
+                     '<div class="actions"><button>Redo image</button></div></form></article>')
     return f'<div class="grid">{"".join(cards)}</div>'
+
+
+def post_panel(job: Path, data: dict) -> str:
+    """The video beside the words that go with it, editable: title, caption and hashtags, then the full text to copy."""
+    title, text = data["title"].strip(), p.caption(job)
+    tags = " ".join(f"#{t}" for t in data["hashtags"])
+    return (f'<section class="panel watch"><div>{video(job)}</div>'
+            f'<form method="post" action="/job/{job.name}/save_post"><h2>Ready to post</h2>'
+            '<label for="title">Title</label>'
+            f'<input id="title" type="text" name="title" required maxlength="100" value="{esc(title)}">{checks(title)}'
+            '<label for="cap">Caption</label>'
+            f'<textarea id="cap" name="caption" rows="3">{esc(data.get("caption", ""))}</textarea>'
+            f'<label for="tags">Hashtags</label><input id="tags" type="text" name="hashtags" value="{esc(tags)}">'
+            '<div class="actions"><button class="small">Save text</button></div>'
+            '<label for="post">Copy this into the post</label>'
+            f'<textarea id="post" readonly rows="7">{esc(text)}</textarea>'
+            f'{ad_check(title, text, p.narration_text(job))}'
+            f'<p class="notice">{esc(REMINDER)}</p></form></section>')
+
+
+def script_panel(job: Path) -> str:
+    """The narration's words; Remake makes scenes, images, voice and video again from the edited script."""
+    if not (job / "script.txt").exists():
+        return ""
+    script = read(job / "script.txt")
+    return (f'<form class="panel script" method="post" action="/job/{job.name}/revise_script">'
+            '<div class="script-head"><h2>Script</h2><p class="hint">Change the words, then Remake: new scenes, '
+            'images, voice and video from this script, in a few minutes. It replaces the current video.</p></div>'
+            f'<textarea name="script" rows="12" aria-label="Script">{esc(script)}</textarea>'
+            f'<div class="words"><p class="meta">{len(script.split())} words · aim for 130–160</p>{ad_check(script)}'
+            '<div class="actions"><button>Remake from this script</button></div></div></form>')
 
 
 def checks(title: str) -> str:
@@ -665,7 +699,7 @@ def checks(title: str) -> str:
 
 
 def mood_form(job: Path, mood: str | None) -> str:
-    """The background music's mood, picked by Gemini with the scenes; changeable until the images are approved."""
+    """The background music's mood, picked by Gemini with the scenes; on a finished video it waits for Re-render."""
     mood = mood if mood in p.MOODS else "mystery"
     options = "".join(f'<option value="{m}"{" selected" if m == mood else ""}>{m.capitalize()}: {fits}</option>'
                       for m, fits in p.MOODS.items())
@@ -745,16 +779,16 @@ def job_page(job: Path) -> str:
                 work += [ad_check(data["title"], data.get("caption", ""), *(s["image_prompt"] for s in data["scenes"])),
                          mood_form(job, data.get("mood")), scene_grid(job)]
                 actions.insert(0, button(job, "approve_images", "Approve all images", "primary"))
-            elif status == "rendered":
-                work.append(f'<section class="panel watch"><div>{video(job)}</div><div><h2>Ready to post</h2>'
-                            '<label for="title">Title</label>'
-                            f'<input id="title" type="text" readonly value="{esc(p.post_title(job))}">'
-                            f'{checks(p.post_title(job))}'
-                            '<label for="caption">Caption</label>'
-                            f'<textarea id="caption" readonly rows="8">{esc(p.caption(job))}</textarea>'
-                            f'{ad_check(p.post_title(job), p.caption(job), p.narration_text(job))}'
-                            f'<p class="notice">{esc(REMINDER)}</p></div></section>')
-                actions.insert(0, button(job, "posted", "Mark posted", "go"))
+            elif status == "rendered":  # the one review: every part has its own revise control
+                data, stale = p._scenes(job), (job / STALE).exists()
+                work += [post_panel(job, data), script_panel(job), mood_form(job, data.get("mood")),
+                         '<div class="section-head"><h2>Scenes</h2><p class="hint">Redo any image, with a new prompt '
+                         'if you like. The video updates when you press Re-render, once for all your changes.</p></div>',
+                         scene_grid(job)]
+                actions[:0] = [button(job, "posted", "Mark posted", "go")]
+                if stale:
+                    line = "Your changes aren't in the video yet. Re-render it, then watch it again."
+                    actions.insert(0, button(job, "rerender", "Re-render video", "primary"))
             elif status == "clips_ready":
                 work += ['<div class="section-head"><h2>Clips</h2><p class="hint">Watch each one and drop the weak '
                          'ones. Pick again asks Gemini for new moments.</p></div>'
@@ -807,18 +841,36 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
         return
     if not runner.allowed(action, p.get_status(job)):
         return
-    if action in ("approve_script", "save_script"):
+    made = p.get_status(job) == "rendered"  # changes to a finished video wait for one Re-render
+    if action in ("approve_script", "save_script", "revise_script"):
         script = form.get("script", "").strip()
         if not script:  # a blanked textarea must not wipe the script
             return
         (job / "script.txt").write_text(script, encoding="utf-8")
+    if action == "revise_script":  # Remake: everything after the script is made again from it
+        for path in (job / name for name in REMADE):
+            shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
     if action == "regen":
         n = form.get("n", "")
         if n.isdecimal() and 1 <= int(n) <= len(p._scenes(job)["scenes"]):
+            if made:
+                (job / STALE).touch()
             runner.start(runner.regen_scene, job, int(n), form.get("prompt", "").strip() or None)
     if action == "mood" and form.get("mood") in p.MOODS:
         data = p._scenes(job)
         data["mood"] = form["mood"]
+        runner._save_scenes(job, data)
+        if made:
+            (job / STALE).touch()
+    if action == "rerender":
+        (job / STALE).unlink(missing_ok=True)
+    if action == "save_post":  # title, caption and hashtags are outside the video: saved as typed, no render
+        title = " ".join(form.get("title", "").split())[:100]
+        if not title:
+            return
+        data = p._scenes(job)
+        data["title"], data["caption"] = title, form.get("caption", "").strip()
+        data["hashtags"] = re.findall(r"[^\s#,]+", form.get("hashtags", ""))[:15]
         runner._save_scenes(job, data)
     if action == "drop":
         n = form.get("n", "")
@@ -831,7 +883,7 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
     if action == "reject":
         runner.note(job, "")  # an old "press Retry" note would outlive the job
         runner.cancel(job)  # a running step stops at its next safe point
-    if action in ("approve_script", "approve_images", "repick"):
+    if action in ("approve_script", "approve_images", "repick", "rerender", "revise_script"):
         runner.start(runner.advance, job)
 
 

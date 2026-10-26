@@ -443,7 +443,7 @@ def test_title_and_caption():
         set_status(job, "rendered")
         (job / "scenes.json").write_text(json.dumps({**GOOD, "title": '<b>"T"</b>', "caption": "Cap line"}))
         text = call("GET", f"/job/{job.name}")[1].decode()
-        assert 'id="title" type="text" readonly value="&lt;b&gt;&quot;T&quot;&lt;/b&gt;"' in text
+        assert 'id="title" type="text" name="title" required maxlength="100" value="&lt;b&gt;&quot;T&quot;&lt;/b&gt;"' in text
         assert ">Cap line\n\n#a\n\n" in text and "<b>" not in text.split('id="title"')[1][:80]
         assert "10 characters" in text and "No name, number or date" in text  # the title checks
 
@@ -553,6 +553,53 @@ def test_public_link_needs_a_real_password():
                 assert not ok and str(e), values
 
 
+def test_review_and_revise_at_the_end():
+    with dashboard() as (call, started, port):
+        job = new_job("x")
+        set_status(job, "rendered")
+        (job / "script.txt").write_text("Old words.", encoding="utf-8")
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "mood": "eerie"}), encoding="utf-8")
+        for folder, files in (("scenes", [f"{n:02d}.png" for n in range(1, 7)]), ("clips", ["01.mp4"])):
+            (job / folder).mkdir()
+            for f in files:
+                (job / folder / f).write_bytes(b"x")
+        (job / "video.mp4").write_bytes(b"v")
+        (job / "narration.wav").write_bytes(b"w")
+        scenes = lambda: json.loads((job / "scenes.json").read_text(encoding="utf-8"))  # noqa: E731
+        page = call("GET", f"/job/{job.name}")[1].decode()
+        for action in ("save_post", "revise_script", "mood", "posted", "reject"):  # every part revisable on one page
+            assert f'action="/job/{job.name}/{action}"' in page, action
+        assert page.count(f'action="/job/{job.name}/regen"') == 6 and "Redo image" in page and "/rerender" not in page
+        # The words around the video save as typed, with no re-render.
+        call("POST", f"/job/{job.name}/save_post", {"title": " New title ", "caption": "New caption.",
+                                                    "hashtags": "#one, two #three"})
+        assert (scenes()["title"], scenes()["caption"], scenes()["hashtags"]) == ("New title", "New caption.",
+                                                                                 ["one", "two", "three"])
+        call("POST", f"/job/{job.name}/save_post", {"title": "  ", "caption": "", "hashtags": ""})
+        assert scenes()["title"] == "New title"  # a blank title is never saved
+        assert "/rerender" not in call("GET", f"/job/{job.name}")[1].decode()
+        # A redone image or new music waits for one Re-render, however many changes there are.
+        call("POST", f"/job/{job.name}/regen", {"n": "2", "prompt": "a lighthouse"})
+        call("POST", f"/job/{job.name}/mood", {"mood": "sad"})
+        assert started == [(runner.regen_scene, job, 2, "a lighthouse")] and scenes()["mood"] == "sad"
+        page = call("GET", f"/job/{job.name}")[1].decode()
+        assert f'action="/job/{job.name}/rerender"' in page and "aren't in the video yet" in page
+        call("POST", f"/job/{job.name}/rerender", {})
+        assert get_status(job) == "images_ok" and started[-1] == (runner.advance, job)
+        assert (job / "narration.wav").exists() and (job / "video.mp4").exists()  # the voice is kept
+        # Remake: a changed script makes everything after it again.
+        set_status(job, "rendered")
+        call("POST", f"/job/{job.name}/revise_script", {"script": "  "})
+        assert get_status(job) == "rendered" and (job / "script.txt").read_text(encoding="utf-8") == "Old words."
+        call("POST", f"/job/{job.name}/revise_script", {"script": "New words."})
+        assert get_status(job) == "script_ok" and (job / "script.txt").read_text(encoding="utf-8") == "New words."
+        assert started[-1] == (runner.advance, job)
+        assert not any((job / f).exists() for f in ("scenes.json", "scenes", "narration.wav", "clips", "video.mp4"))
+        set_status(job, "done")  # posted: too late to revise
+        call("POST", f"/job/{job.name}/revise_script", {"script": "Late words."})
+        assert (job / "script.txt").read_text(encoding="utf-8") == "New words."
+
+
 def test_music_mood():
     with dashboard() as (call, started, port):
         job = new_job("x")
@@ -568,7 +615,7 @@ def test_music_mood():
         assert resp.status == 303 and mood() == "sad" and started == []
         call("POST", f"/job/{job.name}/mood", {"mood": "bogus"})
         assert mood() == "sad"
-        set_status(job, "rendered")  # the video is made: too late to change its music
+        set_status(job, "done")  # posted: too late to change its music
         call("POST", f"/job/{job.name}/mood", {"mood": "wonder"})
         assert mood() == "sad"
 
