@@ -98,7 +98,7 @@ def set_status(job: Path, status: str) -> None:
     (job / "status").write_text(status, encoding="utf-8")
 
 
-SCRIPT_PROMPT = """Write a 130-160 word spoken story about: {topic}
+SCRIPT_PROMPT = """Write a 120-145 word spoken story about: {topic}
 It is the narration for a vertical short video for """ + AUDIENCE + """.
 - American English spelling and phrasing; US units (miles, feet, pounds, degrees Fahrenheit).
 - The first sentence is the hook: under 15 words, shaped as {hook}.
@@ -424,6 +424,13 @@ def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -
 
 
 _tts = None  # (model, voice_state), loaded once: both are slow to build
+
+
+def voice_source() -> str:
+    """VOICE_FILE: a Pocket TTS built-in voice by name (e.g. bill_boerst, a CC0 LibriVox narrator) or the path of an
+    exported voice file in the repo."""
+    voice = os.environ["VOICE_FILE"].strip()
+    return str(ROOT / voice) if (ROOT / voice).is_file() else voice
 # ponytail: one narration at a time across all jobs (the CPU is the limit anyway); a model per job to overlap them
 _tts_lock = threading.Lock()
 
@@ -439,7 +446,7 @@ def narrate(job: Path) -> Path:
         if _tts is None:
             from pocket_tts import TTSModel
             model = TTSModel.load_model()
-            _tts = (model, model.get_state_for_audio_prompt(str(ROOT / os.environ["VOICE_FILE"])))
+            _tts = (model, model.get_state_for_audio_prompt(voice_source()))
         model, voice = _tts
         audio = model.generate_audio(voice, narration_text(job))
         if audio.is_floating_point():

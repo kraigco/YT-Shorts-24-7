@@ -41,16 +41,9 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
    - **Gemini:** create a key at https://aistudio.google.com and set `GEMINI_API_KEY`.
    - **Cloudflare:** create a free account. Copy the Account ID into `CF_ACCOUNT_ID`. Create an API token with the "Workers AI" permission and put it in `CF_API_TOKEN`.
 
-4. **Clone your voice.**
-   1. Record 10–15 seconds of clear speech in a quiet room as `voice\me.wav`. Cleaning it first (e.g. with Adobe Podcast Enhance) improves the clone.
-   2. Run:
-      ```
-      .venv\Scripts\pocket-tts export-voice voice\me.wav voice\me.safetensors
-      .venv\Scripts\pocket-tts generate --voice voice\me.safetensors --text "Testing my voice."
-      ```
-   3. Listen to `tts_output.wav`; it should sound like you. If the model download asks for access, accept the terms at https://huggingface.co/kyutai/pocket-tts and run `.venv\Scripts\hf auth login`.
+4. **Pick the narrator.** `VOICE_FILE=bill_boerst` uses a built-in Pocket TTS voice: a LibriVox audiobook narrator, CC0, so it is free to monetize. Other commercial-safe built-ins: `michael`, `mary`, `jane`, `eve` (American, VCTK, CC-BY 4.0) and `marius`, `javert` (CC0). Avoid `cosette` and `jean`: their licenses are non-commercial. To narrate in your own voice instead, record 10–15 s as `voice\me.wav`, run `.venv\Scripts\pocket-tts export-voice voice\me.wav voice\me.safetensors` and set `VOICE_FILE=voice\me.safetensors`.
 
-5. **Make the music.** Run `.venv\Scripts\python.exe tools\music.py` once. It composes 4 original tracks for each mood (eerie, mystery, tense, sad, wonder) into `mpt_home\storage\bgm\`, so Content ID can never claim them. Gemini picks each story's mood (you can change it on the images page) and each video gets its own track. To add your own, save YouTube Audio Library tracks there named `<mood>_<anything>.mp3`.
+5. **Music (optional).** Videos have no background music, so you can add a trending sound in the YouTube or TikTok app when you post (Add sound): those songs are licensed inside the app, while a song put into the file gets a copyright claim. For built-in music instead, run `.venv\Scripts\python.exe tools\music.py` once: it composes original tracks per mood into `mpt_home\storage\bgm\`, and each video gets one that fits its mood.
 
 6. **Character reference (optional).** Put an image of your recurring character, under 512×512, at `ref.png`. Every scene image will follow it.
 

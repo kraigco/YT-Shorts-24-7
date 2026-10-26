@@ -766,7 +766,7 @@ def script_panel(job: Path) -> str:
             '<div class="script-head"><h2>Script</h2><p class="hint">Change the words, then Remake: new scenes, '
             'images, voice and video from this script, in a few minutes. It replaces the current video.</p></div>'
             f'<textarea name="script" rows="12" aria-label="Script">{esc(script)}</textarea>'
-            f'<div class="words"><p class="meta">{len(script.split())} words · aim for 130–160</p>{ad_check(script)}'
+            f'<div class="words"><p class="meta">{len(script.split())} words · aim for 120–145</p>{ad_check(script)}'
             '<div class="actions"><button>Remake from this script</button></div></div></form>')
 
 
@@ -795,10 +795,13 @@ def mood_form(job: Path, mood: str | None) -> str:
     mood = mood if mood in p.MOODS else "mystery"
     options = "".join(f'<option value="{m}"{" selected" if m == mood else ""}>{m.capitalize()}: {fits}</option>'
                       for m, fits in p.MOODS.items())
+    hint = ("Original music, so no copyright claims. Each video gets its own track in this mood." if p.bgm_file(job)
+            else f"No music in the video. When you post from the YouTube or TikTok app, tap Add sound and pick a "
+                 f"trending one that feels {mood}: songs from the app's library are licensed there, unlike a song "
+                 f"put in the file.")
     return (f'<form class="panel mood" method="post" action="/job/{job.name}/mood"><label for="mood">Music</label>'
             f'<select id="mood" name="mood">{options}</select><button class="small">Save</button>'
-            '<p class="hint">Original music, so no copyright claims. Each video gets its own track in this mood.</p>'
-            '</form>')
+            f'<p class="hint">{esc(hint)}</p></form>')
 
 
 def ad_check(*texts: str) -> str:
@@ -862,7 +865,7 @@ def job_page(job: Path) -> str:
                             '<div class="script-head"><h2>Script</h2><p class="hint">Edit it freely. Approve sends it on '
                             'to scene planning.</p></div>'
                             f'<textarea name="script" rows="12" aria-label="Script">{esc(script)}</textarea>'
-                            f'<div class="words"><p class="meta">{len(script.split())} words · aim for 130–160</p>'
+                            f'<div class="words"><p class="meta">{len(script.split())} words · aim for 120–145</p>'
                             f'{ad_check(script)}</div></form>')
                 actions[:0] = ['<button class="primary" form="script">Approve script</button>',
                                f'<button form="script" formaction="/job/{job.name}/save_script">Save edits</button>']

@@ -688,6 +688,15 @@ def test_review_and_revise_at_the_end():
         assert (job / "script.txt").read_text(encoding="utf-8") == "New words."
 
 
+def test_no_music_means_a_trending_sound_in_the_app():
+    with env(MPT_HOME=tempfile.mkdtemp()), dashboard() as (call, started, port):  # no tracks at all
+        job = new_job("x")
+        set_status(job, "rendered")
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "mood": "eerie"}), encoding="utf-8")
+        page = call("GET", f"/job/{job.name}")[1].decode()
+        assert "No music in the video" in page and "Add sound" in page and "feels eerie" in page
+
+
 def test_music_mood():
     with dashboard() as (call, started, port):
         job = new_job("x")

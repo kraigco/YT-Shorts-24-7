@@ -606,6 +606,20 @@ def test_prompts_keep_ads_on():
     assert "gore" in SCENES_PROMPT and "logos" in SCENES_PROMPT and "suicide" in TOPICS_PROMPT
 
 
+def test_voice_source():
+    import pipeline
+    orig = os.environ.get("VOICE_FILE")
+    try:
+        os.environ["VOICE_FILE"] = "bill_boerst"  # a Pocket TTS built-in voice, by name
+        assert pipeline.voice_source() == "bill_boerst"
+        os.environ["VOICE_FILE"] = "pipeline.py"  # an exported voice file in the repo, by path
+        assert pipeline.voice_source() == str(pipeline.ROOT / "pipeline.py")
+    finally:
+        os.environ.pop("VOICE_FILE") if orig is None else os.environ.__setitem__("VOICE_FILE", orig)
+    # 120-145 words: about 48-58 s at the narrator's 150 words a minute, the Shorts sweet spot
+    assert "120-145 word" in SCRIPT_PROMPT
+
+
 def test_prompts_add_commentary_and_an_opening_frame():
     # Commentary has to add value, not just retell (reused/inauthentic content); scene 1 is what viewers see first.
     script = SCRIPT_PROMPT.format(topic="x", hook="a warning")
