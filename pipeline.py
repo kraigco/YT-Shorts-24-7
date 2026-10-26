@@ -6,7 +6,6 @@ import math
 import os
 import random
 import re
-import shutil
 import subprocess
 import threading
 import urllib.error
@@ -463,17 +462,67 @@ def scene_durations(texts: list[str], total: float) -> list[float]:
     return durations
 
 
-def image_clip(image: Path, seconds: float, out: Path) -> None:
-    """Slow zoom-in clip of exactly `seconds`, 1080x1920. mpt only takes whole-second image slots."""
+# Slow camera moves as zoompan (zoom, x, y); {p} runs 0 -> 1 over the clip. Pans hold 1.1 zoom to have room to move.
+MOVES = {"zoom_in": ("1+0.1*{p}", "(iw-iw/zoom)/2", "(ih-ih/zoom)/2"),
+         "zoom_out": ("1.1-0.1*{p}", "(iw-iw/zoom)/2", "(ih-ih/zoom)/2"),
+         "pan_left": ("1.1", "(iw-iw/zoom)*(1-{p})", "(ih-ih/zoom)/2"),
+         "pan_right": ("1.1", "(iw-iw/zoom)*{p}", "(ih-ih/zoom)/2"),
+         "pan_up": ("1.1", "(iw-iw/zoom)/2", "(ih-ih/zoom)*(1-{p})")}
+# Frames faded on each side of a cut: a ~0.33 s dip through black. Baked into the clips, not mpt's
+# --video-transition-mode: its fades last 1 s and hit every clip, the opening frame too.
+FADE = 5
+
+
+def camera_moves(seed: str, count: int) -> list[str]:
+    """A move per scene, never the same twice in a row; seeded by the job name, so a re-render looks the same."""
+    rng, moves = random.Random(zlib.crc32(seed.encode())), []
+    for _ in range(count):
+        moves.append(rng.choice([m for m in MOVES if moves[-1:] != [m]]))
+    return moves
+
+
+def image_clip(image: Path, seconds: float, out: Path, move: str, fade_in: bool = False,
+               fade_out: bool = False) -> None:
+    """Clip of exactly `seconds`, 1080x1920, with one of MOVES; the fades are the cuts to its neighbours.
+    mpt only takes whole-second image slots."""
     frames = max(1, round(seconds * 30))
-    zoom = f"min(zoom+{0.1 / frames:.6f},1.1)"
+    z, x, y = (e.format(p=f"on/{max(1, frames - 1)}") for e in MOVES[move])
+    fades = ((f",fade=t=in:n={FADE}" if fade_in else "")
+             + (f",fade=t=out:s={frames - FADE}:n={FADE}" if fade_out else ""))
     out.parent.mkdir(exist_ok=True)
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(image), "-vf",
                     "scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,"
-                    f"zoompan=z='{zoom}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
-                    ":s=1080x1920:fps=30",
+                    f"zoompan=z='{z}':d={frames}:x='{x}':y='{y}':s=1080x1920:fps=30{fades}",
                     "-frames:v", str(frames), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
                     "-pix_fmt", "yuv420p", str(out)], check=True)
+
+
+def whoosh(rate: int = 44100):
+    """An original 0.4 s whoosh, peak 0.1: noise whose band sweeps 200 Hz -> 1.2 kHz -> 200 Hz under a swell."""
+    import numpy as np
+    from scipy.signal import istft
+    n = int(0.4 * rate)
+    f = np.fft.rfftfreq(512, 1 / rate)[:, None] + 1
+    band = np.exp(-(np.log(f / (200 * 6 ** np.sin(np.linspace(0, np.pi, n // 256 + 2)))) / 0.7) ** 2)
+    phase = np.exp(2j * np.pi * np.random.default_rng(7).random(band.shape))
+    x = istft(band * phase, rate, nperseg=512)[1][:n] * np.sin(np.linspace(0, np.pi, n)) ** 2
+    return 0.1 * x / np.abs(x).max()
+
+
+def add_whooshes(video: Path, cuts: list[float], out: Path) -> None:
+    """Copies `video` to `out` with a whoosh centred on each cut, mixed under its sound. Done after mpt, not in
+    narration.wav: Whisper makes the subtitles from that, and noise in a pause between sentences can become words."""
+    # ponytail: no limiter; mpt's mix peaks near -9 dBFS, so a 0.1 whoosh can't clip. Add alimiter if that changes
+    import numpy as np
+    rate, w = 44100, whoosh()
+    track = np.zeros(int(max(cuts, default=0) * rate) + len(w), np.float32)
+    for cut in cuts:
+        start = max(0, int(cut * rate) - len(w) // 2)
+        track[start:start + len(w)] += w
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(video), "-f", "f32le", "-ar", str(rate),
+                    "-ac", "1", "-i", "-", "-filter_complex", "[0:a][1:a]amix=inputs=2:duration=first:normalize=0[a]",
+                    "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", str(out)],
+                   input=track.tobytes(), check=True)
 
 
 def build_render_args(job: Path, clips: list[Path], clip_seconds: int, task_id: str, script: str) -> list[str]:
@@ -483,6 +532,7 @@ def build_render_args(job: Path, clips: list[Path], clip_seconds: int, task_id: 
             "--video-source", "local",
             "--video-materials", ",".join(str(p) for p in clips),
             "--video-concat-mode", "sequential",
+            "--video-transition-mode", "none",  # the fades are in the clips (FADE)
             "--video-aspect", "9:16",
             "--video-clip-duration", str(clip_seconds),
             "--custom-audio-file", str(job / "narration.wav"),
@@ -520,9 +570,11 @@ def render(job: Path, on_step=None, cancelled=None) -> Path:
     say(f"Narration ready: {sum(durations) - TAIL_PAD:.1f} s")
     work = list(zip(scene_images(job), durations))
     clips = [job / "clips" / f"{image.stem}.mp4" for image, _ in work]  # scene order, whichever finishes first
+    moves, last = camera_moves(job.name, len(work)), len(work) - 1
     say(f"Making {len(clips)} zoom clips…")
     with ThreadPoolExecutor(3) as pool:  # ponytail: 3 at once, each ffmpeg already uses several cores
-        futures = [pool.submit(image_clip, image, seconds, out) for (image, seconds), out in zip(work, clips)]
+        futures = [pool.submit(image_clip, image, seconds, out, moves[k], k > 0, k < last)
+                   for k, ((image, seconds), out) in enumerate(zip(work, clips))]
         try:
             for k, f in enumerate(as_completed(futures), 1):
                 f.result()
@@ -541,8 +593,9 @@ def render(job: Path, on_step=None, cancelled=None) -> Path:
     if proc.returncode != 0:
         raise RuntimeError("\n".join(proc.stderr.splitlines()[-20:]))
     result = json.loads(proc.stdout.strip().splitlines()[-1])["result"]
+    say("Adding a soft whoosh at each scene change…")
     out = job / "video.mp4"
-    shutil.copyfile(mpt_home / result["videos"][0], out)
+    add_whooshes(mpt_home / result["videos"][0], [sum(durations[:k]) for k in range(1, len(durations))], out)
     return out
 
 
