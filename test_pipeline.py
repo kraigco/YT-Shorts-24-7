@@ -134,6 +134,7 @@ def test_render_args_spaces():
     assert a[a.index("--custom-audio-file") + 1] == str(job / "narration.wav")
     assert a[a.index("--video-clip-duration") + 1] == "7"
     assert a[a.index("--video-aspect") + 1] == "9:16"  # mpt 1.3.9 rejects "portrait"
+    assert a[a.index("--video-transition-mode") + 1] == "none"  # our short fades are in the clips; mpt's last 1 s
 
 
 def test_scene_durations():
@@ -142,16 +143,55 @@ def test_scene_durations():
     assert d[1] > d[0] > 0
 
 
+def test_camera_moves():
+    a = camera_moves("2026-10-26-bell-witch", 8)
+    assert len(a) == 8 and a == camera_moves("2026-10-26-bell-witch", 8)  # a re-render looks the same
+    runs = [camera_moves(f"job-{i}", 8) for i in range(50)]
+    assert all(m != n for r in runs for m, n in zip(r, r[1:]))  # never the same move twice in a row
+    assert {m for r in runs for m in r} == set(MOVES) and len({tuple(r) for r in runs}) > 40  # each job its own
+
+
 def test_image_clip():
     import subprocess, tempfile
     d = Path(tempfile.mkdtemp())
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:s=72x128",
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=white:s=72x128",
                     "-frames:v", "1", str(d / "01.png")], check=True)
-    image_clip(d / "01.png", 2.4, d / "01.mp4")
-    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
-                            "stream=width,height,duration", "-of", "csv=p=0", str(d / "01.mp4")],
-                           capture_output=True, text=True, check=True).stdout.strip().split(",")
-    assert probe[:2] == ["1080", "1920"] and abs(float(probe[2]) - 2.4) < 0.1, probe
+    def gray(clip):  # every frame shrunk to 2x2 gray pixels: a black edge or a fade shows up
+        return subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(clip), "-vf", "scale=2:2", "-f", "rawvideo",
+                               "-pix_fmt", "gray", "-"], capture_output=True, check=True).stdout
+    for move in MOVES:
+        image_clip(d / "01.png", 2.4, d / f"{move}.mp4", move)
+        probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
+                                "stream=width,height,r_frame_rate,duration,nb_frames", "-of", "csv=p=0",
+                                str(d / f"{move}.mp4")], capture_output=True, text=True, check=True).stdout.split(",")
+        assert probe[:3] == ["1080", "1920", "30/1"] and abs(float(probe[3]) - 2.4) < 1e-3, (move, probe)
+        assert int(probe[4]) == 72 and min(gray(d / f"{move}.mp4")) > 240, move  # exact length, no black edge
+    image_clip(d / "01.png", 2.4, d / "cut.mp4", "pan_up", fade_in=True, fade_out=True)
+    g = gray(d / "cut.mp4")[::4]  # one pixel per frame
+    assert len(g) == 72 and g[0] < 30 and min(g[5:67]) > 240 and g[-1] < 100, list(g)  # dips only at the cuts
+
+
+def test_whoosh_is_soft_and_short():
+    w = whoosh()
+    assert 0.3 <= len(w) / 44100 <= 0.5, len(w)
+    assert 0.02 < abs(w).max() <= 0.15  # audible, far under the voice (it peaks near 0.4)
+    assert abs(w[:200]).max() < 0.005 and abs(w[-200:]).max() < 0.005  # swells in and out: no click
+
+
+def test_whooshes_mixed_into_the_finished_video():
+    # After MoneyPrinterTurbo, not into narration.wav: Whisper makes the subtitles from that.
+    import subprocess, tempfile, numpy
+    d = Path(tempfile.mkdtemp())
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=gray:s=108x192:r=30",
+                    "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "3", "-c:v", "libx264", "-c:a", "aac",
+                    str(d / "mpt.mp4")], check=True)
+    add_whooshes(d / "mpt.mp4", [1.5], d / "video.mp4")
+    def audio(f):  # mono, 8 kHz
+        return numpy.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(f), "-f", "f32le", "-ac", "1",
+                                                "-ar", "8000", "-"], capture_output=True, check=True).stdout, numpy.float32)
+    before, after = audio(d / "mpt.mp4"), abs(audio(d / "video.mp4"))
+    assert abs(len(after) - len(before)) < 80, (len(before), len(after))  # same length, within 10 ms
+    assert after[11200:12800].max() > 0.02 and after[:8000].max() < 0.001 and after.max() < 1  # at the cut only
 
 
 def test_caption():
@@ -564,15 +604,18 @@ def test_render_zoom_clips_in_parallel():
     pipeline.build_render_args = args
     try:
         slow, peak, made = _overlap(lambda image: 0.1)
-        pipeline.image_clip = lambda image, seconds, out: slow(image.stem)
+        looks = {}
+        pipeline.image_clip = lambda image, seconds, out, *look: looks.update({image.stem: look}) or slow(image.stem)
         try: pipeline.render(job, on_step=steps.append); assert False
         except Stop: pass
         assert peak[0] == 3, peak
+        assert [looks[f"{n:02d}"] for n in range(1, 7)] == list(zip(  # a fade at every cut, none at the ends
+            camera_moves(job.name, 6), [False] + [True] * 5, [True] * 5 + [False]))
         assert got == [job / "clips" / f"{n:02d}.mp4" for n in range(1, 7)]  # scene order, whatever finished first
         assert "Making 6 zoom clips…" in steps
         assert [s for s in steps if s.startswith("Zoom clip")] == [f"Zoom clip {k}/6 done" for k in range(1, 7)]
         slow, peak, made = _overlap(lambda image: 0.05 if image == "01" else 0.3)
-        pipeline.image_clip = lambda image, seconds, out: slow(image.stem)
+        pipeline.image_clip = lambda image, seconds, out, *look: slow(image.stem)
         try: pipeline.render(job, on_step=cancel_at_first); assert False
         except Cancelled: pass
         assert len(made) <= 4, made  # queued clips never start
