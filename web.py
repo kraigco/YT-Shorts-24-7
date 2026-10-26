@@ -153,6 +153,7 @@ button, a.btn { display: inline-flex; align-items: center; justify-content: cent
 .top-in .nav { font-size: 14px; font-weight: 600; color: var(--muted); text-decoration: none; }
 .top-in .nav:hover { color: var(--text); }
 .downloads { margin-top: 12px; }
+.viral h2 .score { margin-left: 6px; font-size: 16px; color: var(--text); }
 button:disabled, button:disabled:hover { cursor: progress; opacity: 0.6; transform: none; background: var(--raised);
                                          border-color: var(--line-strong); }
 button.primary, button.go { color: var(--amber-ink); background: var(--amber); border-color: var(--amber); }
@@ -537,6 +538,7 @@ def card(job: Path, index: int, state: str, picked: bool | None = None) -> str:
              'alt="" width="54" height="96" loading="lazy">' if shots else
              f'<span class="thumb"><svg class="ico" aria-hidden="true"><use href="#i-{kind}"/></svg></span>')
     step = f" · {stages(job)[index]} {index + 1}/6" if 0 <= index <= 5 else ""
+    step += f" · Topic {score}%" if (score := p.viral(job)) is not None else ""
     delete = delete_form(job) if runner.allowed("delete", p.get_status(job)) and state != "busy" else ""
     pick = (f'<label class="pick"><input type="checkbox" form="pick" name="job:{job.name}" value="1" '
             f'aria-label="Select: {title}"{" checked" if picked else ""}>Select</label>') if picked is not None else ""
@@ -760,10 +762,24 @@ def script_panel(job: Path) -> str:
             '<div class="actions"><button>Remake from this script</button></div></div></form>')
 
 
-def checks(title: str) -> str:
-    """The title's packaging checks under its field: passed ones quiet, the ones to fix in amber."""
+def check_list(items: list[tuple[bool, str]]) -> str:
+    """(passed, message) checks: passed ones quiet, the ones to fix in amber."""
     return '<ul class="checks">' + "".join(f'<li{"" if ok else " class=fix"}>{esc(msg)}</li>'
-                                           for ok, msg in p.title_checks(title)) + "</ul>"
+                                           for ok, msg in items) + "</ul>"
+
+
+def checks(title: str) -> str:
+    """The title's packaging checks under its field."""
+    return check_list(p.title_checks(title))
+
+
+def viral_panel(job: Path) -> str:
+    """The finished Short's chance before posting: the topic's score and the checks a creator can still fix."""
+    how = ("Half the topic's score when it started, half these checks." if p.viral(job) is not None else
+           "These checks alone: this topic started without a score.")
+    return (f'<section class="panel viral"><h2>Viral check <span class="score">{p.viral_score(job)}%</span></h2>'
+            f'<p class="hint">A guess before posting. {how} The real numbers come from YouTube Studio once '
+            f'it is up.</p>{check_list(p.viral_checks(job))}</section>')
 
 
 def mood_form(job: Path, mood: str | None) -> str:
@@ -849,7 +865,7 @@ def job_page(job: Path) -> str:
                 actions.insert(0, button(job, "approve_images", "Approve all images", "primary"))
             elif status == "rendered":  # the one review: every part has its own revise control
                 data, stale = p._scenes(job), (job / STALE).exists()
-                work += [post_panel(job, data), script_panel(job), mood_form(job, data.get("mood")),
+                work += [post_panel(job, data), viral_panel(job), script_panel(job), mood_form(job, data.get("mood")),
                          '<div class="section-head"><h2>Scenes</h2><p class="hint">Redo any image, with a new prompt '
                          'if you like. The video updates when you press Re-render, once for all your changes.</p></div>',
                          scene_grid(job)]
@@ -878,7 +894,8 @@ def job_page(job: Path) -> str:
                     f"<li><span>{s}</span></li>" for i, s in enumerate(stages(job)))
     kind = "Clips" if clips.is_clip(job) else "Story"
     body = (f'<a class="back" href="/"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>All jobs</a>'
-            f'<header class="job-head"><h1>{esc(title)}</h1><p class="meta">{kind} · {esc(job.name)}</p></header>'
+            f'<header class="job-head"><h1>{esc(title)}</h1><p class="meta">{kind} · {esc(job.name)}'
+            + (f" · Topic score {score}%" if (score := p.viral(job)) is not None else "") + '</p></header>'
             f'<section class="panel status-card" aria-label="Progress">'
             f'<ol class="steps {t}" aria-label="{step_text(job, index)}">{steps}</ol><p class="status {t}">{line}</p>'
             + ('<p class="hint">Retry runs this step again and keeps the finished work. If it fails the same way twice, '
@@ -1070,7 +1087,8 @@ class Handler(BaseHTTPRequestHandler):
                     act(job, action, {"script": read(job / "script.txt")})
                 elif (do == "regen" and p.get_status(job) in ("done", "rejected") and not clips.is_clip(job)
                       and (topic := read(job / "topic.txt").strip())):
-                    runner.start(runner.advance, p.new_job(topic))  # the old job stays until you delete it
+                    score = f" [{v}% viral]" if (v := p.viral(job)) is not None else ""  # the topic keeps its score
+                    runner.start(runner.advance, p.new_job(topic + score))  # the old job stays until you delete it
                 elif do == "delete":
                     runner.delete(job)
             self.redirect("/")

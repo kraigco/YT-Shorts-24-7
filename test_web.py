@@ -574,6 +574,24 @@ def test_change_password():
         web.LOGIN_DELAY, web.ENV_FILE = delay, env_file
 
 
+def test_virality_shown():
+    with dashboard() as (call, started, port):
+        job = new_job("Flannan Isles: three keepers [76% viral]")
+        assert ">Story · " in call("GET", "/")[1].decode() and "Topic 76%" in call("GET", "/")[1].decode()
+        assert "Topic score 76%" in call("GET", f"/job/{job.name}")[1].decode()
+        set_status(job, "rendered")
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "title": "Flannan Isles: three keepers vanished"}))
+        page = call("GET", f"/job/{job.name}")[1].decode()
+        score = pipeline.viral_score(job)
+        assert f'Viral check <span class="score">{score}%</span>' in page and page.count('<ul class="checks">') == 2
+        set_status(job, "done")
+        gone = new_job("Gone [90% viral]")
+        set_status(gone, "rejected")
+        call("POST", "/jobs", {"do": "regen", f"job:{gone.name}": "1"})
+        [again] = [j for j in runner.jobs() if j not in (job, gone)]
+        assert pipeline.viral(again) == 90  # Regenerate keeps the topic's score
+
+
 def test_downloads():
     import zipfile
     with dashboard() as (call, started, port):
@@ -709,7 +727,7 @@ def test_find_best():
             started.clear()
             runner._suggest("Filipino horror stories")
             [job] = runner.jobs()  # the best one starts at once; the score is not part of the topic
-            assert (job / "topic.txt").read_text(encoding="utf-8") == "Aswang: a hunter"
+            assert (job / "topic.txt").read_text(encoding="utf-8") == "Aswang: a hunter" and pipeline.viral(job) == 85
             assert started == [(runner.advance, job)] and not runner.SUGGESTING.is_set()
             assert runner.TOPICS.read_text(encoding="utf-8") == "Queued one\nTikbalang: a trickster [60% viral]\n"
             assert calls == [(["Queued one"], "Filipino horror stories")]
@@ -733,6 +751,7 @@ def test_start_next_topic_now():
         [job] = runner.jobs()
         assert resp.status == 303 and resp.getheader("Location") == f"/job/{job.name}"
         assert (job / "topic.txt").read_text(encoding="utf-8") == "First: a hook"  # the score is not part of it
+        assert pipeline.viral(job) == 80  # but it stays with the job
         assert started == [(runner.advance, job)] and runner.TOPICS.read_text(encoding="utf-8") == "Second\n"
         resp, _ = call("POST", "/topics/start", {"version": version(page)})  # stale page: the list has moved on
         assert resp.status == 303 and resp.getheader("Location") == "/" and len(runner.jobs()) == 1

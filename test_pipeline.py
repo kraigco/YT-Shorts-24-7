@@ -25,6 +25,41 @@ def test_job_status():
         except ValueError: pass
 
 
+def test_new_job_keeps_the_topic_score():
+    import tempfile, pipeline
+    orig = pipeline.JOBS
+    pipeline.JOBS = Path(tempfile.mkdtemp())
+    try:
+        job = new_job("Bell Witch: an invisible entity [76% viral]", date(2026, 10, 26))
+        assert (job / "topic.txt").read_text(encoding="utf-8") == "Bell Witch: an invisible entity"  # not in the script
+        assert viral(job) == 76 and job.name == "2026-10-26-bell-witch-an-invisible-entity"
+        assert viral(new_job("Typed by hand")) is None
+    finally:
+        pipeline.JOBS = orig
+
+
+def test_viral_check():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        job = Path(d)
+        (job / "topic.txt").write_text("Flannan Isles Lighthouse: three keepers vanished", encoding="utf-8")
+        (job / "viral.txt").write_text("70", encoding="utf-8")
+        story = ("Three lighthouse keepers vanished in one night. On the Flannan Isles, the lamp went cold. "
+                 + "word " * 110 + "And the lamp still waits for three keepers.")
+        scenes = lambda narration, title: json.dumps({**GOOD, "title": title, "caption": "Flannan Isles, 1900.",  # noqa: E731
+                                                      "scenes": [{"narration": narration, "image_prompt": "p"}]})
+        (job / "scenes.json").write_text(scenes(story, "Flannan Isles: three keepers vanished in 1900"))
+        checks = viral_checks(job)
+        assert len(checks) == 6 and all(ok for ok, _ in checks), checks
+        assert viral_score(job) == 85  # half the topic's 70, half every check passing
+        bad = ("Have you ever wondered about a strange place where blood was everywhere and nobody knew why it "
+               "happened at all? Follow for more.")
+        (job / "scenes.json").write_text(scenes(bad, "THIS IS INSANE"))
+        assert [ok for ok, _ in viral_checks(job)] == [False] * 6 and viral_score(job) == 35
+        (job / "viral.txt").unlink()
+        assert viral_score(job) == 0  # no topic score: the checks alone
+
+
 def test_run_cmd_output():
     import sys, pipeline
     r = pipeline.run_cmd([sys.executable, "-c", "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)"],

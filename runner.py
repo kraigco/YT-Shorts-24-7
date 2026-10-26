@@ -245,7 +245,7 @@ def pop_topic(path: Path | None = None) -> str | None:
     if not lines:
         return None
     path.write_text("".join(l + "\n" for l in lines[1:]), encoding="utf-8")
-    return p.VIRAL.sub("", lines[0])
+    return lines[0]  # with its "[NN% viral]" score, if any: new_job keeps that aside
 
 
 def _lines(path: Path) -> list[str]:
@@ -279,7 +279,7 @@ def _suggest(theme: str = "") -> None:
                 errors[:] = [f"No story for “{theme}” had its own Wikipedia article. Try other words, like a "
                              "place, a person or a creature's name."]
                 return
-            start(advance, p.new_job(p.VIRAL.sub("", new.pop(0))))  # the runners-up join Up next
+            start(advance, p.new_job(new.pop(0)))  # the runners-up join Up next
         TOPICS.write_text("".join(l + "\n" for l in current + new), encoding="utf-8")
     except Exception as e:  # quota, network or a bad reply
         errors[:] = [f"Couldn't find a story for “{theme}”: {e}" if theme else f"Couldn't get suggestions: {e}"]

@@ -70,7 +70,10 @@ def slugify(text: str) -> str:
 
 
 def new_job(topic: str, today: date | None = None, status: str | None = "drafted") -> Path:
-    """status None leaves the folder invisible to the dashboard until the caller sets one."""
+    """status None leaves the folder invisible to the dashboard until the caller sets one. A topic's
+    "[76% viral]" suffix is kept in viral.txt for the dashboard, out of the topic the script is written from."""
+    score = VIRAL.search(topic)
+    topic = topic[:score.start()] if score else topic
     base = JOBS / f"{(today or date.today()):%Y-%m-%d}-{slugify(topic)}"
     job, n = base, 1
     while job.exists():
@@ -78,6 +81,8 @@ def new_job(topic: str, today: date | None = None, status: str | None = "drafted
         job = base.with_name(f"{base.name}-{n}")
     job.mkdir(parents=True)
     (job / "topic.txt").write_text(topic, encoding="utf-8")
+    if score:
+        (job / "viral.txt").write_text(score[1], encoding="utf-8")
     if status:
         set_status(job, status)
     return job
@@ -187,7 +192,7 @@ Return only JSON shaped like:
 [{{"topic": "Article title: short hook", "wikipedia": "exact article title", "viral": 60}}]"""
 FOCUS = "- About half are set in the United States; the rest are stories those viewers know or would search for."
 THEME_FOCUS = "- Every topic fits this theme: {theme}. Pick the stories in it that these viewers search for most."
-VIRAL = re.compile(r"\s*\[\d{1,3}% viral\]$")  # the score suffix on a topics.txt line
+VIRAL = re.compile(r"\s*\[(\d{1,3})% viral\]$")  # the score suffix on a topics.txt line
 
 
 def wikipedia_titles(titles: list[str]) -> dict[str, str]:
@@ -581,6 +586,57 @@ AD_RISK = re.compile(r"\b(blood(?:y|ied)?|gor[ey]|corpses?|decapitated|beheaded|
 def ad_flags(text: str) -> list[str]:
     """The words in text that can limit ads, lowercased, each once, in order of first use."""
     return list(dict.fromkeys(m.lower() for m in AD_RISK.findall(text)))
+
+
+def viral(job: Path) -> int | None:
+    """The topic's virality score when the job started, or None (a typed topic, or a job from before scores)."""
+    try:
+        return int((job / "viral.txt").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+CTA = re.compile(r"\b(follow|subscribe|like and|comment below|part 2)\b", re.IGNORECASE)
+
+
+def viral_checks(job: Path) -> list[tuple[bool, str]]:
+    """What a finished Short can be checked for before posting, (passed, message) each: a quick hook, the story's
+    name early, a length that suits Shorts, an ending with no ask (so it loops), the title checks, ad-safe words.
+    After youtube-agent-skill's hook and loop rules (MIT)."""
+    data = _scenes(job)
+    text = narration_text(job)
+    sentences = re.split(r"(?<=[.!?])\s+", text.strip())
+    hook = sentences[0].split()
+    weak = re.match(r"(have you ever|imagine|in \d{4}|on \w+ \d)", sentences[0], re.IGNORECASE)
+    name = (job / "topic.txt").read_text(encoding="utf-8").split(":", 1)[0] if (job / "topic.txt").exists() else ""
+    words = {w for w in re.findall(r"[a-z']+", name.lower()) if len(w) > 3}
+    early = set(re.findall(r"[a-z']+", " ".join(sentences[:2]).lower()))
+    named = not words or bool(words & early)
+    try:
+        seconds = wav_seconds(job / "narration.wav")
+    except (OSError, EOFError, wave.Error):
+        seconds = len(text.split()) / 2.5  # narration runs about 150 words a minute
+    titles = title_checks(data["title"])
+    flags = ad_flags(" ".join([data["title"], data.get("caption", ""), text]))
+    return [(len(hook) <= 15 and not weak, f"Hook: {len(hook)} words, straight to the point" if len(hook) <= 15 and
+             not weak else f"Hook: {len(hook)} words; aim under 15, never open with a date, “Have you ever” or “Imagine”"),
+            (named, "Names the story early, so it shows up in search" if named else
+             f"Say “{name.strip()}” in the first two sentences"),
+            (35 <= seconds <= 58, f"Length: {seconds:.0f} s, the Shorts sweet spot" if 35 <= seconds <= 58 else
+             f"Length: {seconds:.0f} s; aim for 35 to 58 s"),
+            (not CTA.search(sentences[-1]), "Ending has no follow/subscribe ask, so it loops into a replay"
+             if not CTA.search(sentences[-1]) else "Ending asks to follow or subscribe; a loop back to the hook gets replays"),
+            (all(ok for ok, _ in titles), "Title passes its checks" if all(ok for ok, _ in titles) else
+             f"Title: {sum(ok for ok, _ in titles)} of {len(titles)} checks pass"),
+            (not flags, "Ad-safe wording" if not flags else f"Words that limit ads: {', '.join(flags)}")]
+
+
+def viral_score(job: Path) -> int:
+    """A guess before posting: half the topic's score (when known), half the share of viral checks passed."""
+    checks = viral_checks(job)
+    passed = round(100 * sum(ok for ok, _ in checks) / len(checks))
+    topic = viral(job)
+    return passed if topic is None else round((topic + passed) / 2)
 
 
 def caption(job: Path) -> str:
