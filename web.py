@@ -523,7 +523,24 @@ def settings_page(error: str = "", saved: bool = False, images_saved: bool = Fal
                  '<label for="again">New password again</label>'
                  '<input id="again" type="password" name="again" required minlength="12" autocomplete="new-password">'
                  f'{note}<div class="actions"><button class="primary">Change password</button></div></form>')
+    posted = sum(p.get_status(j) == "done" for j in runner.jobs())
+    body += (f'<section class="panel login"><h2>Archive</h2><p class="hint">Posted videos, {posted} now. Each is '
+             f'deleted {runner.ARCHIVE_DAYS} days after you mark it posted.</p>'
+             '<div class="actions"><a class="btn" href="/archive">Open the archive</a></div></section>')
     return page(body, title="Settings")
+
+
+def archive_page() -> str:
+    """Posted videos, newest first, each with the day it will be deleted."""
+    done = sorted((j for j in runner.jobs() if p.get_status(j) == "done"), key=runner.posted_at, reverse=True)
+    cards = []
+    for job in done:
+        gone = date.fromtimestamp(runner.posted_at(job) + runner.ARCHIVE_DAYS * 86400).strftime("%b %d").replace(" 0", " ")
+        cards.append(card(job, *stage(job)).replace('<p class="meta">', f'<p class="meta">Deleted {gone} · ', 1))
+    body = (f'<p class="hint">Posted videos stay here {runner.ARCHIVE_DAYS} days after you mark them posted, then '
+            'they are deleted, files and all. Open one to download it again.</p>'
+            + (f'<ul class="cards">{"".join(cards)}</ul>' if cards else '<p class="empty">Nothing posted yet.</p>'))
+    return page(f'<a class="back" href="/settings">Settings</a><h1>Archive</h1>{body}', title="Archive")
 
 
 def page(body: str, refresh: int = 0, title: str = "", nav: bool = True) -> str:
@@ -804,7 +821,7 @@ def home(unsaved: str | None = None, clip_error: str = "", picked: bool = False)
     rows = [(j, *stage(j)) for j in runner.jobs()[::-1]]
     group = lambda *states: [r for r in rows if r[2] in states]  # noqa: E731
     rejected = [(*r, picked) for r in group("rejected")]
-    finished = [(*r, picked) for r in group("done")]
+    finished: list = []  # posted videos live in the archive (Settings)
     folded = (f'<details class="folded"{" open" if picked else ""}><summary>Rejected <span class="count">'
               f'{len(rejected)}</span></summary><ul class="cards">{"".join(card(*r) for r in rejected)}</ul></details>'
               ) if rejected else ""
@@ -815,7 +832,7 @@ def home(unsaved: str | None = None, clip_error: str = "", picked: bool = False)
                     tools=approve_all(approvable) if len(approvable) > 1 else "")
              + column("busy", "Working", group("busy"),
                       "Nothing running. A story runs here by itself from script to video, captions included.")
-             + column("done", "Done", finished, "Posted videos collect here.", folded,
+             + column("done", "Done", finished, 'Posted videos move to the <a href="/archive">archive</a>.', folded,
                       tools=pick_bar(picked) if finished or rejected else ""))
     board = f'<div class="board">{board}</div>' if rows else first_run()
     rail = niche_panel() + topics_panel(unsaved, nudge=bool(rows)) + clip_panel(clip_error)
@@ -1270,6 +1287,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_html(login_page()) if os.environ.get("DASHBOARD_PASSWORD") else self.redirect("/")
         elif parts in (["about"], ["privacy"]):
             self.send_html(info_page(parts[0]))
+        elif parts == ["archive"]:
+            self.send_html(archive_page())
         elif parts == ["settings"]:
             query = urllib.parse.urlsplit(self.path).query
             self.send_html(settings_page(saved=query == "saved", images_saved=query == "images"))

@@ -1028,7 +1028,10 @@ def test_studio_board():
             runner.BUSY.discard(busy.name)
         column = lambda cid: re.findall(r'<a href="/job/([\w-]+)"', home.split(f'id="{cid}"')[1].split("</section>")[0])
         assert column("turn") == [waiting.name] and column("busy") == [busy.name]
-        assert column("done") == [done.name, gone.name]  # rejected jobs sit folded under the posted ones
+        assert column("done") == [gone.name]  # posted ones are in the archive; rejected ones sit folded here
+        archive = call("GET", "/archive")[1].decode()
+        assert f'href="/job/{done.name}"' in archive and gone.name not in archive and "Deleted " in archive
+        assert 'href="/archive"' in call("GET", "/settings")[1].decode()
         assert "&lt;b&gt;Wait&lt;/b&gt;" in home and "<b>Wait" not in home
         assert f'src="/files/{waiting.name}/scenes/01.png?v=' in home  # a story's first scene is its thumbnail
         assert "<b>Tunguska event</b>" in home and ">82%<" in home and "<b>Plain topic</b>" in home
@@ -1109,9 +1112,9 @@ def test_pick_delete_regenerate():
         set_status(clip, "done")
         (clip / "layout.txt").write_text("fit", encoding="utf-8")
         home = call("GET", "/")[1].decode()
-        assert home.count('form="pick"') == 3 and " checked" not in home  # only the Done column's jobs
+        assert home.count('form="pick"') == 1 and " checked" not in home  # only Rejected: posted ones are archived
         picked = call("GET", "/?pick=all")[1].decode()
-        assert picked.count(" checked") == 3 and '<details class="folded" open>' in picked
+        assert picked.count(" checked") == 1 and '<details class="folded" open>' in picked
         resp, _ = call("POST", "/jobs", {"do": "regen", f"job:{gone.name}": "1", f"job:{clip.name}": "1",
                                          f"job:{active.name}": "1"})
         assert resp.status == 303 and resp.getheader("Location") == "/"

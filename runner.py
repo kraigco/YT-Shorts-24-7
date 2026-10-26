@@ -524,9 +524,29 @@ def batch_due(today: date, last: str) -> bool:
     return last < f"{sunday:%Y-%m-%d}"
 
 
+ARCHIVE_DAYS = 30  # posted videos stay in the archive this long, then are deleted
+
+
+def posted_at(job: Path) -> float:
+    """When it was marked posted: its status file last changed then."""
+    return (job / "status").stat().st_mtime
+
+
+def purge_archive(now: float | None = None) -> None:
+    """Deletes posted videos ARCHIVE_DAYS after they were posted, files and all."""
+    cutoff = (now or time.time()) - ARCHIVE_DAYS * 86400
+    for job in jobs():
+        try:
+            if p.get_status(job) == "done" and posted_at(job) < cutoff:
+                delete(job)
+        except OSError:
+            pass  # deleted meanwhile
+
+
 def daily(today: date | None = None) -> None:
-    """Every day: finish unfinished jobs (e.g. ones a quota stopped). Sundays: start the week's videos, one after
-    another, asking Gemini for topics first if the list is short."""
+    """Every day: delete archived videos past ARCHIVE_DAYS and finish unfinished jobs (e.g. ones a quota stopped).
+    Sundays: start the week's videos, one after another, asking Gemini for topics first if the list is short."""
+    purge_archive()
     resume_all()
     marker = p.JOBS / ".last_batch"
     today = today or date.today()

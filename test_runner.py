@@ -468,6 +468,21 @@ def test_batch_due():
     assert runner.batch_due(mon, "2026-10-26")  # the PC was off on Sunday: Monday makes it
 
 
+def test_archive_deletes_posted_videos_after_30_days():
+    orig = pipeline.JOBS
+    try:
+        pipeline.JOBS = Path(tempfile.mkdtemp())
+        old, fresh, rejected = (new_job(t) for t in ("old", "fresh", "rejected"))
+        set_status(old, "done"); set_status(fresh, "done"); set_status(rejected, "rejected")
+        month = runner.ARCHIVE_DAYS * 86400
+        for job in (old, rejected):
+            os.utime(job / "status", (time.time() - month - 60,) * 2)
+        runner.purge_archive()
+        assert not old.exists() and fresh.exists() and rejected.exists()  # only posted ones, and only once old
+    finally:
+        pipeline.JOBS = orig
+
+
 def test_pop_topic():
     assert runner.TOPICS == pipeline.ROOT / "topics.txt"
     f = Path(tempfile.mkdtemp()) / "topics.txt"
