@@ -112,6 +112,8 @@ It is the narration for a vertical short video for """ + AUDIENCE + """.
 - Advertiser-friendly, so it earns full ads: state deaths and injuries plainly and briefly, never in graphic detail
   (no blood, bodies, wounds or how someone suffered); no profanity, sexual content, drugs, self-harm or cruelty;
   nothing that mocks a group of people.
+- Near the end, one short line is the narrator's own take: what most people miss, or the likeliest explanation,
+  said plainly as opinion ("My guess?", "What gets me is"). It adds a point of view; never invent facts for it.
 - The last sentence leads straight back into the first, so the Short loops when it replays.
   No "follow for more" line: a replay counts for more than the ask.
 Return only the story text."""
@@ -127,6 +129,8 @@ For each scene write an image_prompt describing one vertical illustration of tha
 Keep every image advertiser-friendly: no blood, gore, wounds, corpses, weapons aimed at anyone, nudity or
 frightening close-ups of faces; no logos, brands or famous characters; no lifelike portraits of real people
 (show them small, from a distance or from behind).
+Scene 1's image is the opening frame viewers decide on in a second: the story's most striking image, the creature,
+place or object itself, clearly visible, bold and high-contrast, readable at phone size (still within the rules above).
 Also write, all in American English for """ + AUDIENCE + """:
 - a title under 60 characters that starts with the name people search for (the place, person, ship or event)
   and adds a curiosity hook the video pays off; no clickbait, all caps, emojis or hype words like amazing,

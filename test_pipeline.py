@@ -606,6 +606,13 @@ def test_prompts_keep_ads_on():
     assert "gore" in SCENES_PROMPT and "logos" in SCENES_PROMPT and "suicide" in TOPICS_PROMPT
 
 
+def test_prompts_add_commentary_and_an_opening_frame():
+    # Commentary has to add value, not just retell (reused/inauthentic content); scene 1 is what viewers see first.
+    script = SCRIPT_PROMPT.format(topic="x", hook="a warning")
+    assert "own take" in script and "never invent" in script
+    assert "Scene 1" in SCENES_PROMPT and "opening frame" in SCENES_PROMPT
+
+
 def test_script_hooks_vary():
     # The same opening on every video reads as mass-produced (YouTube's inauthentic content policy).
     import pipeline, random
