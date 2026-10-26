@@ -10,8 +10,9 @@ from pipeline import get_status, new_job, set_status
 def dashboard():
     """Real server on an ephemeral port; JOBS and topics in a temp dir; runner.start only records calls."""
     d = Path(tempfile.mkdtemp())
-    orig = (pipeline.JOBS, runner.TOPICS, runner.NICHE, runner.start)
+    orig = (pipeline.JOBS, runner.TOPICS, runner.NICHE, runner.start, os.environ.get("KIT_DIR"))
     pipeline.JOBS, runner.TOPICS, runner.NICHE = d, d / "topics.txt", d / "niche.txt"
+    os.environ["KIT_DIR"] = str(d / "kits")  # phone copies stay here, never in the real OneDrive
     started = []
     runner.start = lambda fn, *args: started.append((fn, *args))
     server = web.make_server(0)
@@ -36,7 +37,8 @@ def dashboard():
     finally:
         server.shutdown()
         server.server_close()
-        pipeline.JOBS, runner.TOPICS, runner.NICHE, runner.start = orig
+        pipeline.JOBS, runner.TOPICS, runner.NICHE, runner.start = orig[:4]
+        os.environ.pop("KIT_DIR") if orig[4] is None else os.environ.__setitem__("KIT_DIR", orig[4])
 
 
 def version(page: bytes) -> str:
@@ -746,6 +748,8 @@ def test_review_and_revise_at_the_end():
                                                     "hashtags": "#one, two #three"})
         assert (scenes()["title"], scenes()["caption"], scenes()["hashtags"]) == ("New title", "New caption.",
                                                                                  ["one", "two", "three"])
+        assert (Path(os.environ["KIT_DIR"]) / job.name / "post.txt").read_text(encoding="utf-8").startswith(
+            "New title")  # the phone copy follows the edit
         call("POST", f"/job/{job.name}/save_post", {"title": "  ", "caption": "", "hashtags": ""})
         assert scenes()["title"] == "New title"  # a blank title is never saved
         assert "/rerender" not in call("GET", f"/job/{job.name}")[1].decode()

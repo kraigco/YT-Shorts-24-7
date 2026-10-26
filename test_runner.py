@@ -1,4 +1,5 @@
 import contextlib, io, json, os, tempfile, threading, time
+os.environ["KIT_DIR"] = tempfile.mkdtemp()  # phone copies made by these tests never reach the real OneDrive
 from datetime import date, datetime
 from pathlib import Path
 
