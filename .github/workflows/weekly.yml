@@ -68,7 +68,9 @@ jobs:
           touch titles.txt
 
       - name: Make the Shorts
-        run: python batch.py --count "${{ inputs.count || '7' }}" --out out --avoid titles.txt
+        env:
+          COUNT: ${{ inputs.count || '7' }}  # through env, never pasted into the script
+        run: python batch.py --count "$COUNT" --out out --avoid titles.txt
 
       - name: Publish the week's release
         if: ${{ !cancelled() && hashFiles('out/*.mp4') != '' }}  # also after a used-up quota: keep what was made
