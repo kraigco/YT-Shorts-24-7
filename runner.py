@@ -499,8 +499,9 @@ def unfinished(job: Path) -> bool:
 
 
 def resume_all() -> None:
-    """Continue every unfinished job (startup recovery and the daily run), except cancelled ones."""
-    for job in jobs():
+    """Continue every unfinished job (startup recovery and the daily run), except cancelled ones, one at a time,
+    best viral score first."""
+    for job in sorted(jobs(), key=lambda j: -(p.viral(j) or 0)):
         try:
             if unfinished(job) and read_note(job) != CANCELLED_NOTE:
                 advance(job)

@@ -374,6 +374,20 @@ def test_resume_all_skips_cancelled():
     assert sorted(started) == sorted([failed, script, images])
 
 
+def test_resume_all_goes_best_score_first():
+    # After a restart the unfinished videos finish best viral score first, not in folder-name order.
+    orig, started = (pipeline.JOBS, runner.advance), []
+    try:
+        pipeline.JOBS = Path(tempfile.mkdtemp())
+        for topic in ("Alpha [70% viral]", "Beta", "Gamma [90% viral]", "Delta [85% viral]"):
+            new_job(topic)
+        runner.advance = lambda j: started.append(pipeline.viral(j))
+        runner.resume_all()
+    finally:
+        pipeline.JOBS, runner.advance = orig
+    assert started == [90, 85, 70, None]
+
+
 def test_regen_notes_quota():
     job = tmp_job("script_ok")
     def boom(*a, **k): raise QuotaError("Cloudflare Workers AI free allocation used up")
