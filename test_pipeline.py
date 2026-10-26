@@ -517,7 +517,8 @@ def test_gemini_falls_back_when_overloaded():
     import urllib.error, pipeline
     os.environ.update(GEMINI_API_KEY="k", GEMINI_MODEL="main", GEMINI_FALLBACK_MODEL="lite")
     busy = urllib.error.HTTPError("u", 503, "high demand", {}, None)
-    orig = pipeline.urllib.request.urlopen
+    orig, waits = pipeline.urllib.request.urlopen, pipeline.GEMINI_WAITS
+    pipeline.GEMINI_WAITS = (0, 0, 0)
     try:
         for failure in (busy, TimeoutError("The read operation timed out")):
             pipeline.urllib.request.urlopen, tried = _fake_gemini({"main": failure, "lite": "hello"})
@@ -525,9 +526,18 @@ def test_gemini_falls_back_when_overloaded():
         quota = urllib.error.HTTPError("u", 429, "quota", {}, None)
         pipeline.urllib.request.urlopen, tried = _fake_gemini({"main": quota, "lite": quota})
         try: gemini("hi"); assert False
-        except QuotaError: pass
+        except QuotaError: assert len(tried) == 6  # both models, every round
+        # several videos at once trip the per-minute limit: a later round gets through
+        rounds = iter([quota, quota, "hello"])
+        def limited(req, timeout=None):
+            r = next(rounds)
+            if isinstance(r, Exception):
+                raise r
+            return io.BytesIO(json.dumps({"candidates": [{"content": {"parts": [{"text": r}]}}]}).encode())
+        pipeline.urllib.request.urlopen = limited
+        assert gemini("hi") == "hello"
     finally:
-        pipeline.urllib.request.urlopen = orig
+        pipeline.urllib.request.urlopen, pipeline.GEMINI_WAITS = orig, waits
         for k in ("GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_FALLBACK_MODEL"):
             os.environ.pop(k, None)
 

@@ -9,6 +9,7 @@ import random
 import re
 import subprocess
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -172,29 +173,35 @@ Script:
 {script}"""
 
 
+GEMINI_WAITS = (0, 20, 60)  # seconds before each round: several videos at once trip the per-minute limit
+
+
 def gemini(prompt: str, json_mode: bool = False) -> str:
-    """Tries GEMINI_MODEL, then GEMINI_FALLBACK_MODEL when the first is overloaded, slow or out of quota."""
+    """Tries GEMINI_MODEL, then GEMINI_FALLBACK_MODEL when the first is overloaded, slow or out of quota; when both
+    fail, waits and tries the round again (GEMINI_WAITS), since a per-minute limit clears in a minute."""
     models = dict.fromkeys([os.environ.get("GEMINI_MODEL") or "gemini-flash-latest",
                             os.environ.get("GEMINI_FALLBACK_MODEL") or "gemini-flash-lite-latest"])
     body = {"contents": [{"parts": [{"text": prompt}]}]}
     if json_mode:
         body["generationConfig"] = {"responseMimeType": "application/json"}
-    errors = []
-    for model in models:
-        req = urllib.request.Request(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]},
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                return json.load(resp)["candidates"][0]["content"]["parts"][0]["text"]
-        except urllib.error.HTTPError as e:
-            if e.code != 429 and e.code < 500:
-                raise RuntimeError(f"Gemini HTTP {e.code} ({model}): {e.read()[:500]!r}") from e
-            errors.append((model, e.code))
-        except (TimeoutError, urllib.error.URLError) as e:  # overloaded models can hang instead of failing
-            errors.append((model, str(e)))
+    for wait in GEMINI_WAITS:
+        time.sleep(wait)
+        errors = []
+        for model in models:
+            req = urllib.request.Request(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                data=json.dumps(body).encode(),
+                headers={"Content-Type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]},
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    return json.load(resp)["candidates"][0]["content"]["parts"][0]["text"]
+            except urllib.error.HTTPError as e:
+                if e.code != 429 and e.code < 500:
+                    raise RuntimeError(f"Gemini HTTP {e.code} ({model}): {e.read()[:500]!r}") from e
+                errors.append((model, e.code))
+            except (TimeoutError, urllib.error.URLError) as e:  # overloaded models can hang instead of failing
+                errors.append((model, str(e)))
     if all(code == 429 for _, code in errors):
         raise QuotaError("Gemini free-tier quota hit")
     raise RuntimeError(f"Gemini unavailable, tried: {errors}")
