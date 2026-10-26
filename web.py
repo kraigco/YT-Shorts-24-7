@@ -33,6 +33,8 @@ import runner
 JOB_NAME = re.compile(r"[0-9a-z-]+")
 # Checked before any filesystem call: no "..", "\", ":" or leading "/", so never a UNC path that leaks the NTLM hash.
 FILE_PATH = re.compile(r"[\w-]+(/[\w-]+)*\.\w+", re.ASCII)
+FONTS = Path(__file__).resolve().parent / "static" / "fonts"  # Fira Sans and Fira Code (OFL), self-hosted for the CSP
+mimetypes.add_type("font/woff2", ".woff2")
 RANGE = re.compile(r"bytes=(\d+)-(\d*)")
 CHUNK = 256 * 1024
 MAX_BODY = 1_000_000  # forms are a script or a topic list, a few KB
@@ -117,23 +119,32 @@ def password_ok(given: str) -> bool:
             time.sleep(LOGIN_DELAY)
         return ok
 CSS = """
+/* Swiss-minimal dark studio (ui-ux-pro-max: Minimalism & Swiss Style, productivity palette): neutral slate ground,
+   one amber action color, teal for running work, Fira Sans for words and Fira Code only for numbers and logs. */
+@font-face { font-family: "Fira Sans"; font-weight: 400; font-display: swap; src: url(/fonts/fira-sans-400.woff2) format("woff2"); }
+@font-face { font-family: "Fira Sans"; font-weight: 500; font-display: swap; src: url(/fonts/fira-sans-500.woff2) format("woff2"); }
+@font-face { font-family: "Fira Sans"; font-weight: 600; font-display: swap; src: url(/fonts/fira-sans-600.woff2) format("woff2"); }
+@font-face { font-family: "Fira Sans"; font-weight: 700; font-display: swap; src: url(/fonts/fira-sans-700.woff2) format("woff2"); }
+@font-face { font-family: "Fira Code"; font-weight: 500; font-display: swap; src: url(/fonts/fira-code-500.woff2) format("woff2"); }
 :root {
   color-scheme: dark;
-  --bg: #0d1719; --rail: #0a1315; --surface: #132225; --raised: #182b2f; --hover: #1f363b;
-  --line: #24393d; --line-strong: #34504f; --done: #5f8580;
-  --text: #e9efe9; --muted: #a3b5b0; --faint: #8fa39e;
-  --amber: #f2a43a; --amber-hi: #ffbe5c; --amber-ink: #241503; --amber-soft: rgba(242, 164, 58, 0.13);
-  --cyan: #5fd0cc; --cyan-dim: #2c6967; --green: #7fcf9b; --red: #f07a68; --red-soft: rgba(240, 122, 104, 0.12);
+  --bg: #0b1120; --rail: #080d19; --surface: #111a2e; --raised: #17223a; --hover: #1e2b47;
+  --line: #24314d; --line-strong: #3a4a68; --done: #5b6f8f;
+  --text: #f1f5f9; --muted: #a3b1c6; --faint: #8693a8;
+  --amber: #f5a524; --amber-hi: #ffbb45; --amber-ink: #1c1203; --amber-soft: rgba(245, 165, 36, 0.12);
+  --cyan: #2dd4bf; --cyan-dim: #145e57; --green: #4ade80; --red: #f87171; --red-soft: rgba(248, 113, 113, 0.12);
+  --sans: "Fira Sans", "Segoe UI", system-ui, sans-serif; --mono: "Fira Code", "Cascadia Mono", Consolas, monospace;
 }
-* { box-sizing: border-box; scrollbar-color: #34504f transparent; }
-html { background: var(--bg); }
-body { margin: 0; color: var(--text); font: 400 16px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+* { box-sizing: border-box; scrollbar-color: var(--line-strong) transparent; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+body { margin: 0; color: var(--text); font: 400 16px/1.5 var(--sans); font-feature-settings: "kern", "liga"; }
 ::selection { background: var(--amber); color: var(--amber-ink); }
 :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 a { color: inherit; text-underline-offset: 3px; }
 a:hover { color: var(--amber-hi); }
-h1, h2, h3 { margin: 0; font-weight: 600; line-height: 1.25; text-wrap: balance; }
-h1 { font-size: 28px; letter-spacing: -0.01em; } h2 { font-size: 17px; } h3 { font-size: 15px; }
+h1, h2, h3 { margin: 0; font-weight: 600; line-height: 1.2; text-wrap: balance; }
+h1 { font-size: 30px; letter-spacing: -0.02em; } h2 { font-size: 18px; letter-spacing: -0.005em; } h3 { font-size: 15px; }
+.count, .score, .words, .queue li::before, .job-head .meta { font-family: var(--mono); font-weight: 500; }
 p { margin: 0; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sprite { position: absolute; width: 0; height: 0; }
@@ -150,9 +161,9 @@ p { margin: 0; }
 label { display: block; margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--muted); }
 :is(input, textarea, select, .checks, .actions) + label { margin-top: 14px; }
 input:is([type=text], [type=password]), textarea, select { width: 100%; font: inherit; color: var(--text); background: var(--rail);
-  border: 1px solid var(--line-strong); border-radius: 8px; padding: 9px 12px; caret-color: var(--amber); }
+  border: 1px solid var(--line-strong); border-radius: 6px; padding: 10px 12px; caret-color: var(--amber); }
 textarea { resize: vertical; line-height: 1.55; }
-:is(input, textarea, select):hover { border-color: #46686a; }
+:is(input, textarea, select):hover { border-color: var(--line-strong); }
 :is(input, textarea, select):focus { outline: none; border-color: var(--amber); box-shadow: 0 0 0 3px var(--amber-soft); }
 :is(input, textarea)[readonly] { background: var(--surface); }
 ::placeholder { color: var(--faint); opacity: 1; }
@@ -160,9 +171,9 @@ textarea { resize: vertical; line-height: 1.55; }
 form.inline { display: inline; }
 button, a.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px;
   padding: 0 16px; font: inherit; font-size: 15px; font-weight: 600; line-height: 1; color: var(--text);
-  background: var(--raised); border: 1px solid var(--line-strong); border-radius: 8px; cursor: pointer;
+  background: var(--raised); border: 1px solid var(--line-strong); border-radius: 6px; cursor: pointer;
   text-decoration: none; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
-:is(button, a.btn):hover { background: var(--hover); border-color: #46686a; }
+:is(button, a.btn):hover { background: var(--hover); border-color: var(--line-strong); }
 :is(button, a.btn):active { transform: translateY(1px); }
 .top-in .nav { font-size: 14px; font-weight: 600; color: var(--muted); text-decoration: none; }
 .top-in .nav:hover { color: var(--text); }
@@ -180,7 +191,7 @@ button:disabled, button:disabled:hover { cursor: progress; opacity: 0.6; transfo
                                          border-color: var(--line-strong); }
 button.primary, button.go { color: var(--amber-ink); background: var(--amber); border-color: var(--amber); }
 button.primary:hover, button.go:hover { background: var(--amber-hi); border-color: var(--amber-hi); }
-button.quiet { color: var(--red); background: transparent; border-color: rgba(240, 122, 104, 0.45); }
+button.quiet { color: var(--red); background: transparent; border-color: rgba(248, 113, 113, 0.45); }
 button.quiet:hover { color: #ffb3a6; background: var(--red-soft); border-color: var(--red); }
 .del summary { display: inline-flex; align-items: center; min-height: 40px; padding: 0 6px; list-style: none;
   cursor: pointer; color: var(--red); font-size: 14px; font-weight: 600; }
@@ -188,13 +199,13 @@ button.quiet:hover { color: #ffb3a6; background: var(--red-soft); border-color: 
 .del summary:hover { color: #ffb3a6; text-decoration: underline; }
 .del form { display: grid; gap: 10px; justify-items: start; margin: 2px 0 6px; }
 .del p { font-size: 13px; color: var(--muted); max-width: 36ch; }
-.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; min-width: 0; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 18px; min-width: 0; }
 .hint { color: var(--muted); font-size: 14px; }
 h2 + .hint { margin-top: 4px; }
 .empty { color: var(--faint); font-size: 14px; padding: 10px 4px 6px; }
-.alert { padding: 12px 14px; border-radius: 10px; background: var(--red-soft); border: 1px solid rgba(240, 122, 104, 0.4);
+.alert { padding: 12px 14px; border-radius: 6px; background: var(--red-soft); border: 1px solid rgba(248, 113, 113, 0.4);
          color: #ffd6cf; overflow-wrap: anywhere; }
-.notice { padding: 12px 14px; border-radius: 10px; background: var(--amber-soft); border: 1px solid rgba(242, 164, 58, 0.35);
+.notice { padding: 12px 14px; border-radius: 6px; background: var(--amber-soft); border: 1px solid rgba(245, 165, 36, 0.35);
           color: #f8dcb0; font-size: 14px; }
 .path { color: var(--text); overflow-wrap: anywhere; }
 .after { margin-top: 12px; }
@@ -203,7 +214,7 @@ h2 + .hint { margin-top: 4px; }
 /* Home: a review board (Your turn, Working, Done) and a rail for planning. */
 .studio { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
 .start { display: flex; align-items: center; gap: 10px; margin: 0 0 20px; padding: 12px 12px 12px 18px;
-         background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+         background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .start label { margin: 0; font-size: 16px; color: var(--text); white-space: nowrap; }
 .start input { flex: 1; min-width: 0; }
 .start-note { margin: -8px 0 20px; }
@@ -214,15 +225,15 @@ h2 + .hint { margin-top: 4px; }
 .col { min-width: 0; }  /* a lane is a heading over its cards, not a box around them */
 .col-head { display: flex; align-items: center; gap: 8px; padding: 2px 2px 12px; border-bottom: 1px solid var(--line);
             margin-bottom: 12px; }
-.col-head h2 { font-size: 16px; }
+.col-head h2 { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .count { min-width: 26px; padding: 2px 8px; border-radius: 99px; background: var(--raised); color: var(--muted);
          font-size: 13px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 .count.on { background: var(--amber); color: var(--amber-ink); }
 .cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.card { background: var(--raised); border: 1px solid var(--line); border-radius: 10px;
+.card { background: var(--raised); border: 1px solid var(--line); border-radius: 6px;
         transition: background-color 0.15s, border-color 0.15s; }
 .card:hover { background: var(--hover); border-color: var(--line-strong); }
-.card > a { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 12px; padding: 10px; border-radius: 10px;
+.card > a { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 12px; padding: 10px; border-radius: 6px;
             color: inherit; text-decoration: none; }
 .thumb { display: grid; place-items: center; width: 54px; height: 96px; border-radius: 6px; object-fit: cover;
          background: var(--rail); color: var(--faint); }
@@ -326,7 +337,7 @@ button.small { min-height: 30px; padding: 0 12px; font-size: 13px; }
 .status-card .actions { margin-top: 0; }
 .status-card .actions > form:has(> button.quiet) { margin-left: auto; }
 .section-head { display: grid; gap: 4px; }
-.log { margin: 12px 0 0; color: var(--muted); font: 13px/1.7 "Cascadia Mono", Consolas, monospace;
+.log { margin: 12px 0 0; color: var(--muted); font: 500 13px/1.7 var(--mono);
        white-space: pre-wrap; overflow-wrap: anywhere; }
 .log .last { color: var(--text); font-weight: 600; }
 .script { display: grid; grid-template-columns: minmax(0, 72ch) minmax(0, 1fr); gap: 12px 32px; align-items: start; }
@@ -342,7 +353,7 @@ button.small { min-height: 30px; padding: 0 12px; font-size: 13px; }
 .shot form { margin-top: auto; }
 .shot .actions { margin-top: 10px; }
 .shot.dropped h3 { color: var(--faint); text-decoration: line-through; }
-video { display: block; width: 100%; max-height: 78vh; border-radius: 10px; background: #000; }
+video { display: block; width: 100%; max-height: 78vh; border-radius: 6px; background: #000; }
 .watch { display: grid; grid-template-columns: minmax(240px, 360px) minmax(0, 1fr); gap: 24px; align-items: start; }
 .watch video { aspect-ratio: 9 / 16; }
 .watch h2 { margin-bottom: 14px; }
@@ -370,6 +381,12 @@ video { display: block; width: 100%; max-height: 78vh; border-radius: 10px; back
   .start label, .start input, .start button { flex: 1 0 100%; }
   .steps li { font-size: 11px; }
   .status { font-size: 17px; }
+}
+@media (pointer: coarse) {  /* phones: every control at least 44 px tall, so thumbs never miss */
+  button, a.btn, button.small, button.copy, .del summary, .card .del summary, .bulk .del summary,
+  .folded > summary, .edit > summary, .pick, .back { min-height: 44px; }
+  button.small, button.copy { padding: 0 14px; font-size: 14px; }
+  .pick input { width: 20px; height: 20px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .track.work i.now, .steps.work .now::before { animation: none; }
@@ -754,7 +771,7 @@ def niche_panel() -> str:
     """The channel's niche: what Suggest, Find best and so the daily topics stick to."""
     return ('<section class="panel niche" aria-labelledby="h-niche"><h2 id="h-niche">Channel niche</h2>'
             '<form method="post" action="/niche">'
-            '<textarea id="niche" name="niche" rows="3" maxlength="200" aria-labelledby="h-niche" '
+            '<textarea id="niche" name="niche" rows="4" maxlength="200" aria-labelledby="h-niche" '
             f'placeholder="{esc(p.DEFAULT_NICHE)}">{esc(read(runner.NICHE).strip())}</textarea>'
             '<div class="actions"><button class="small">Save niche</button></div></form>'
             '<p class="hint">Suggest, Find best and the daily topics stick to this. Empty means the default above.</p>'
@@ -1131,7 +1148,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.command == "POST" and origin is not None and origin not in origins):
             return self.send_error(403)
         path = urllib.parse.urlsplit(self.path).path
-        public = path in ("/login", "/about", "/privacy")  # the last two: Google's app listing links to them
+        # About and Privacy: Google's app listing links to them; fonts: the sign-in page needs them
+        public = path in ("/login", "/about", "/privacy") or path.startswith("/fonts/")
         if os.environ.get("DASHBOARD_PASSWORD") and not public and not signed_in(self.headers.get("Cookie", "")):
             return self.redirect("/login")  # with a password set, nothing else answers without a session
         try:
@@ -1158,6 +1176,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_html(job_page(job))
         elif job and parts[0] == "files" and len(parts) > 2:
             self.send_file(job, urllib.parse.unquote("/".join(parts[2:])))
+        elif parts[0] == "fonts" and len(parts) == 2:
+            self.send_file(FONTS, urllib.parse.unquote(parts[1]))
         else:
             self.send_error(404)
 
@@ -1304,7 +1324,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(206 if m else 200)
         self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
         self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Cache-Control", "no-store")
+        # fonts never change and are public; a job's files stay off shared computers
+        self.send_header("Cache-Control", "public, max-age=31536000, immutable" if base == FONTS else "no-store")
         self.send_header("Content-Length", str(end - start + 1))
         if m:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")

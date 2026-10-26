@@ -741,6 +741,18 @@ def test_downloads():
         assert call("GET", f"/job/{early.name}/assets.zip")[0].status == 404  # nothing finished yet
 
 
+def test_fonts_are_served_from_here():
+    # The CSP allows nothing from other sites, so the type is self-hosted; the sign-in page needs it too.
+    with env(DASHBOARD_PASSWORD="correct horse battery", PUBLIC_HOST=None), dashboard() as (call, started, port):
+        resp, data = call("GET", "/fonts/fira-sans-400.woff2")
+        assert resp.status == 200 and data[:4] == b"wOF2" and resp.getheader("Content-Type") == "font/woff2"
+        assert "max-age" in resp.getheader("Cache-Control")  # unlike videos, fonts may be cached
+        for bad in ("/fonts/../web.py", "/fonts/nope.woff2", "/fonts/..%5Cweb.py"):
+            assert call("GET", bad)[0].status == 404, bad
+        css = call("GET", "/login")[1].decode()
+        assert "@font-face" in css and "/fonts/fira-sans-400.woff2" in css and "Fira Sans" in css
+
+
 def test_about_and_privacy_pages_are_public():
     # Google needs a home page and privacy policy URL to publish the YouTube sign-in app; they show nothing private.
     with env(DASHBOARD_PASSWORD="correct horse battery", PUBLIC_HOST=None), dashboard() as (call, started, port):
@@ -852,7 +864,7 @@ def test_find_best():
 def test_channel_niche():
     with dashboard() as (call, started, port):
         text = call("GET", "/")[1].decode()
-        assert 'action="/niche"' in text and 'name="niche" rows="3" maxlength="200"' in text
+        assert 'action="/niche"' in text and 'name="niche" rows="4" maxlength="200"' in text
         assert f'placeholder="{pipeline.DEFAULT_NICHE}"></textarea>' in text  # empty: the default niche applies
         resp, _ = call("POST", "/niche", {"niche": " Abandoned  <places>\nand ghost towns "})
         assert resp.status == 303 and resp.getheader("Location") == "/"
