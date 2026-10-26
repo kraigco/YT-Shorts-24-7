@@ -1,6 +1,6 @@
 # Cloud server: the dashboard and pipeline with the PC off
 
-Date: 2026-10-27. Status: design approved in chat; Oracle sign-up started.
+Date: 2026-10-27. Status: on hold. Oracle's card check failed at sign-up, so a no-card option is being chosen.
 
 ## Goal
 
