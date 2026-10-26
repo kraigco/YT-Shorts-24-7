@@ -333,12 +333,17 @@ def parse_scenes(raw: str) -> dict:
     if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
         raise ValueError("hashtags must be a list of strings")
     scenes = data.get("scenes")
-    if not isinstance(scenes, list) or not 5 <= len(scenes) <= 8:  # asked for 6 to 8; a 3-facts script splits into 5
+    if not isinstance(scenes, list):
         raise ValueError("need 5 to 8 scenes")
     for s in scenes:
         if not isinstance(s, dict) or not all(isinstance(s.get(k), str) and s[k].strip()
                                               for k in ("narration", "image_prompt")):
             raise ValueError("each scene needs narration and image_prompt")
+    while len(scenes) > 8:  # Gemini sometimes makes a scene per sentence: merge the shortest neighbours, words kept
+        i = min(range(len(scenes) - 1), key=lambda k: len(scenes[k]["narration"]) + len(scenes[k + 1]["narration"]))
+        scenes[i:i + 2] = [{**scenes[i], "narration": f"{scenes[i]['narration'].strip()} {scenes[i + 1]['narration'].strip()}"}]
+    if len(scenes) < 5:  # asked for 6 to 8; a 3-facts script often splits into 5
+        raise ValueError("need 5 to 8 scenes")
     data["caption"] = data["caption"].strip() if isinstance(data.get("caption"), str) else ""  # optional
     mood = data.get("mood").strip().lower() if isinstance(data.get("mood"), str) else ""
     data["mood"] = mood if mood in MOODS else "mystery"
