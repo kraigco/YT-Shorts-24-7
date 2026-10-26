@@ -40,7 +40,7 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
 
 4. **Pick the narrator.** `VOICE_FILE=bill_boerst` uses a built-in Pocket TTS voice: a LibriVox audiobook narrator, CC0, so it is free to monetize. Other commercial-safe built-ins: `michael`, `mary`, `jane`, `eve` (American, VCTK, CC-BY 4.0) and `marius`, `javert` (CC0). Avoid `cosette` and `jean`: their licenses are non-commercial. To narrate in your own voice instead, record 10–15 s as `voice\me.wav`, run `.venv\Scripts\pocket-tts export-voice voice\me.wav voice\me.safetensors` and set `VOICE_FILE=voice\me.safetensors`.
 
-5. **Music (optional).** Videos have no background music, so you can add a trending sound in the YouTube or TikTok app when you post (Add sound): those songs are licensed inside the app, while a song put into the file gets a copyright claim. For built-in music instead, run `.venv\Scripts\python.exe tools\music.py` once: it composes original tracks per mood into `mpt_home\storage\bgm\`, and each video gets one that fits its mood.
+5. **Make the music.** Run `.venv\Scripts\python.exe tools\music.py` once. It composes original tracks for each mood (eerie, mystery, tense, sad, wonder) into `mpt_home\storage\bgm\`, so Content ID can never claim them, and each video gets one that fits its mood. Never put a downloaded song (TikTok trends included) into that folder: it gets claimed. To ride a trending sound, add it in the YouTube or TikTok app when you post (Add sound), where it is licensed; empty the folder first if you want only that sound.
 
 6. **Character reference (optional).** Put an image of your recurring character, under 512×512, at `ref.png`. Every scene image will follow it.
 
