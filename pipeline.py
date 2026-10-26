@@ -523,15 +523,22 @@ def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -
             stop.set()
             raise
 
-    # ponytail: 4 requests at once; raise it if Cloudflare's rate limit allows more
+    def finished(path: Path | None, n: int) -> None:
+        if path:
+            written.append(path)
+            if on_image:
+                on_image(len(written), len(numbers), n)
+
+    if image_mode() != "cloud":  # this PC may draw, one at a time anyway: in turn here, so a Cancel or failure
+        for n in numbers:        # stops before the next image instead of after minutes of queued ones
+            finished(one(n), n)
+        return sorted(written)
+    # ponytail: 4 requests at once on Cloudflare; raise it if its rate limit allows more
     with ThreadPoolExecutor(4) as pool:  # leaving the block waits for running images
         futures = {pool.submit(one, n): n for n in numbers}
         try:
             for f in as_completed(futures):
-                if path := f.result():
-                    written.append(path)
-                    if on_image:
-                        on_image(len(written), len(numbers), futures[f])
+                finished(f.result(), futures[f])
         except BaseException:
             stop.set()
             raise

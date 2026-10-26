@@ -621,6 +621,27 @@ def test_flagged_image_retries_then_softens():
         g.cf_image = orig
 
 
+def test_cancel_stops_drawing_on_this_pc_at_once():
+    # Drawing here, a Cancel after image 1 must not leave three more queued for the graphics card (minutes each).
+    import tempfile, pipeline as g
+    d = Path(tempfile.mkdtemp())
+    (d / "scenes.json").write_text(json.dumps(GOOD))
+    drawn, orig = [], (g.local_image, os.environ.get("LOCAL_IMAGES"))
+    g.local_image = lambda prompt: drawn.append(prompt) or bytes([0x89]) + b"PNG fake"
+    os.environ["LOCAL_IMAGES"] = "pc"
+    def cancel(done, total, n):
+        raise Cancelled()
+    try:
+        g.gen_images(d / "scenes.json", on_image=cancel)
+        assert False, "the Cancel must reach the job"
+    except Cancelled:
+        assert len(drawn) == 1, drawn
+    finally:
+        g.local_image = orig[0]
+        if orig[1] is None: os.environ.pop("LOCAL_IMAGES", None)
+        else: os.environ["LOCAL_IMAGES"] = orig[1]
+
+
 def test_images_use_the_storys_palette():
     import tempfile, pipeline as g
     d = Path(tempfile.mkdtemp())
