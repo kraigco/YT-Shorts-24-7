@@ -45,8 +45,7 @@ CLIP_REMINDER = ("Before posting: turn on Paid promotion (YouTube) or Branded co
 STALE_TOPICS = ("A run took topics since you opened this page — your text is below; "
                 "check it and save again.")
 NEXT_STATUS = {"approve_script": "script_ok", "approve_images": "images_ok", "repick": "clipping",
-               "posted": "done", "reject": "rejected", "rerender": "images_ok", "revise_script": "script_ok",
-               "restyle": "script_ok"}
+               "posted": "done", "reject": "rejected", "rerender": "images_ok", "revise_script": "script_ok"}
 STALE = "rerender"  # marker file: an image or the music changed after the video was made
 REMADE = ("scenes.json", "scenes", "narration.wav", "narration.tmp.wav", "clips", "video.mp4", "caption.txt", STALE)
 # No scripts at all, and no framing, so another site can't overlay the buttons (clickjacking).
@@ -430,6 +429,26 @@ def login_page(error: str = "") -> str:
                 '<input id="pw" type="password" name="password" required autofocus autocomplete="current-password">'
                 f'{note}<div class="actions"><button class="primary">Sign in</button></div></form>',
                 title="Sign in", nav=False)
+
+
+INFO = {
+    "about": ("About Shorts Studio",
+              "Shorts Studio is a private tool its owner runs on their own computer to make short story videos and "
+              "upload them to their own YouTube channel. It is not offered to anyone else, and only its owner can sign in."),
+    "privacy": ("Privacy policy",
+                "Shorts Studio asks Google for one permission, youtube.upload, and uses it only to upload videos its "
+                "owner made to the owner's own YouTube channel, when the owner presses Upload. The sign-in token stays "
+                "on the owner's computer. Shorts Studio reads no other Google or YouTube data, and never shares, sells "
+                "or sends any data to anyone else. You can revoke its access at any time at "
+                "https://myaccount.google.com/permissions."),
+}
+
+
+def info_page(name: str) -> str:
+    """The public About and Privacy pages Google's sign-in screen links to; nothing on them is private."""
+    title, text = INFO[name]
+    return page(f'<article class="panel login"><h1>{title}</h1><p class="after">{esc(text)}</p></article>',
+                title=title, nav=False)
 
 
 def settings_page(error: str = "", saved: bool = False) -> str:
@@ -835,7 +854,8 @@ def style_panel(job: Path, data: dict) -> str:
             f'<input id="palette" type="text" name="palette" maxlength="80" value="{esc(data.get("palette", ""))}" '
             'placeholder="like cold moonlit blue">'
             '<div class="actions"><button>Redo all images</button></div>'
-            '<p class="hint after">Draws every scene again, then the video, in a few minutes. The voice stays.</p>'
+            '<p class="hint after">Draws every scene again, then the video, in a few minutes. The voice stays, and the '
+            'current video stays postable until the new one is done.</p>'
             '</form>')
 
 
@@ -1048,8 +1068,7 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
         data = p._scenes(job)
         data["palette"] = " ".join(form.get("palette", "").split())[:80]
         runner._save_scenes(job, data)
-        for path in [*p.scene_images(job), job / "clips", job / "thumbnail.jpg", job / STALE]:
-            shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
+        runner.start(runner.restyle_images, job)  # deletes nothing first: the video stays postable until it's done
     if action == "thumbnail":  # about a second of ffmpeg, so it runs right here
         n = form.get("scene", "")
         if n.isdecimal() and 1 <= int(n) <= len(p._scenes(job)["scenes"]):
@@ -1076,7 +1095,7 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
     if action == "reject":
         runner.note(job, "")  # an old "press Retry" note would outlive the job
         runner.cancel(job)  # a running step stops at its next safe point
-    if action in ("approve_script", "approve_images", "repick", "rerender", "revise_script", "restyle"):
+    if action in ("approve_script", "approve_images", "repick", "rerender", "revise_script"):
         runner.start(runner.advance, job)
     if action == "youtube" and p.YOUTUBE_TOKEN.exists() and not (job / "youtube.txt").exists():
         runner.start(runner.upload_youtube, job)  # minutes for a big file: progress shows on the page
@@ -1112,7 +1131,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.command == "POST" and origin is not None and origin not in origins):
             return self.send_error(403)
         path = urllib.parse.urlsplit(self.path).path
-        if os.environ.get("DASHBOARD_PASSWORD") and path != "/login" and not signed_in(self.headers.get("Cookie", "")):
+        public = path in ("/login", "/about", "/privacy")  # the last two: Google's app listing links to them
+        if os.environ.get("DASHBOARD_PASSWORD") and not public and not signed_in(self.headers.get("Cookie", "")):
             return self.redirect("/login")  # with a password set, nothing else answers without a session
         try:
             method(path.split("/")[1:])
@@ -1124,6 +1144,8 @@ class Handler(BaseHTTPRequestHandler):
         job = find_job(parts[1]) if len(parts) > 1 else None
         if parts == ["login"]:
             self.send_html(login_page()) if os.environ.get("DASHBOARD_PASSWORD") else self.redirect("/")
+        elif parts in (["about"], ["privacy"]):
+            self.send_html(info_page(parts[0]))
         elif parts == ["settings"]:
             if not os.environ.get("DASHBOARD_PASSWORD"):
                 return self.redirect("/")

@@ -640,9 +640,10 @@ def test_redo_all_images_in_a_new_palette():
         assert f'action="/job/{job.name}/restyle"' in page and 'name="palette"' in page and 'value="teal"' in page
         call("POST", f"/job/{job.name}/restyle", {"palette": " sickly   green "})
         data = json.loads((job / "scenes.json").read_text(encoding="utf-8"))
-        assert data["palette"] == "sickly green" and not list((job / "scenes").glob("*.png"))  # all drawn again
-        assert get_status(job) == "script_ok" and started == [(runner.advance, job)]  # then rendered again
-        assert (job / "narration.wav").exists() and not (job / "thumbnail.jpg").exists()  # voice kept, cover redone
+        assert data["palette"] == "sickly green" and started == [(runner.restyle_images, job)]  # in the background
+        # Nothing is deleted up front: the finished video stays postable until every new image has arrived.
+        assert get_status(job) == "rendered" and len(list((job / "scenes").glob("*.png"))) == 6
+        assert all((job / f).exists() for f in ("narration.wav", "thumbnail.jpg", "video.mp4"))
         set_status(job, "done")  # posted: too late
         call("POST", f"/job/{job.name}/restyle", {"palette": "red"})
         assert json.loads((job / "scenes.json").read_text(encoding="utf-8"))["palette"] == "sickly green"
@@ -738,6 +739,16 @@ def test_downloads():
         assert f'href="/job/{clip.name}/assets.zip"' in call("GET", f"/job/{clip.name}")[1].decode()
         early = new_job("y")
         assert call("GET", f"/job/{early.name}/assets.zip")[0].status == 404  # nothing finished yet
+
+
+def test_about_and_privacy_pages_are_public():
+    # Google needs a home page and privacy policy URL to publish the YouTube sign-in app; they show nothing private.
+    with env(DASHBOARD_PASSWORD="correct horse battery", PUBLIC_HOST=None), dashboard() as (call, started, port):
+        about, privacy = (call("GET", path) for path in ("/about", "/privacy"))
+        assert about[0].status == 200 and "Shorts Studio" in about[1].decode()
+        text = privacy[1].decode()
+        assert privacy[0].status == 200 and "youtube.upload" in text and "myaccount.google.com/permissions" in text
+        assert "Log out" not in text and call("GET", "/")[0].status == 303  # everything else still needs sign-in
 
 
 def test_public_link_needs_a_real_password():

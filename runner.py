@@ -347,6 +347,33 @@ def export_kit(job: Path) -> None:
     (folder / "post.txt").write_text(post + POST_TIPS, encoding="utf-8")
 
 
+def restyle_images(job: Path) -> None:
+    """Redo all images: every scene drawn again (in the story's palette), then the video rendered again, voice kept.
+    Each image is replaced only as its new one arrives and the status stays "rendered" until all are in, so a quota
+    hit or failure leaves a finished, postable video instead of a broken job."""
+    if not _claim(job):
+        return
+    redrawn = False
+    try:
+        note(job, "")
+        count = len(p._scenes(job)["scenes"])
+        log(job, "Drawing every scene again…")
+        gen_images(job / "scenes.json", only=set(range(1, count + 1)),
+                   on_image=lambda done, total, n: (_check(job), log(job, f"Image {done}/{total} done")))
+        redrawn = _promote(job, "rendered", "images_ok")
+    except p.QuotaError as e:
+        note(job, f"{e}: kept the video as it was. Press Redo all images again after 8 AM (00:00 UTC), "
+                  "when the daily allowance resets.")
+        log(job, f"Stopped: {e}")
+    except Exception as e:  # Cancel, network, a blocked prompt: the video stays as it was
+        note(job, f"Redo all images stopped ({e}); kept the video as it was.")
+        log(job, f"Redo all images stopped: {e}")
+    finally:
+        _release(job)
+    if redrawn:
+        advance(job)  # renders with the new images, then remakes the thumbnail
+
+
 def upload_youtube(job: Path) -> None:
     """The Upload to YouTube button, in the background: progress in the log, then the job counts as posted."""
     if not _claim(job):

@@ -52,6 +52,32 @@ def test_phone_kit_in_onedrive():
             os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
 
 
+def test_redo_all_images_keeps_the_video_until_done():
+    job, calls, asked = tmp_job("rendered"), [], []
+    (job / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
+    def redraw(path, only=None, on_image=None):
+        asked.append(only)
+        on_image(1, len(only), 1)
+    restore = stub_story(calls, gen_images=redraw)
+    try:
+        runner.restyle_images(job)
+    finally:
+        restore()
+    assert asked == [set(range(1, 7))]  # every scene, each replaced only as its new image arrives
+    assert calls == ["render", "thumbnail"] and get_status(job) == "rendered" and not runner.read_note(job)
+    def quota(path, only=None, on_image=None):
+        raise QuotaError("Cloudflare Workers AI free allocation used up")
+    other, calls = tmp_job("rendered"), []
+    (other / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
+    restore = stub_story(calls, gen_images=quota)
+    try:
+        runner.restyle_images(other)
+    finally:
+        restore()
+    # The limit hit: the finished video stays as it was, postable, with a note saying when to try again.
+    assert calls == [] and get_status(other) == "rendered" and "kept the video" in runner.read_note(other)
+
+
 def test_upload_to_youtube():
     import sys, types
     fake, calls = types.ModuleType("uploader"), []
