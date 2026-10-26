@@ -624,6 +624,28 @@ def test_thumbnail_panel():
                 setattr(web.p, name, fn) if fn else delattr(web.p, name)
 
 
+def test_redo_all_images_in_a_new_palette():
+    with dashboard() as (call, started, port):
+        job = new_job("x")
+        set_status(job, "rendered")
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "palette": "teal"}), encoding="utf-8")
+        (job / "scenes").mkdir()
+        for n in range(1, 7):
+            (job / "scenes" / f"{n:02d}.png").write_bytes(b"png")
+        for name in ("video.mp4", "narration.wav", "thumbnail.jpg"):
+            (job / name).write_bytes(b"x")
+        page = call("GET", f"/job/{job.name}")[1].decode()
+        assert f'action="/job/{job.name}/restyle"' in page and 'name="palette"' in page and 'value="teal"' in page
+        call("POST", f"/job/{job.name}/restyle", {"palette": " sickly   green "})
+        data = json.loads((job / "scenes.json").read_text(encoding="utf-8"))
+        assert data["palette"] == "sickly green" and not list((job / "scenes").glob("*.png"))  # all drawn again
+        assert get_status(job) == "script_ok" and started == [(runner.advance, job)]  # then rendered again
+        assert (job / "narration.wav").exists() and not (job / "thumbnail.jpg").exists()  # voice kept, cover redone
+        set_status(job, "done")  # posted: too late
+        call("POST", f"/job/{job.name}/restyle", {"palette": "red"})
+        assert json.loads((job / "scenes.json").read_text(encoding="utf-8"))["palette"] == "sickly green"
+
+
 def test_upload_kit_copies_text():
     import base64
     with dashboard() as (call, started, port):

@@ -512,6 +512,26 @@ def test_gen_images_reports_each_image():
     assert [c[:2] for c in calls] == [(1, 2), (2, 2)] and {c[2] for c in calls} == {1, 2}  # completion order
 
 
+def test_images_use_the_storys_palette():
+    import tempfile, pipeline as g
+    d = Path(tempfile.mkdtemp())
+    (d / "scenes.json").write_text(json.dumps({**GOOD, "scenes": GOOD["scenes"][:2], "palette": "sickly green"}))
+    prompts, orig = [], g.cf_image
+    g.cf_image = lambda prompt, ref: prompts.append(prompt) or bytes([0x89]) + b"PNG fake"
+    try:
+        g.gen_images(d / "scenes.json")
+        (d / "scenes.json").write_text(json.dumps({**GOOD, "scenes": GOOD["scenes"][:1]}))  # older jobs: none
+        g.gen_images(d / "scenes.json", only={1})
+    finally:
+        g.cf_image = orig
+    style = (g.ROOT / "style.txt").read_text(encoding="utf-8").strip()
+    assert sorted(prompts[:2]) == [f"{style} Color palette: sickly green. p{i}" for i in (0, 1)]
+    assert prompts[2] == f"{style} p0"
+    assert '"palette"' in SCENES_PROMPT and "fits this story" in SCENES_PROMPT
+    assert parse_scenes(json.dumps({**GOOD, "palette": "  cold   moonlit blue "}))["palette"] == "cold moonlit blue"
+    assert parse_scenes(json.dumps(GOOD))["palette"] == ""
+
+
 def _overlap(seconds):
     """Stand-in for a slow call: returns (fn, peak, called); fn(key) sleeps seconds(key), peak[0] is the most at once."""
     import threading, time

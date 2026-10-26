@@ -143,8 +143,11 @@ Also write, all in American English for """ + AUDIENCE + """:
 - the background music's mood, exactly one of: """ + "; ".join(f"{m} ({fits})" for m, fits in MOODS.items()) + """;
 - thumbnail text: 2 to 4 words in big letters on the thumbnail that make people tap; the creature, place or the
   story's strangest true detail ("Glowing Red Eyes", "It Followed Them"), never the full title, no hype words or lies.
+- a color palette for every image that fits this story's place and mood, near-monochrome or two-tone, under 10
+  words (like "sickly green with pale yellow glow" for woods at night, "cold moonlit blue" for a lake, "dusty
+  amber" for a desert); no gore words;
 Return only JSON shaped like:
-{{"title": "...", "caption": "...", "hashtags": ["..."], "mood": "...", "thumbnail": "...",
+{{"title": "...", "caption": "...", "hashtags": ["..."], "mood": "...", "thumbnail": "...", "palette": "...",
   "scenes": [{{"narration": "...", "image_prompt": "..."}}]}}
 
 Script:
@@ -315,6 +318,7 @@ def parse_scenes(raw: str) -> dict:
     mood = data.get("mood").strip().lower() if isinstance(data.get("mood"), str) else ""
     data["mood"] = mood if mood in MOODS else "mystery"
     data["thumbnail"] = " ".join(data["thumbnail"].split()) if isinstance(data.get("thumbnail"), str) else ""
+    data["palette"] = " ".join(data["palette"].split())[:80] if isinstance(data.get("palette"), str) else ""
     return data
 
 
@@ -388,14 +392,18 @@ def cf_image(prompt: str, ref: Path | None) -> bytes:
 
 def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -> list[Path]:
     """One 9:16 image per scene, 4 at a time; existing images are kept unless named in only. Every prompt starts
-    with style.txt, and ref.png is sent as a character reference when it exists.
+    with style.txt (the channel's look) and the story's own color palette, and ref.png is sent as a character
+    reference when it exists.
     on_image(done, total, scene_number) is called after each saved image, in the order they finish.
     The first failure, or an error from on_image (Cancel), starts no new image: running ones finish and are saved."""
-    scenes = json.loads(scenes_json.read_text(encoding="utf-8"))["scenes"]
+    data = json.loads(scenes_json.read_text(encoding="utf-8"))
+    scenes = data["scenes"]
     out_dir = scenes_json.parent / "scenes"
     out_dir.mkdir(exist_ok=True)
     existing = {int(p.stem) for p in out_dir.glob("[0-9][0-9].*")}
     style = (ROOT / "style.txt").read_text(encoding="utf-8").strip()
+    if palette := (data.get("palette") or "").strip():
+        style += f" Color palette: {palette}."
     ref = ROOT / "ref.png"
     written, numbers, stop = [], todo(len(scenes), existing, only), threading.Event()
 

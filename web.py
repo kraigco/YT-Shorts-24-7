@@ -44,7 +44,8 @@ CLIP_REMINDER = ("Before posting: turn on Paid promotion (YouTube) or Branded co
 STALE_TOPICS = ("A run took topics since you opened this page — your text is below; "
                 "check it and save again.")
 NEXT_STATUS = {"approve_script": "script_ok", "approve_images": "images_ok", "repick": "clipping",
-               "posted": "done", "reject": "rejected", "rerender": "images_ok", "revise_script": "script_ok"}
+               "posted": "done", "reject": "rejected", "rerender": "images_ok", "revise_script": "script_ok",
+               "restyle": "script_ok"}
 STALE = "rerender"  # marker file: an image or the music changed after the video was made
 REMADE = ("scenes.json", "scenes", "narration.wav", "narration.tmp.wav", "clips", "video.mp4", "caption.txt", STALE)
 # No scripts at all, and no framing, so another site can't overlay the buttons (clickjacking).
@@ -825,6 +826,18 @@ def post_panel(job: Path, data: dict) -> str:
             f'<p class="notice">{esc(REMINDER)}</p><p class="hint after">{best_time()}</p></form></section>')
 
 
+def style_panel(job: Path, data: dict) -> str:
+    """The images' look: the channel's 2D style (style.txt) in a palette that fits this story, all redrawable."""
+    return (f'<form class="panel" method="post" action="/job/{job.name}/restyle"><h2>Image style</h2>'
+            '<p class="hint">Every scene is drawn in the channel\'s 2D animated style; the colors follow this story.</p>'
+            '<label class="after" for="palette">Color palette</label>'
+            f'<input id="palette" type="text" name="palette" maxlength="80" value="{esc(data.get("palette", ""))}" '
+            'placeholder="like cold moonlit blue">'
+            '<div class="actions"><button>Redo all images</button></div>'
+            '<p class="hint after">Draws every scene again, then the video, in a few minutes. The voice stays.</p>'
+            '</form>')
+
+
 def copy_label(target: str, text: str) -> str:
     """A field's label with its Copy button: one tap puts the field's text on the clipboard (COPY_JS)."""
     return (f'<div class="copy-row"><label for="{target}">{text}</label>'
@@ -945,6 +958,7 @@ def job_page(job: Path) -> str:
             elif status == "rendered":  # the one review: every part has its own revise control
                 data, stale = p._scenes(job), (job / STALE).exists()
                 work += [post_panel(job, data), thumb_panel(job, data), viral_panel(job), script_panel(job),
+                         style_panel(job, data),
                          '<div class="section-head"><h2>Scenes</h2><p class="hint">Redo any image, with a new prompt '
                          'if you like. The video updates when you press Re-render, once for all your changes.</p></div>',
                          scene_grid(job)]
@@ -1022,6 +1036,12 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
             runner.start(runner.regen_scene, job, int(n), form.get("prompt", "").strip() or None)
     if action == "rerender":
         (job / STALE).unlink(missing_ok=True)
+    if action == "restyle":  # every scene drawn again in the (new) palette, then rendered again; the voice stays
+        data = p._scenes(job)
+        data["palette"] = " ".join(form.get("palette", "").split())[:80]
+        runner._save_scenes(job, data)
+        for path in [*p.scene_images(job), job / "clips", job / "thumbnail.jpg", job / STALE]:
+            shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
     if action == "thumbnail":  # about a second of ffmpeg, so it runs right here
         n = form.get("scene", "")
         if n.isdecimal() and 1 <= int(n) <= len(p._scenes(job)["scenes"]):
@@ -1048,7 +1068,7 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
     if action == "reject":
         runner.note(job, "")  # an old "press Retry" note would outlive the job
         runner.cancel(job)  # a running step stops at its next safe point
-    if action in ("approve_script", "approve_images", "repick", "rerender", "revise_script"):
+    if action in ("approve_script", "approve_images", "repick", "rerender", "revise_script", "restyle"):
         runner.start(runner.advance, job)
 
 
