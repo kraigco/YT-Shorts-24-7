@@ -38,6 +38,13 @@ def test_new_job_keeps_the_topic_score():
         pipeline.JOBS = orig
 
 
+def test_description_prompt_is_for_search():
+    # The description leads with the searched name and place, works in other search phrases, asks a question.
+    for phrase in ("starts with that exact name", "first 120 characters", "no keyword lists", "a short question"):
+        assert phrase in SCENES_PROMPT, phrase
+    assert SCENES_PROMPT.format(script="s").count("{") == SCENES_PROMPT.count("{{")  # still formats cleanly
+
+
 def test_viral_check():
     import tempfile
     with tempfile.TemporaryDirectory() as d:
@@ -46,16 +53,16 @@ def test_viral_check():
         (job / "viral.txt").write_text("70", encoding="utf-8")
         story = ("Three lighthouse keepers vanished in one night. On the Flannan Isles, the lamp went cold. "
                  + "word " * 110 + "Follow for more lighthouse mysteries.")
-        scenes = lambda narration, title: json.dumps({**GOOD, "title": title, "caption": "Flannan Isles, 1900.",  # noqa: E731
-                                                      "scenes": [{"narration": narration, "image_prompt": "p"}]})
+        scenes = lambda narration, title, caption="Flannan Isles, 1900.": json.dumps(  # noqa: E731
+            {**GOOD, "title": title, "caption": caption, "scenes": [{"narration": narration, "image_prompt": "p"}]})
         (job / "scenes.json").write_text(scenes(story, "Flannan Isles: three keepers vanished in 1900"))
         checks = viral_checks(job)
-        assert len(checks) == 6 and all(ok for ok, _ in checks), checks
+        assert len(checks) == 7 and all(ok for ok, _ in checks), checks
         assert viral_score(job) == 85  # half the topic's 70, half every check passing
         bad = ("Have you ever wondered about a strange place where blood was everywhere and nobody knew why it "
                "happened at all? Nobody knows.")
-        (job / "scenes.json").write_text(scenes(bad, "THIS IS INSANE"))
-        assert [ok for ok, _ in viral_checks(job)] == [False] * 6 and viral_score(job) == 35
+        (job / "scenes.json").write_text(scenes(bad, "THIS IS INSANE", "Three men vanished. " + "x " * 60 + "Flannan"))
+        assert [ok for ok, _ in viral_checks(job)] == [False] * 7 and viral_score(job) == 35  # name past 120 chars
         (job / "viral.txt").unlink()
         assert viral_score(job) == 0  # no topic score: the checks alone
 

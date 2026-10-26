@@ -142,10 +142,13 @@ Also write, all in American English for """ + AUDIENCE + """:
 - a title under 60 characters that starts with the name people search for (the place, person, ship or event)
   and adds a curiosity hook the video pays off; no clickbait, all caps, emojis or hype words like amazing,
   incredible, insane or shocking;
-- a caption for the post: one or two sentences whose first words repeat that name and tease the mystery,
-  no hashtags;
-- 3 to 5 hashtags without the # sign: one for the story's name, the rest broad ones these viewers follow
-  and search (like history, mystery, unsolved);
+- a caption: the post's description, which YouTube search reads. 2 or 3 natural sentences, 40 to 70 words, no
+  hashtags, no keyword lists. The first sentence starts with that exact name, then says what it is and where (the
+  town or state), so the first 120 characters hold the words people search. Work in one or two other phrases
+  viewers type for this story (another name it goes by, "sightings", "legend", "true story", the place) only where
+  they read naturally. End with a short question viewers will want to answer in the comments;
+- 3 to 5 hashtags without the # sign: the story's name first, then its place or state, then broad ones these
+  viewers follow and search (like cryptids, folklore, mystery);
 - the background music's mood, exactly one of: """ + "; ".join(f"{m} ({fits})" for m, fits in MOODS.items()) + """;
 - thumbnail text: 2 to 4 words in big letters on the thumbnail that make people tap; the creature, place or the
   story's strangest true detail ("Glowing Red Eyes", "It Followed Them"), never the full title, no hype words or lies.
@@ -769,7 +772,8 @@ CTA = re.compile(r"\b(follow|subscribe)\b", re.IGNORECASE)
 
 def viral_checks(job: Path) -> list[tuple[bool, str]]:
     """What a finished Short can be checked for before posting, (passed, message) each: a quick hook, the story's
-    name early, a length that suits Shorts, an ending that asks to follow, the title checks, ad-safe words.
+    name early in the script and in the description's first line, a length that suits Shorts, an ending that asks
+    to follow, the title checks, ad-safe words.
     After youtube-agent-skill's hook rules (MIT)."""
     data = _scenes(job)
     text = narration_text(job)
@@ -780,6 +784,7 @@ def viral_checks(job: Path) -> list[tuple[bool, str]]:
     words = {w for w in re.findall(r"[a-z']+", name.lower()) if len(w) > 3}
     early = set(re.findall(r"[a-z']+", " ".join(sentences[:2]).lower()))
     named = not words or bool(words & early)
+    found = not words or bool(words & set(re.findall(r"[a-z']+", data.get("caption", "")[:120].lower())))
     try:
         seconds = wav_seconds(job / "narration.wav")
     except (OSError, EOFError, wave.Error):
@@ -790,6 +795,8 @@ def viral_checks(job: Path) -> list[tuple[bool, str]]:
              not weak else f"Hook: {len(hook)} words; aim under 15, never open with a date, “Have you ever” or “Imagine”"),
             (named, "Names the story early, so it shows up in search" if named else
              f"Say “{name.strip()}” in the first two sentences"),
+            (found, "Description opens with the name people search" if found else
+             f"Start the description with “{name.strip()}”: search reads its first line most"),
             (35 <= seconds <= 58, f"Length: {seconds:.0f} s, the Shorts sweet spot" if 35 <= seconds <= 58 else
              f"Length: {seconds:.0f} s; aim for 35 to 58 s"),
             (bool(CTA.search(sentences[-1])), "Ends with a follow ask" if CTA.search(sentences[-1]) else
