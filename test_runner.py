@@ -434,12 +434,9 @@ def test_note():
 
 
 def test_daily_survives_bad_job():
-    # Sundays: unfinished jobs resume, then the week's 7 videos start, Gemini topping up a short list. Mondays: no batch.
-    orig = (pipeline.JOBS, runner.TOPICS, runner.advance, runner._suggest)
-    started, added = [], iter(range(100))
-    def fake_suggest():
-        runner.TOPICS.write_text(runner.TOPICS.read_text(encoding="utf-8") +
-                                 "".join(f"Gemini {next(added)}\n" for _ in range(5)), encoding="utf-8")
+    # Unfinished jobs resume past a broken one, and no new job starts: the week's batch is made on GitHub.
+    orig = (pipeline.JOBS, runner.TOPICS, runner.advance)
+    started = []
     try:
         pipeline.JOBS = Path(tempfile.mkdtemp())
         bad, todo = new_job("bad"), new_job("todo")  # todo: drafted with no script, so stalled
@@ -447,25 +444,13 @@ def test_daily_survives_bad_job():
         (bad / "scenes.json").write_text("{corrupt")
         runner.TOPICS = pipeline.JOBS / "topics.txt"
         runner.TOPICS.write_text("Next topic\n", encoding="utf-8")
-        runner.advance, runner._suggest = started.append, fake_suggest
-        runner.daily(date(2026, 11, 1))  # a Sunday
-        made = started[1:]
-        assert started[0] == todo and len(made) == runner.WEEKLY
-        assert [(j / "topic.txt").read_text(encoding="utf-8") for j in made[:2]] == ["Next topic", "Gemini 0"]
-        assert len(runner._lines(runner.TOPICS)) == 4  # 11 after two top-ups, 7 taken
-        count = len(runner.jobs())
-        runner.daily(date(2026, 11, 2))  # Monday: this week's batch is made
-        assert len(runner.jobs()) == count
+        runner.advance = started.append
+        runner.daily()
+        assert started == [todo] and len(runner.jobs()) == 2
+        assert runner.TOPICS.read_text(encoding="utf-8") == "Next topic\n"
     finally:
-        pipeline.JOBS, runner.TOPICS, runner.advance, runner._suggest = orig
+        pipeline.JOBS, runner.TOPICS, runner.advance = orig
     assert runner.read_note(bad).startswith("Skipped")
-
-
-def test_batch_due():
-    sun, mon, sat = date(2026, 11, 1), date(2026, 11, 2), date(2026, 11, 7)
-    assert runner.batch_due(sun, "") and runner.batch_due(sun, "2026-10-25")
-    assert not runner.batch_due(sun, "2026-11-01") and not runner.batch_due(sat, "2026-11-02")
-    assert runner.batch_due(mon, "2026-10-26")  # the PC was off on Sunday: Monday makes it
 
 
 def test_archive_deletes_posted_videos_after_30_days():

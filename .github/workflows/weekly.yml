@@ -1,0 +1,80 @@
+# The week's Shorts, made on GitHub's machines with the PC off (batch.py). The videos land on the repo's
+# Releases page as week-YYYY-MM-DD, each with its thumbnail and the text to paste. README: Weekly batch on GitHub.
+name: Weekly batch
+
+on:
+  schedule:
+    - cron: "30 0 * * 0"  # Sunday 00:30 UTC, just after Cloudflare's free image quota resets
+  workflow_dispatch:
+    inputs:
+      count:
+        description: How many Shorts to make
+        default: "7"
+
+permissions:
+  contents: write  # create the release
+
+concurrency: weekly-batch  # never two batches at once
+
+jobs:
+  batch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      NICHE: ${{ vars.NICHE }}
+      LOCAL_IMAGES: cloud  # no graphics card here
+      VOICE_FILE: bill_boerst
+      KIT_DIR: "off"
+      MPT_HOME: mpt_home  # the background music folder
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: FFmpeg and the caption fonts (Arial Black)
+        run: |
+          # without the EULA answer the fonts don't install and libass silently swaps Arial Black for another font
+          echo "ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true" | sudo debconf-set-selections
+          sudo apt-get update -q
+          sudo apt-get install -y -q ffmpeg ttf-mscorefonts-installer
+          fc-cache -f
+
+      - name: Python packages
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu  # CPU build: the default pulls GBs of CUDA
+          pip install -r requirements.txt
+
+      - name: Model cache (Pocket TTS voice, Whisper small)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
+          restore-keys: hf-${{ runner.os }}-
+
+      - name: Music, and the stories already made
+        run: |
+          mkdir -p mpt_home/storage/bgm
+          gh release download assets --pattern bgm.zip --dir "$RUNNER_TEMP"
+          unzip -q "$RUNNER_TEMP/bgm.zip" -d mpt_home/storage/bgm
+          last=$(gh release list --limit 100 --json tagName --jq '[.[].tagName | select(startswith("week-"))][0] // empty')
+          if [ -n "$last" ]; then gh release download "$last" --pattern titles.txt; fi
+          touch titles.txt
+
+      - name: Make the Shorts
+        run: python batch.py --count "${{ inputs.count || '7' }}" --out out --avoid titles.txt
+
+      - name: Publish the week's release
+        if: ${{ !cancelled() && hashFiles('out/*.mp4') != '' }}  # also after a used-up quota: keep what was made
+        run: |
+          tag="week-$(date -u +%F)"
+          if gh release view "$tag" > /dev/null 2>&1; then tag="$tag-${{ github.run_number }}"; fi
+          gh release create "$tag" out/* --title "Shorts for the week of $(date -u +%F)" --notes "One Short a day.
+          For each: download the .mp4 and -thumbnail.jpg, then paste the title and description from its .txt.
+          On YouTube set Altered content = Yes. titles.txt lists the stories made so far, so the next batch skips them."

@@ -2,7 +2,7 @@
 
 Turns a topic into a storytelling Short at $0 running cost, with your approval at every step:
 
-1. **Topic:** 7 taken from `topics.txt` every Sunday, one Short for each day of the week, or typed into the dashboard.
+1. **Topic:** typed into the dashboard or started from `topics.txt`; every Sunday GitHub also makes 7 on its own (Weekly batch on GitHub).
 2. **Script:** written by Gemini. You approve or edit it.
 3. **Scene images:** 6–8 per video, from Cloudflare. You approve or redo each one.
 4. **Narration:** your cloned voice, made by PocketTTS on the CPU.
@@ -77,7 +77,7 @@ Setup, into `tools\local_image\` (git-ignored, about 6 GB):
 - **Stop it:** double-click `stop_web.bat`. A running step stops too and resumes on the next start. (To watch the output in a console window instead of `dashboard.log`, run `wscript run_web.vbs console`.)
 - **To start it automatically at login,** press Win+R, type `shell:startup`, and put a shortcut there to `wscript.exe "<repo>\run_web.vbs" startup` (the `startup` argument skips opening a browser tab). No admin rights are needed, and unlike a scheduled task it has no 72-hour run limit.
 - **Your videos with the PC off:** each finished video's kit (video, thumbnail and `post.txt` with the title, description and posting settings) is copied to `OneDrive\Shorts Studio\<job>`, so the OneDrive app on your phone has it even when this PC is off. Edits to the title, caption or thumbnail refresh the copy. Set `KIT_DIR` in `.env` to use another synced folder, or `off`. OneDrive's free 5 GB holds about 150 videos; delete posted ones there.
-- **Topics:** start one now with the new-topic form on the dashboard, or add them to `topics.txt` (editable on the dashboard too), one per line. Every Sunday, at or after `DAILY_TIME`, the dashboard takes the next 7 and makes them one after another, so you can schedule one upload for each day of the week; if the list has fewer than 7, Gemini suggests more first. If the PC was off on Sunday, it catches up the next day it runs. The other days, the same run only finishes jobs a limit stopped.
+- **Topics:** start one now with the new-topic form on the dashboard, or add them to `topics.txt` (editable on the dashboard too), one per line. Start now makes the first one. Once a day, at or after `DAILY_TIME`, the dashboard finishes jobs a limit stopped and deletes archived videos past 30 days; the week's 7 are made on GitHub instead (next section).
 - **Channel niche:** set it once under Up next (saved in `niche.txt`); Suggest and Find best only pick stories in it. Leave it empty for the default: true mysteries, legends and strange stories from history.
 - **Review each job on its page.** The home page is a board: **Your turn** (needs you), **Working** (running by itself) and **Done**. Click a card:
   - **A story runs by itself to the finished video:** script, scenes, images, voice and render, with no approvals on the way. The page shows progress; if a step fails, press Retry.
@@ -87,6 +87,10 @@ Setup, into `tools\local_image\` (git-ignored, about 6 GB):
   - Errors and quota messages show on the job page. A Retry button appears whenever a job is stalled.
 - **Before posting,** turn on YouTube "Altered content" and Meta "AI info". Keep the voice credit line in the caption; it's a license requirement.
 - **Audience:** scripts, titles, captions and topic suggestions are written for viewers in the United States, Canada, the UK and Australia (American English, US units, about half the stories set in the US); change `AUDIENCE` in `pipeline.py` to retarget. Schedule uploads for US afternoon or evening (roughly 12–9 PM Eastern), then check YouTube Studio → Analytics → Audience → top geographies and "when your viewers are on YouTube" after a few weeks and adjust.
+
+## Weekly batch on GitHub
+
+Every Sunday at 00:30 UTC (08:30 in the Philippines) GitHub makes 7 Shorts on its own machines, with this PC off: Gemini picks fresh stories in the niche, Cloudflare draws the images, and `batch.py` does the rest. They land on the repo's **Releases** page as `week-YYYY-MM-DD` (open it in the GitHub app on your phone): each Short's `.mp4`, its `-thumbnail.jpg` and a `.txt` with the title and description to paste. To make a batch now, or again after a failed one: **Actions → Weekly batch → Run workflow**. The workflow is `.github/workflows/weekly.yml`; it needs the secrets `GEMINI_API_KEY`, `CF_ACCOUNT_ID` and `CF_API_TOKEN`, the variable `NICHE`, and the background music as `bgm.zip` on a release tagged `assets`. A private repo gets 2,000 free Actions minutes a month; a batch takes about 40.
 
 ## Clip mode (clipping campaigns)
 
@@ -103,6 +107,6 @@ Ask Claude Code "make scene images for: <topic or script>". The `scene-images` s
 
 ## Free-tier limits
 
-- **Cloudflare:** 10,000 neurons a day, resetting at 00:00 UTC. That's about 60 images, and each video uses 6–8 plus any redos. A Sunday batch of 7 uses about 50, so a week with many redos finishes on Monday.
+- **Cloudflare:** 10,000 neurons a day, resetting at 00:00 UTC. That's about 60 images, and each video uses 6–8 plus any redos. The Sunday batch on GitHub uses about 45 of them as soon as the quota resets, so the PC's images that day come mostly from its own graphics card.
 - **Gemini:** limits are per Google project. Check them in AI Studio.
 - **If a limit is hit,** the job page says so. Press Retry after the reset, or the job resumes on the next daily run.

@@ -10,7 +10,7 @@ import shutil
 import threading
 import time
 import traceback
-from datetime import date, datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 import clips
@@ -515,16 +515,6 @@ def resume_all() -> None:
             note(job, f"Skipped: {e}")
 
 
-WEEKLY = 7  # videos started each Sunday: one to schedule for each day of the week
-
-
-def batch_due(today: date, last: str) -> bool:
-    """True on the first daily run on or after Sunday that hasn't made this week's batch (last: its date), so a PC
-    that was off on Sunday makes it the next day it runs."""
-    sunday = today - timedelta(days=(today.weekday() + 1) % 7)
-    return last < f"{sunday:%Y-%m-%d}"
-
-
 ARCHIVE_DAYS = 30  # posted videos stay in the archive this long, then are deleted
 
 
@@ -544,22 +534,11 @@ def purge_archive(now: float | None = None) -> None:
             pass  # deleted meanwhile
 
 
-def daily(today: date | None = None) -> None:
+def daily() -> None:
     """Every day: delete archived videos past ARCHIVE_DAYS and finish unfinished jobs (e.g. ones a quota stopped).
-    Sundays: start the week's videos, one after another, asking Gemini for topics first if the list is short."""
+    The week's batch is made on GitHub with this PC off (batch.py, .github/workflows/weekly.yml)."""
     purge_archive()
     resume_all()
-    marker = p.JOBS / ".last_batch"
-    today = today or date.today()
-    if not batch_due(today, marker.read_text(encoding="utf-8").strip() if marker.exists() else ""):
-        return
-    marker.write_text(f"{today:%Y-%m-%d}", encoding="utf-8")  # first, so a crash can't make a second batch
-    for _ in range(3):  # each try adds about 5
-        if len(_lines(TOPICS)) >= WEEKLY:
-            break
-        _suggest()
-    for job in [p.new_job(t) for _ in range(WEEKLY) if (t := pop_topic())]:  # all on the dashboard at once
-        advance(job)
 
 
 def daily_due(now: datetime, last: str, daily_time: str) -> bool:

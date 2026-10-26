@@ -751,7 +751,7 @@ def queue(topics: str, daily: str) -> str:
     for n, line in enumerate(lines):
         m = re.search(r"\s*\[(\d{1,3})% viral\]$", line)
         title, _, hook = (line[:m.start()] if m else line).partition(": ")
-        when = (f'<div class="when"><span>Starts by itself Sunday at {daily}</span><form method="post" action="/topics/start">'
+        when = (f'<div class="when"><span>Up first</span><form method="post" action="/topics/start">'
                 f'<input type="hidden" name="version" value="{fingerprint(topics)}">'
                 '<button class="primary small">Start now</button></form></div>') if n == 0 else ""
         score = (f'<span class="score" title="Gemini\'s guess blended with Wikipedia lookups, not a promise">'
@@ -777,8 +777,8 @@ def topics_panel(nudge: bool = False) -> str:
              '<p class="hint after">Suggest asks Gemini for fresh true stories, best first, in a few seconds. '
              'The % blends its guess with how often people look each story up on Wikipedia. Not a promise.</p>')
     return (f'<section class="panel" id="topics" aria-labelledby="h-topics"><h2 id="h-topics">Up next</h2>'
-            f'<p class="hint">Every Sunday at {daily} the first {runner.WEEKLY} topics start by themselves, one for '
-            f'each day of the week; Gemini adds more first if the list is short.</p>{notes}{queue(topics, daily)}'
+            '<p class="hint">Start now makes the first topic here. Sunday\'s 7 Shorts are made on GitHub with this PC '
+            f'off: see the repo\'s Releases page.</p>{notes}{queue(topics, daily)}'
             f'<form method="post" action="/topics/suggest"><input type="hidden" name="version" '
             f'value="{fingerprint(topics)}"><div class="actions"><button{" class=\"primary\"" if nudge and not topics.strip() else ""} '
             'formaction="/topics/suggest"'
@@ -863,8 +863,7 @@ def first_run() -> str:
             'It runs by itself to the finished video, captions and all, and stops once for you to watch, '
             'revise and post.</p>'
             f'<form method="post" action="/find"><button class="primary"{busy}>Find the best story in my niche</button>'
-            '</form><p class="hint">Or type a story or a theme above. Every Sunday at the time in Up next, the '
-            f'first {runner.WEEKLY} topics in the list start by themselves.</p></section>')
+            '</form><p class="hint">Or type a story or a theme above, or press Start now in Up next.</p></section>')
 
 
 def niche_panel() -> str:
