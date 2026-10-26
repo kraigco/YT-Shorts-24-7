@@ -66,6 +66,10 @@ jobs:
           last=$(gh release list --limit 100 --json tagName --jq '[.[].tagName | select(startswith("week-"))][0] // empty')
           if [ -n "$last" ]; then gh release download "$last" --pattern titles.txt; fi
           touch titles.txt
+          # stories made on the PC, so the batch never repeats one (assets release; refresh it when the PC makes more)
+          if gh release download assets --pattern made-on-pc.txt --dir "$RUNNER_TEMP"; then
+            cat "$RUNNER_TEMP/made-on-pc.txt" >> titles.txt
+          fi
 
       - name: Make the Shorts
         env:
