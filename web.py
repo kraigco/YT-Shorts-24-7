@@ -3,6 +3,7 @@
 Server-rendered HTML forms that POST and then redirect; no JavaScript. Every action goes through runner,
 and slow steps run in background threads.
 """
+import base64
 import errno
 import hashlib
 import hmac
@@ -18,7 +19,8 @@ import time
 import urllib.parse
 import webbrowser
 import zipfile
-from datetime import date
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -46,7 +48,15 @@ NEXT_STATUS = {"approve_script": "script_ok", "approve_images": "images_ok", "re
 STALE = "rerender"  # marker file: an image or the music changed after the video was made
 REMADE = ("scenes.json", "scenes", "narration.wav", "narration.tmp.wav", "clips", "video.mp4", "caption.txt", STALE)
 # No scripts at all, and no framing, so another site can't overlay the buttons (clickjacking).
-CSP = "default-src 'self'; style-src 'unsafe-inline'; script-src 'none'; frame-ancestors 'none'"
+# The one script a page may run: the Copy buttons. The CSP pins it by hash, so nothing else, injected or not, runs.
+COPY_JS = ('document.addEventListener("click",function(e){var b=e.target.closest("[data-copy]");if(!b)return;'
+           'var t=document.getElementById(b.dataset.copy),v=t.value!==undefined?t.value:t.textContent;'
+           'function done(){b.textContent="Copied";setTimeout(function(){b.textContent="Copy"},1500)}'
+           'if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(v).then(done)}'
+           'else{t.select&&t.select();document.execCommand("copy");done()}});')
+CSP = ("default-src 'self'; style-src 'unsafe-inline'; "
+       f"script-src 'sha256-{base64.b64encode(hashlib.sha256(COPY_JS.encode()).digest()).decode()}'; "
+       "frame-ancestors 'none'")
 SESSION_SECONDS = 30 * 24 * 3600
 LOGIN_DELAY = 1.0  # seconds each wrong password costs, one guess at a time for everyone
 _KEY = secrets.token_bytes(32)  # signs session cookies; a restart or a new password signs every device out
@@ -154,10 +164,14 @@ button, a.btn { display: inline-flex; align-items: center; justify-content: cent
 .top-in .nav:hover { color: var(--text); }
 .downloads { margin-top: 12px; }
 .viral h2 .score { margin-left: 6px; font-size: 16px; color: var(--text); }
-.thumb { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: start; }
-.thumb img { display: block; width: 180px; height: 320px; object-fit: cover; border-radius: 8px; background: var(--rail); }
-.thumb h2 { margin-bottom: 14px; }
-@media (max-width: 560px) { .thumb { grid-template-columns: minmax(0, 1fr); } }
+.cover { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: start; }
+.cover img { display: block; width: 180px; height: 320px; object-fit: cover; border-radius: 8px; background: var(--rail); }
+.cover h2 { margin-bottom: 14px; }
+@media (max-width: 560px) { .cover { grid-template-columns: minmax(0, 1fr); } }
+.copy-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 14px 0 6px; }
+.copy-row:first-child { margin-top: 0; }
+.copy-row label { margin: 0; }
+button.copy { min-height: 30px; padding: 0 12px; font-size: 13px; }
 button:disabled, button:disabled:hover { cursor: progress; opacity: 0.6; transform: none; background: var(--raised);
                                          border-color: var(--line-strong); }
 button.primary, button.go { color: var(--amber-ink); background: var(--amber); border-color: var(--amber); }
@@ -440,7 +454,7 @@ def page(body: str, refresh: int = 0, title: str = "", nav: bool = True) -> str:
             f'<style>{CSS}</style></head><body>{SPRITE}<header class="top"><div class="top-in">'
             f'<a class="brand" href="/">{LAMP}Shorts Studio</a>'
             f'{access}</div></header>'
-            f'<main class="wrap">{body}</main></body></html>')
+            f'<main class="wrap">{body}</main><script>{COPY_JS}</script></body></html>')
 
 
 def button(job: Path, action: str, label: str, kind: str = "") -> str:
@@ -745,7 +759,7 @@ def thumb_panel(job: Path, data: dict) -> str:
                       for n, s in enumerate(data["scenes"], 1))
     save = (f'<a class="btn" href="/files/{job.name}/thumbnail.jpg" download="{p.slugify(data["title"])}-thumbnail.jpg">'
             'Download thumbnail</a>') if thumb.exists() else ""
-    return (f'<section class="panel thumb"><div>{pic}</div>'
+    return (f'<section class="panel cover"><div>{pic}</div>'  # not .thumb: that is the cards' 54 px box
             f'<form method="post" action="/job/{job.name}/thumbnail"><h2>Thumbnail</h2>'
             f'<label for="tscene">Scene</label><select id="tscene" name="scene">{options}</select>'
             '<label for="ttext">Big words (2 to 4)</label>'
@@ -795,16 +809,30 @@ def post_panel(job: Path, data: dict) -> str:
     tags = " ".join(f"#{t}" for t in data["hashtags"])
     return (f'<section class="panel watch"><div>{video(job)}{downloads(job)}</div>'
             f'<form method="post" action="/job/{job.name}/save_post"><h2>Ready to post</h2>'
-            '<label for="title">Title</label>'
+            f'{copy_label("title", "Title")}'
             f'<input id="title" type="text" name="title" required maxlength="100" value="{esc(title)}">{checks(title)}'
             '<label for="cap">Caption</label>'
             f'<textarea id="cap" name="caption" rows="3">{esc(data.get("caption", ""))}</textarea>'
-            f'<label for="tags">Hashtags</label><input id="tags" type="text" name="hashtags" value="{esc(tags)}">'
+            f'{copy_label("tags", "Hashtags")}<input id="tags" type="text" name="hashtags" value="{esc(tags)}">'
             '<div class="actions"><button class="small">Save text</button></div>'
-            '<label for="post">Copy this into the post</label>'
+            f'{copy_label("post", "Description: copy this into the post")}'
             f'<textarea id="post" readonly rows="7">{esc(text)}</textarea>'
             f'{ad_check(title, text, p.narration_text(job))}'
-            f'<p class="notice">{esc(REMINDER)}</p></form></section>')
+            f'<p class="notice">{esc(REMINDER)}</p><p class="hint after">{best_time()}</p></form></section>')
+
+
+def copy_label(target: str, text: str) -> str:
+    """A field's label with its Copy button: one tap puts the field's text on the clipboard (COPY_JS)."""
+    return (f'<div class="copy-row"><label for="{target}">{text}</label>'
+            f'<button type="button" class="copy" data-copy="{target}">Copy</button></div>')
+
+
+def best_time() -> str:
+    """When US viewers are on (7-9 PM in New York) in this PC's own time; it follows either side's clock changes."""
+    ny = datetime.now(ZoneInfo("America/New_York")).replace(hour=19, minute=0, second=0, microsecond=0)
+    clock = lambda t: f"{t.hour % 12 or 12} {'AM' if t.hour < 12 else 'PM'}"  # noqa: E731
+    return (f"Best time to post: {clock(ny.astimezone())}–{clock((ny + timedelta(hours=2)).astimezone())} your "
+            "time (7–9 PM in New York), when US viewers are on.")
 
 
 def script_panel(job: Path) -> str:
@@ -862,9 +890,9 @@ def clip_grid(job: Path, review: bool) -> str:
         else:
             body = (f'<video controls preload="metadata" src="/files/{job.name}/clips/{path.name}'
                     f'?v={path.stat().st_mtime_ns}"></video>' if path.exists() else '<p class="bad">Clip file missing</p>')
-            body += (f'<label for="title{n}">Title</label>'
+            body += (f'{copy_label(f"title{n}", "Title")}'
                      f'<input id="title{n}" type="text" readonly value="{esc(c["hook"])}">{checks(c["hook"])}'
-                     f'<label for="cap{n}">Caption</label>'
+                     f'{copy_label(f"cap{n}", "Caption")}'
                      f'<textarea id="cap{n}" readonly rows="7">{esc(clips.caption(job, n))}</textarea>')
         label = "<button>Restore</button>" if dropped else '<button class="quiet">Drop</button>'
         toggle = (f'<form method="post" action="/job/{job.name}/drop"><input type="hidden" name="n" value="{n}">'

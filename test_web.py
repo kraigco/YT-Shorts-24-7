@@ -1,4 +1,4 @@
-import contextlib, http.client, io, json, os, pathlib, re, tempfile, threading, time, urllib.parse
+import contextlib, hashlib, http.client, io, json, os, pathlib, re, tempfile, threading, time, urllib.parse
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -622,6 +622,34 @@ def test_thumbnail_panel():
         finally:
             for name, fn in zip(("make_thumbnail", "thumbnail_text"), orig):
                 setattr(web.p, name, fn) if fn else delattr(web.p, name)
+
+
+def test_upload_kit_copies_text():
+    import base64
+    with dashboard() as (call, started, port):
+        job = new_job("x")
+        set_status(job, "rendered")
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "title": "Mothman: 1966", "caption": "Cap."}))
+        (job / "video.mp4").write_bytes(b"v")
+        resp, body = call("GET", f"/job/{job.name}")
+        page = body.decode()
+        for target in ("title", "post", "tags"):  # every text to paste has its own Copy button
+            assert f'data-copy="{target}"' in page, target
+        assert 'class="panel cover"' in page and 'class="panel thumb"' not in page  # .thumb is the cards' 54 px box
+        assert "7–9 PM in New York" in page  # when US viewers are on
+        # The only script allowed is the copy helper itself, pinned by its hash: nothing else can run.
+        script = page.split("<script>")[1].split("</script>")[0]
+        digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+        csp = resp.getheader("Content-Security-Policy")
+        assert f"script-src 'sha256-{digest}'" in csp and "unsafe-inline" not in csp.split("script-src")[1]
+        assert "navigator.clipboard" in script
+        clip = new_job("Podcast")
+        set_status(clip, "clips_ready")
+        (clip / "layout.txt").write_text("fit", encoding="utf-8")
+        (clip / "moments.json").write_text(json.dumps({"clips": [{"start": 1.0, "end": 9.0, "hook": "First",
+                                                                  "caption": "c1", "hashtags": ["a"]}]}))
+        page = call("GET", f"/job/{clip.name}")[1].decode()
+        assert 'data-copy="title1"' in page and 'data-copy="cap1"' in page
 
 
 def test_downloads():
