@@ -208,6 +208,26 @@ def test_whooshes_mixed_into_the_finished_video():
     assert after[11200:12800].max() > 0.02 and after[:8000].max() < 0.001 and after.max() < 1  # at the cut only
 
 
+def test_long_seo_description():
+    import tempfile, pipeline
+    assert "150 to 250 words" in SCENES_PROMPT and "150 to 250 words" in DESCRIPTION_PROMPT
+    with tempfile.TemporaryDirectory() as d:
+        job = Path(d)
+        (job / "script.txt").write_text("The Mothman was seen in 1966.", encoding="utf-8")
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "title": "Mothman: 1966", "description": "old typed"}))
+        prompts, orig = [], pipeline.gemini
+        pipeline.gemini = lambda prompt, json_mode=False: prompts.append(prompt) or json.dumps(
+            {"description": "  Mothman, West Virginia: a long story.\n\nMore.  "})
+        try:
+            write_description(job)
+        finally:
+            pipeline.gemini = orig
+        data = json.loads((job / "scenes.json").read_text(encoding="utf-8"))
+        assert data["caption"] == "Mothman, West Virginia: a long story.\n\nMore." and "description" not in data
+        assert "Mothman: 1966" in prompts[0] and "seen in 1966" in prompts[0]  # written from the title and script
+        assert caption(job).startswith("Mothman, West Virginia: a long story.\n\nMore.\n\n#a #b")
+
+
 def test_music_credit_in_caption():
     import tempfile
     with tempfile.TemporaryDirectory() as d:

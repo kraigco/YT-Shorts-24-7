@@ -873,19 +873,19 @@ def assets_zip(job: Path) -> bytes | None:
 
 
 def post_panel(job: Path, data: dict) -> str:
-    """The video beside the words that go with it, editable: title, caption and hashtags, then the full text to copy."""
+    """The video beside the two things to paste: the title, and one description block (text, hashtags and credits),
+    both editable and each with its own Copy button."""
     title, text = data["title"].strip(), p.caption(job)
-    tags = " ".join(f"#{t}" for t in data["hashtags"])
+    words = len(re.sub(r"#\w+", "", text.split("\n\nVoice:")[0]).split())  # the description itself, not tags/credits
     return (f'<section class="panel watch"><div>{video(job)}{downloads(job)}</div>'
             f'<form method="post" action="/job/{job.name}/save_post"><h2>Ready to post</h2>'
             f'{copy_label("title", "Title")}'
             f'<input id="title" type="text" name="title" required maxlength="100" value="{esc(title)}">{checks(title)}'
-            '<label for="cap">Caption</label>'
-            f'<textarea id="cap" name="caption" rows="3">{esc(data.get("caption", ""))}</textarea>'
-            f'{copy_label("tags", "Hashtags")}<input id="tags" type="text" name="hashtags" value="{esc(tags)}">'
-            '<div class="actions"><button class="small">Save text</button></div>'
-            f'{copy_label("post", "Description: copy this into the post")}'
-            f'<textarea id="post" readonly rows="7">{esc(text)}</textarea>'
+            f'{copy_label("post", "Description")}'
+            f'<textarea id="post" name="description" rows="14">{esc(text)}</textarea>'
+            f'<p class="meta words after">{words} words · aim for 150–250 so search has words to match</p>'
+            '<div class="actions"><button class="small">Save text</button>'
+            f'<button class="small" formaction="/job/{job.name}/describe">Rewrite description</button></div>'
             f'{ad_check(title, text, p.narration_text(job))}'
             f'<p class="notice">{esc(REMINDER)}</p><p class="hint after">{best_time()}</p></form></section>')
 
@@ -1126,14 +1126,18 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
                 p.make_thumbnail(job, int(n), " ".join(form.get("text", "").split())[:60] or None)
             except Exception as e:  # e.g. the scene's image is gone: say so in the activity log
                 runner.log(job, f"Thumbnail failed: {e}")
-    if action == "save_post":  # title, caption and hashtags are outside the video: saved as typed, no render
+    if action == "save_post":  # the title and description are outside the video: saved as typed, no render
         title = " ".join(form.get("title", "").split())[:100]
         if not title:
             return
         data = p._scenes(job)
-        data["title"], data["caption"] = title, form.get("caption", "").strip()
-        data["hashtags"] = re.findall(r"[^\s#,]+", form.get("hashtags", ""))[:15]
+        data["title"] = title
+        if description := form.get("description", "").strip():  # pasted exactly as typed; its hashtags are the tags
+            data["description"] = description[:5000]  # YouTube's limit
+            data["hashtags"] = re.findall(r"#(\w+)", description)[:15] or data["hashtags"]
         runner._save_scenes(job, data)
+    if action == "describe":
+        runner.start(runner.describe_post, job)  # Gemini takes seconds: the page shows it working
     if action == "drop":
         n = form.get("n", "")
         if n.isdecimal() and 1 <= int(n) <= len(clips.moments(job)):

@@ -714,8 +714,9 @@ def test_upload_kit_copies_text():
         (job / "video.mp4").write_bytes(b"v")
         resp, body = call("GET", f"/job/{job.name}")
         page = body.decode()
-        for target in ("title", "post", "tags"):  # every text to paste has its own Copy button
+        for target in ("title", "post"):  # the title, and one description holding everything else
             assert f'data-copy="{target}"' in page, target
+        assert 'data-copy="tags"' not in page and 'name="description"' in page
         assert 'class="panel cover"' in page and 'class="panel thumb"' not in page  # .thumb is the cards' 54 px box
         assert "7–9 PM in New York" in page  # when US viewers are on
         # The only script allowed is the copy helper itself, pinned by its hash: nothing else can run.
@@ -823,14 +824,19 @@ def test_review_and_revise_at_the_end():
         assert "/mood" not in page and ">Music<" not in page  # the music follows the story's mood by itself
         assert page.count(f'action="/job/{job.name}/regen"') == 6 and "Redo image" in page and "/rerender" not in page
         # The words around the video save as typed, with no re-render.
-        call("POST", f"/job/{job.name}/save_post", {"title": " New title ", "caption": "New caption.",
-                                                    "hashtags": "#one, two #three"})
-        assert (scenes()["title"], scenes()["caption"], scenes()["hashtags"]) == ("New title", "New caption.",
-                                                                                 ["one", "two", "three"])
+        # One description box: what is typed there is exactly what gets pasted, and its hashtags become the tags.
+        call("POST", f"/job/{job.name}/save_post", {"title": " New title ",
+                                                    "description": "New words.\r\n\r\n#one #two_three\r\n\r\nVoice: x"})
+        assert (scenes()["title"], scenes()["description"], scenes()["hashtags"]) == (
+            "New title", "New words.\n\n#one #two_three\n\nVoice: x", ["one", "two_three"])
+        assert pipeline.caption(job) == "New words.\n\n#one #two_three\n\nVoice: x"
         assert (Path(os.environ["KIT_DIR"]) / job.name / "post.txt").read_text(encoding="utf-8").startswith(
             "New title")  # the phone copy follows the edit
-        call("POST", f"/job/{job.name}/save_post", {"title": "  ", "caption": "", "hashtags": ""})
-        assert scenes()["title"] == "New title"  # a blank title is never saved
+        call("POST", f"/job/{job.name}/save_post", {"title": "  ", "description": ""})
+        assert scenes()["title"] == "New title" and scenes()["description"]  # blanks are never saved
+        call("POST", f"/job/{job.name}/describe", {})
+        assert started[-1] == (runner.describe_post, job)  # Rewrite description: Gemini, in the background
+        started.clear()
         assert "/rerender" not in call("GET", f"/job/{job.name}")[1].decode()
         # Redone images wait for one Re-render, however many there are.
         call("POST", f"/job/{job.name}/regen", {"n": "2", "prompt": "a lighthouse"})

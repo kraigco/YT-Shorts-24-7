@@ -125,6 +125,15 @@ Shape: a hook, then exactly three facts, then the narrator's take, then a one-li
   (like "Follow for more American legends.").
 Return only the script text."""
 
+# The post's description, which YouTube search reads: long enough to carry the searched words, never stuffed with them.
+DESCRIPTION_RULES = """YouTube search reads it, so write 150 to 250 words in 3 or 4 short paragraphs of plain
+  sentences, no hashtags, no keyword lists or keyword stuffing. The first sentence starts with that exact name people
+  search for (the place, person, creature or event in the title), then says what it is and where (the town or state),
+  so the first 120 characters hold the words people search. Then retell the story's key true facts with names, dates
+  and places, working in the phrases viewers type for it (other names it goes by, "sightings", "legend", "true story",
+  the place) only where they read naturally; say "legend says" for anything unproven. End with a short question
+  viewers will want to answer in the comments"""
+
 # Background music moods and the stories each fits; tools/music.py makes the tracks, named <mood>_NN.mp3.
 MOODS = {"eerie": "horror, ghosts, curses, folklore creatures", "mystery": "vanishings and the unexplained",
          "tense": "danger, a chase, a race against time", "sad": "tragedy and loss",
@@ -146,11 +155,7 @@ Also write, all in American English for """ + AUDIENCE + """:
 - a title under 60 characters that starts with the name people search for (the place, person, ship or event)
   and adds a curiosity hook the video pays off; no clickbait, all caps, emojis or hype words like amazing,
   incredible, insane or shocking;
-- a caption: the post's description, which YouTube search reads. 2 or 3 natural sentences, 40 to 70 words, no
-  hashtags, no keyword lists. The first sentence starts with that exact name, then says what it is and where (the
-  town or state), so the first 120 characters hold the words people search. Work in one or two other phrases
-  viewers type for this story (another name it goes by, "sightings", "legend", "true story", the place) only where
-  they read naturally. End with a short question viewers will want to answer in the comments;
+- a caption: the post's description. """ + DESCRIPTION_RULES + """;
 - 3 to 5 hashtags without the # sign: the story's name first, then its place or state, then broad ones these
   viewers follow and search (like cryptids, folklore, mystery);
 - the background music's mood, exactly one of: """ + "; ".join(f"{m} ({fits})" for m, fits in MOODS.items()) + """;
@@ -826,11 +831,39 @@ def viral_score(job: Path) -> int:
     return passed if topic is None else round((topic + passed) / 2)
 
 
-def caption(job: Path) -> str:
-    """Post description / Instagram caption. Jobs from before captions existed use the title."""
+DESCRIPTION_PROMPT = """Write the YouTube description for this Short, in American English for """ + AUDIENCE + """.
+""" + DESCRIPTION_RULES + """.
+Return only JSON shaped like: {{"description": "..."}}
+
+Title: {title}
+
+Script:
+{script}"""
+
+
+def write_description(job: Path) -> str:
+    """A fresh long description from the title and script (Rewrite description); replaces the old one and any edit."""
     data = _scenes(job)
-    text = f"{(data.get('caption') or data['title']).strip()}\n\n{hashtags(data['hashtags'])}\n\n{CREDIT}"
-    text += f"\n{music}" if (music := music_credit(job)) else ""
+    script = (job / "script.txt").read_text(encoding="utf-8") if (job / "script.txt").exists() else narration_text(job)
+    raw = gemini(DESCRIPTION_PROMPT.format(title=data["title"], script=script), json_mode=True)
+    text = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw)).get("description", "").strip()
+    if not text:
+        raise ValueError("Gemini returned no description")
+    data["caption"] = text
+    data.pop("description", None)
+    (job / "scenes.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    return text
+
+
+def caption(job: Path) -> str:
+    """The post's whole description: text, hashtags and credits, in one block to paste. One typed on the video page
+    is used exactly as typed. Jobs from before captions existed use the title."""
+    data = _scenes(job)
+    if data.get("description"):
+        text = data["description"]
+    else:
+        text = f"{(data.get('caption') or data['title']).strip()}\n\n{hashtags(data['hashtags'])}\n\n{CREDIT}"
+        text += f"\n{music}" if (music := music_credit(job)) else ""
     (job / "caption.txt").write_text(text, encoding="utf-8")
     return text
 

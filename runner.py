@@ -21,7 +21,7 @@ ALLOWED: dict[str, set[str]] = {
     "approve_script": {"drafted"}, "save_script": {"drafted"},
     "regen": {"script_ok", "rendered"}, "approve_images": {"script_ok"},
     "rerender": {"rendered"}, "revise_script": {"rendered"}, "save_post": {"rendered"}, "thumbnail": {"rendered", "done"},
-    "restyle": {"rendered"}, "youtube": {"rendered"},
+    "restyle": {"rendered"}, "youtube": {"rendered"}, "describe": {"rendered"},
     "drop": {"clips_ready"}, "repick": {"clips_ready"},
     "posted": {"rendered", "clips_ready"},
     "reject": {"drafted", "script_ok", "images_ok", "rendered", "clipping", "clips_ready"},
@@ -372,6 +372,23 @@ def restyle_images(job: Path) -> None:
         _release(job)
     if redrawn:
         advance(job)  # renders with the new images, then remakes the thumbnail
+
+
+def describe_post(job: Path) -> None:
+    """The Rewrite description button, in the background: a fresh long description from Gemini."""
+    if not _claim(job):
+        return
+    try:
+        note(job, "")
+        log(job, "Writing a longer description with Gemini…")
+        p.write_description(job)
+        log(job, "Description rewritten")
+        _phone_copy(job)
+    except Exception as e:  # quota, network: the old description stays
+        note(job, f"Couldn't rewrite the description: {e}")
+        log(job, f"Couldn't rewrite the description: {e}")
+    finally:
+        _release(job)
 
 
 def upload_youtube(job: Path) -> None:

@@ -78,6 +78,22 @@ def test_redo_all_images_keeps_the_video_until_done():
     assert calls == [] and get_status(other) == "rendered" and "kept the video" in runner.read_note(other)
 
 
+def test_rewrite_description():
+    job, orig = tmp_job("rendered"), runner.p.write_description
+    runner.p.write_description = lambda j: None
+    try:
+        runner.describe_post(job)
+        assert "Description rewritten" in " | ".join(runner.read_log(job)) and not runner.read_note(job)
+        def down(j):
+            raise QuotaError("Gemini free-tier quota hit")
+        runner.p.write_description = down
+        runner.describe_post(job)
+        assert "Couldn't rewrite the description: Gemini free-tier quota hit" in runner.read_note(job)
+        assert get_status(job) == "rendered"
+    finally:
+        runner.p.write_description = orig
+
+
 def test_upload_to_youtube():
     import sys, types
     fake, calls = types.ModuleType("uploader"), []
