@@ -178,7 +178,7 @@ def advance(job: Path) -> None:
                 _wait_to_draw(job, say)
                 try:
                     say({"pc": "Drawing scene images on this PC (about 90 s each)…", "cloud": "Generating scene images "
-                         "with Cloudflare…"}.get(p.image_mode(), "Drawing scene images (this PC while you're here, else "
+                         "with Cloudflare…", "both": "Drawing scene images on this PC and Cloudflare together…"}.get(p.image_mode(), "Drawing scene images (this PC while you're here, else "
                                                  "Cloudflare)…"))
                     gen_images(job / "scenes.json", on_image=lambda done, total, n: say(f"Image {done}/{total} done"))
                 finally:
