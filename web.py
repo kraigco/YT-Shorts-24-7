@@ -275,10 +275,13 @@ button.small { min-height: 30px; padding: 0 12px; font-size: 13px; }
 .edit > summary:hover { color: var(--amber-hi); text-decoration-color: currentColor; }
 .edit > summary::-webkit-details-marker, .fold > summary::-webkit-details-marker { display: none; }
 .edit textarea { margin-top: 4px; }
-.niche { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
-.niche label { flex-basis: 100%; margin: 0; }
-.niche input { flex: 1 1 0; min-width: 0; }
-.niche .hint { flex-basis: 100%; font-size: 13px; }
+.niche textarea { margin-top: 10px; resize: vertical; font-size: 15px; }
+.niche .actions { margin-top: 10px; }
+.niche .hint { margin-top: 10px; font-size: 13px; }
+.first-run { display: grid; gap: 14px; justify-items: start; padding: 28px; }
+.first-run h2 { font-size: 22px; }
+.first-run p { max-width: 62ch; color: var(--muted); }
+.first-run .hint { font-size: 14px; }
 .fold > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px;
                   cursor: pointer; list-style: none; }
 .fold > summary .hint { grid-column: 1; }
@@ -598,7 +601,8 @@ def queue(topics: str, daily: str) -> str:
             '<p class="empty">No topics queued. Suggest a few, or add your own with Edit list.</p>')
 
 
-def topics_panel(unsaved: str | None) -> str:
+def topics_panel(unsaved: str | None, nudge: bool = False) -> str:
+    """nudge: Suggest is the primary action (an empty list, once the first-run panel has done its job)."""
     topics = read(runner.TOPICS)
     daily = esc(os.environ.get("DAILY_TIME") or "09:00")
     error = runner.SUGGEST_ERROR.pop() if runner.SUGGEST_ERROR else ""  # shown once
@@ -617,12 +621,10 @@ def topics_panel(unsaved: str | None) -> str:
             '<textarea name="topics" rows="10" aria-label="Daily topics, one per line">'
             f'{esc(topics if unsaved is None else unsaved)}</textarea>'
             '<div class="actions"><button>Save list</button></div></details>'
-            f'<div class="actions"><button formaction="/topics/suggest"{" disabled" if asking else ""}>'
-            f'{"Asking Gemini…" if asking else "Suggest 5 topics"}</button></div>{after}</form>'
-            '<form class="niche" method="post" action="/niche"><label for="niche">Channel niche</label>'
-            f'<input id="niche" type="text" name="niche" maxlength="200" value="{esc(read(runner.NICHE).strip())}" '
-            f'placeholder="{esc(p.DEFAULT_NICHE)}"><button>Save</button>'
-            '<p class="hint">Suggest and Find best stick to this niche, so the daily topics do too.</p></form></section>')
+            f'<div class="actions"><button{" class=\"primary\"" if nudge and not topics.strip() else ""} '
+            'formaction="/topics/suggest"'
+            f'{" disabled" if asking else ""}>{"Asking Gemini…" if asking else "Suggest 5 topics"}</button></div>'
+            f'{after}</form></section>')
 
 
 def clip_panel(error: str) -> str:
@@ -663,15 +665,17 @@ def home(unsaved: str | None = None, clip_error: str = "", picked: bool = False)
     turn = group("you", "stalled", "error")
     approvable = [j.name for j, *_ in turn if approval(j)]
     board = (column("turn", "Your turn", turn,
-                    "Nothing needs you. Jobs land here when a script, images or a video are ready to review.",
+                    "Nothing to review. Finished videos land here for one look before you post.",
                     tools=approve_all(approvable) if len(approvable) > 1 else "")
-             + column("busy", "Working", group("busy"), "Nothing running. Scripts, images and renders run here by themselves.")
+             + column("busy", "Working", group("busy"),
+                      "Nothing running. A story runs here by itself from script to video, captions included.")
              + column("done", "Done", finished, "Posted videos collect here.", folded,
                       tools=pick_bar(picked) if finished or rejected else ""))
-    rail = topics_panel(unsaved) + clip_panel(clip_error)
+    board = f'<div class="board">{board}</div>' if rows else first_run()
+    rail = niche_panel() + topics_panel(unsaved, nudge=bool(rows)) + clip_panel(clip_error)
     # No auto-refresh on home, since it would wipe half-typed input; the exception is the few seconds Gemini suggests topics.
-    return page(f'<h1 class="sr">Jobs</h1><div class="studio"><div>{start_form()}'
-                f'<div class="board">{board}</div></div><aside class="rail" aria-label="Plan">{rail}</aside></div>',
+    return page(f'<h1 class="sr">Jobs</h1><div class="studio"><div>{start_form()}{board}</div>'
+                f'<aside class="rail" aria-label="Plan">{rail}</aside></div>',
                 refresh=3 if runner.SUGGESTING.is_set() else 0)
 
 
@@ -683,12 +687,37 @@ def start_form() -> str:
             'Wikipedia checks each one and counts how often people look it up. The best one starts by itself and '
             'the rest join Up next. This page updates by itself.</p>' if finding else
             f'<p class="alert start-note">{esc(error)}</p>' if error else "")
+    label = "Finding…" if finding else "Gemini busy…" if asking else "Find best"
     return ('<form class="start" method="post" action="/new"><label for="topic">New story</label>'
             '<input id="topic" type="text" name="topic" required '
-            'placeholder="A story, or a theme like Filipino horror stories">'
+            'placeholder="A story, a theme, or nothing for the best in your niche">'
             '<button class="primary">Start story</button>'  # first, so Enter starts the typed story
-            '<button title="Treat the text as a theme: find the best story in it and start that" formaction="/find"'
-            f'{" disabled" if asking else ""}>{"Finding…" if finding else "Find best"}</button></form>{note}')
+            '<button title="Finds the best story in the typed theme, or in your channel niche when the box is empty, '
+            'and starts it" formaction="/find" formnovalidate'  # formnovalidate: an empty box means "my niche"
+            f'{" disabled" if asking else ""}>{label}</button></form>{note}')
+
+
+def first_run() -> str:
+    """The board before any job exists: one way in, instead of three empty columns."""
+    busy = " disabled" if runner.SUGGESTING.is_set() else ""
+    return ('<section class="panel first-run" aria-labelledby="h-first"><h2 id="h-first">Make your first Short</h2>'
+            '<p>Set your channel niche, then let Find best pick the story people search for most in it. '
+            'It runs by itself to the finished video, captions and all, and stops once for you to watch, '
+            'revise and post.</p>'
+            f'<form method="post" action="/find"><button class="primary"{busy}>Find the best story in my niche</button>'
+            '</form><p class="hint">Or type a story or a theme above. Each day at the time in Up next, the first '
+            'topic in the list starts by itself.</p></section>')
+
+
+def niche_panel() -> str:
+    """The channel's niche: what Suggest, Find best and so the daily topics stick to."""
+    return ('<section class="panel niche" aria-labelledby="h-niche"><h2 id="h-niche">Channel niche</h2>'
+            '<form method="post" action="/niche">'
+            '<textarea id="niche" name="niche" rows="3" maxlength="200" aria-labelledby="h-niche" '
+            f'placeholder="{esc(p.DEFAULT_NICHE)}">{esc(read(runner.NICHE).strip())}</textarea>'
+            '<div class="actions"><button class="small">Save niche</button></div></form>'
+            '<p class="hint">Suggest, Find best and the daily topics stick to this. Empty means the default above.</p>'
+            '</section>')
 
 
 def scene_grid(job: Path) -> str:
@@ -1086,10 +1115,9 @@ class Handler(BaseHTTPRequestHandler):
             if parts[-1] == "suggest":
                 runner.suggest()  # the home page shows progress until the topics arrive
             self.redirect("/")
-        elif parts == ["find"]:  # Find best: the typed text is a theme, and the best story in it starts by itself
+        elif parts == ["find"]:  # Find best: the typed theme, or the channel's niche when the box is empty
             theme = " ".join(self.form.get("topic", "").split())[:120]
-            if theme:
-                runner.suggest(theme)
+            runner.suggest(theme or read(runner.NICHE).strip() or p.DEFAULT_NICHE)
             self.redirect("/")
         elif parts == ["niche"]:  # the channel's niche; empty goes back to the default
             niche = " ".join(self.form.get("niche", "").split())[:200]

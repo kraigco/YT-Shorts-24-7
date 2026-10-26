@@ -725,13 +725,14 @@ def test_find_best():
             "Queued one: again", "Aswang: a hunter [85% viral]", "Tikbalang: a trickster [60% viral]"])[1]
         try:
             assert 'formaction="/find"' in call("GET", "/")[1].decode()
-            call("POST", "/find", {"topic": "  "})
-            assert started == [] and not runner.SUGGESTING.is_set()
+            call("POST", "/find", {"topic": "  "})  # an empty box searches the channel's niche
+            assert started == [(runner._suggest, pipeline.DEFAULT_NICHE)]
+            started.clear(), runner.SUGGESTING.clear(), runner.FINDING.clear()
             resp, _ = call("POST", "/find", {"topic": " Filipino\nhorror  stories "})
             assert resp.status == 303 and resp.getheader("Location") == "/"
             assert started == [(runner._suggest, "Filipino horror stories")]
             page = call("GET", "/")[1].decode()  # it takes seconds: the page says so and blocks a second search
-            assert "Finding the best “Filipino horror stories” story" in page and 'formaction="/find" disabled' in page
+            assert "Finding the best “Filipino horror stories” story" in page and 'formnovalidate disabled' in page
             assert 'http-equiv="refresh"' in page and "Asking Gemini for 5 fresh topics" not in page
             started.clear()
             runner._suggest("Filipino horror stories")
@@ -754,12 +755,12 @@ def test_find_best():
 def test_channel_niche():
     with dashboard() as (call, started, port):
         text = call("GET", "/")[1].decode()
-        assert 'action="/niche"' in text and 'name="niche" maxlength="200" value=""' in text
-        assert f'placeholder="{pipeline.DEFAULT_NICHE}"' in text  # empty: the default niche applies
+        assert 'action="/niche"' in text and 'name="niche" rows="3" maxlength="200"' in text
+        assert f'placeholder="{pipeline.DEFAULT_NICHE}"></textarea>' in text  # empty: the default niche applies
         resp, _ = call("POST", "/niche", {"niche": " Abandoned  <places>\nand ghost towns "})
         assert resp.status == 303 and resp.getheader("Location") == "/"
         assert runner.NICHE.read_text(encoding="utf-8") == "Abandoned <places> and ghost towns"
-        assert 'value="Abandoned &lt;places&gt; and ghost towns"' in call("GET", "/")[1].decode()
+        assert '>Abandoned &lt;places&gt; and ghost towns</textarea>' in call("GET", "/")[1].decode()
         niches, orig = [], web.p.suggest_topics
         web.p.suggest_topics = lambda avoid, n=5, theme="", niche="": (niches.append(niche), [])[1]
         try:
@@ -774,6 +775,32 @@ def test_channel_niche():
             web.p.suggest_topics = orig
         resp, _ = call("POST", "/niche", {"niche": "Evil"}, Origin="http://evil.example")
         assert resp.status == 403 and not runner.NICHE.exists()
+
+
+def test_home_first_run_and_niche_find():
+    with dashboard() as (call, started, port):
+        home = call("GET", "/")[1].decode()
+        # Nothing made yet: one clear way in instead of three empty columns.
+        assert "Make your first Short" in home and 'id="turn"' not in home
+        assert 'formaction="/find" formnovalidate' in home  # Find best works with the box empty
+        assert '<form method="post" action="/find"><button class="primary">' in home  # and from the first-run panel
+        assert '<button formaction="/topics/suggest">Suggest 5 topics' in home  # first run: one main button
+        call("POST", "/find", {"topic": "  "})
+        assert started == [(runner._suggest, pipeline.DEFAULT_NICHE)]  # no niche set: the default one
+        runner.SUGGESTING.clear(), runner.FINDING.clear()
+        runner.NICHE.write_text("US cryptids and folklore", encoding="utf-8")
+        started.clear()
+        call("POST", "/find", {"topic": ""})
+        assert started == [(runner._suggest, "US cryptids and folklore")]  # the channel's niche
+        runner.FINDING.clear()  # still asking (Suggest, not Find best): say why Find best waits
+        page = call("GET", "/")[1].decode()
+        assert "Gemini busy…" in page and 'formnovalidate disabled' in page
+        runner.SUGGESTING.clear()
+        set_status(new_job("x"), "done")
+        home = call("GET", "/")[1].decode()
+        assert "Make your first Short" not in home and 'id="turn"' in home
+        assert "Finished videos land here" in home  # the board speaks the new flow
+        assert '<button class="primary" formaction="/topics/suggest">Suggest 5 topics' in home  # jobs, empty queue
 
 
 def test_start_next_topic_now():
