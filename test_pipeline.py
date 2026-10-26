@@ -45,7 +45,7 @@ def test_viral_check():
         (job / "topic.txt").write_text("Flannan Isles Lighthouse: three keepers vanished", encoding="utf-8")
         (job / "viral.txt").write_text("70", encoding="utf-8")
         story = ("Three lighthouse keepers vanished in one night. On the Flannan Isles, the lamp went cold. "
-                 + "word " * 110 + "And the lamp still waits for three keepers.")
+                 + "word " * 110 + "Follow for more lighthouse mysteries.")
         scenes = lambda narration, title: json.dumps({**GOOD, "title": title, "caption": "Flannan Isles, 1900.",  # noqa: E731
                                                       "scenes": [{"narration": narration, "image_prompt": "p"}]})
         (job / "scenes.json").write_text(scenes(story, "Flannan Isles: three keepers vanished in 1900"))
@@ -53,7 +53,7 @@ def test_viral_check():
         assert len(checks) == 6 and all(ok for ok, _ in checks), checks
         assert viral_score(job) == 85  # half the topic's 70, half every check passing
         bad = ("Have you ever wondered about a strange place where blood was everywhere and nobody knew why it "
-               "happened at all? Follow for more.")
+               "happened at all? Nobody knows.")
         (job / "scenes.json").write_text(scenes(bad, "THIS IS INSANE"))
         assert [ok for ok, _ in viral_checks(job)] == [False] * 6 and viral_score(job) == 35
         (job / "viral.txt").unlink()
@@ -701,6 +701,12 @@ def test_prompts_add_commentary_and_an_opening_frame():
     script = SCRIPT_PROMPT.format(topic="x", hook="a warning")
     assert "own take" in script and "never invent" in script
     assert "Scene 1" in SCENES_PROMPT and "opening frame" in SCENES_PROMPT
+
+
+def test_script_is_three_facts_and_a_follow_ask():
+    # The list format: hook, three countable facts, the narrator's take, then one line asking to follow.
+    script = SCRIPT_PROMPT.format(topic="x", hook="a warning")
+    assert "exactly three facts" in script and "asks viewers to follow" in script and "loops" not in script
 
 
 def test_script_hooks_vary():

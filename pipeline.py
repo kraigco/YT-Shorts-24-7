@@ -97,13 +97,15 @@ def set_status(job: Path, status: str) -> None:
     (job / "status").write_text(status, encoding="utf-8")
 
 
-SCRIPT_PROMPT = """Write a 120-145 word spoken story about: {topic}
+SCRIPT_PROMPT = """Write a 120-145 word spoken "3 facts" script about: {topic}
 It is the narration for a vertical short video for """ + AUDIENCE + """.
+Shape: a hook, then exactly three facts, then the narrator's take, then a one-line ask to follow.
 - American English spelling and phrasing; US units (miles, feet, pounds, degrees Fahrenheit).
 - The first sentence is the hook: under 15 words, shaped as {hook}.
   Never open with a date, "Have you ever" or "Imagine".
 - Name the place, person, ship or event in the first two sentences: viewers search for it by that name.
-- Short spoken sentences. Each one adds a new detail; save the strangest for the end.
+- Each fact is 2 or 3 short spoken sentences, introduced plainly so viewers can count them ("First,", "Second,",
+  "And third,"). Each one adds something new; save the strangest fact for last.
 - Stick to documented facts; say "legend says" or "some claim" for anything unproven. The topic's hook is only
   a teaser: where it conflicts with the documented story, follow the documented story.
 - Plain narration only: no headings, emojis, scene directions or speaker labels.
@@ -111,11 +113,11 @@ It is the narration for a vertical short video for """ + AUDIENCE + """.
 - Advertiser-friendly, so it earns full ads: state deaths and injuries plainly and briefly, never in graphic detail
   (no blood, bodies, wounds or how someone suffered); no profanity, sexual content, drugs, self-harm or cruelty;
   nothing that mocks a group of people.
-- Near the end, one short line is the narrator's own take: what most people miss, or the likeliest explanation,
-  said plainly as opinion ("My guess?", "What gets me is"). It adds a point of view; never invent facts for it.
-- The last sentence leads straight back into the first, so the Short loops when it replays.
-  No "follow for more" line: a replay counts for more than the ask.
-Return only the story text."""
+- After the third fact, one short line is the narrator's own take: what most people miss, or the likeliest
+  explanation, said plainly as opinion ("My guess?", "What gets me is"). It adds a point of view; never invent facts for it.
+- The last sentence asks viewers to follow, under 12 words, tied to the topic and worded fresh each time
+  (like "Follow for more American legends.").
+Return only the script text."""
 
 # Background music moods and the stories each fits; tools/music.py makes the tracks, named <mood>_NN.mp3.
 MOODS = {"eerie": "horror, ghosts, curses, folklore creatures", "mystery": "vanishings and the unexplained",
@@ -178,11 +180,12 @@ def gemini(prompt: str, json_mode: bool = False) -> str:
 
 
 DEFAULT_NICHE = "true, documented mysteries, legends, unexplained events and strange stories from history"
-TOPICS_PROMPT = """Suggest {n} topics for 45-second storytelling videos for """ + AUDIENCE + """:
+TOPICS_PROMPT = """Suggest {n} topics for 45-second "3 facts" videos for """ + AUDIENCE + """:
 {niche}.
 {focus}
 - Each topic is one specific story that names its place, person, ship or event.
-- Pick stories with a strong hook and an eerie or surprising ending, known enough to look up but not overused.
+- Pick stories with a strong hook and at least three surprising documented facts, known enough to look up but
+  not overused.
 - Give each a "viral" score, a whole number from 0 to 100: your honest estimate of how well it would do as a
   Short with these viewers, judged by hook strength, how many of them search for the story and how rarely
   YouTube has covered it. Be strict: most topics score 40 to 75.
@@ -683,13 +686,13 @@ def viral(job: Path) -> int | None:
         return None
 
 
-CTA = re.compile(r"\b(follow|subscribe|like and|comment below|part 2)\b", re.IGNORECASE)
+CTA = re.compile(r"\b(follow|subscribe)\b", re.IGNORECASE)
 
 
 def viral_checks(job: Path) -> list[tuple[bool, str]]:
     """What a finished Short can be checked for before posting, (passed, message) each: a quick hook, the story's
-    name early, a length that suits Shorts, an ending with no ask (so it loops), the title checks, ad-safe words.
-    After youtube-agent-skill's hook and loop rules (MIT)."""
+    name early, a length that suits Shorts, an ending that asks to follow, the title checks, ad-safe words.
+    After youtube-agent-skill's hook rules (MIT)."""
     data = _scenes(job)
     text = narration_text(job)
     sentences = re.split(r"(?<=[.!?])\s+", text.strip())
@@ -711,8 +714,8 @@ def viral_checks(job: Path) -> list[tuple[bool, str]]:
              f"Say “{name.strip()}” in the first two sentences"),
             (35 <= seconds <= 58, f"Length: {seconds:.0f} s, the Shorts sweet spot" if 35 <= seconds <= 58 else
              f"Length: {seconds:.0f} s; aim for 35 to 58 s"),
-            (not CTA.search(sentences[-1]), "Ending has no follow/subscribe ask, so it loops into a replay"
-             if not CTA.search(sentences[-1]) else "Ending asks to follow or subscribe; a loop back to the hook gets replays"),
+            (bool(CTA.search(sentences[-1])), "Ends with a follow ask" if CTA.search(sentences[-1]) else
+             "No follow ask at the end: close with one short line asking to follow"),
             (all(ok for ok, _ in titles), "Title passes its checks" if all(ok for ok, _ in titles) else
              f"Title: {sum(ok for ok, _ in titles)} of {len(titles)} checks pass"),
             (not flags, "Ad-safe wording" if not flags else f"Words that limit ads: {', '.join(flags)}")]
