@@ -14,6 +14,7 @@ import os
 import re
 import secrets
 import shutil
+import sys
 import threading
 import time
 import urllib.parse
@@ -787,19 +788,11 @@ def downloads(job: Path) -> str:
 def assets_zip(job: Path) -> bytes | None:
     """Everything made for the post: the video (or the kept clips), images and script, and post.txt with the title
     and caption to paste. None when nothing is finished yet."""
-    files, post = [], ""
-    if clips.is_clip(job):
-        for n, c in enumerate(clips.moments(job) if (job / "moments.json").exists() else [], 1):
-            path = clips.clip_path(job, c)
-            if not c.get("dropped") and path.exists():
-                files.append(path)
-                post += f"Clip {n}: {c['hook']}\n\n{clips.caption(job, n)}\n\n"
-    elif (job / "video.mp4").exists():
-        files = [f for f in (job / "video.mp4", job / "thumbnail.jpg", job / "script.txt", *p.scene_images(job))
-                 if f.exists()]
-        post = f"{p.post_title(job)}\n\n{p.caption(job)}\n"
+    files, post = runner.kit(job)  # the same kit the phone copy gets, plus the script and images
     if not files:
         return None
+    if not clips.is_clip(job):
+        files += [f for f in (job / "script.txt", *p.scene_images(job)) if f.exists()]
     buf = io.BytesIO()  # ponytail: built in memory, fine for one Short's few tens of MB
     with zipfile.ZipFile(buf, "w") as z:  # stored, not deflated: video and images are compressed already
         for f in files:
@@ -1070,6 +1063,8 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
         runner.cancel(job)  # a running step stops at its next safe point
     if action in ("approve_script", "approve_images", "repick", "rerender", "revise_script", "restyle"):
         runner.start(runner.advance, job)
+    if action in ("save_post", "thumbnail", "drop"):  # the phone copy follows every edit to what gets posted
+        runner._phone_copy(job)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1315,6 +1310,7 @@ def main(browser=webbrowser.open) -> None:
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     threading.Thread(target=runner.scheduler, args=(threading.Event(),), daemon=True).start()
     runner.start(runner.resume_all)
+    runner.start(runner.export_kits)  # videos finished while an older version ran get their phone copy too
     print(f"Shorts Dashboard: {url}  (stop: Ctrl+C or stop_web.bat)")
     browser(url)
     try:
@@ -1324,4 +1320,4 @@ def main(browser=webbrowser.open) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main((lambda url: None) if "--no-browser" in sys.argv else webbrowser.open)  # --no-browser: started at login

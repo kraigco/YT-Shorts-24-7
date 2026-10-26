@@ -1,4 +1,4 @@
-import contextlib, io, json, os, tempfile, threading
+import contextlib, io, json, os, tempfile, threading, time
 from datetime import date, datetime
 from pathlib import Path
 
@@ -14,6 +14,41 @@ def tmp_job(status):
     job = Path(tempfile.mkdtemp())
     set_status(job, status)
     return job
+
+
+def test_phone_kit_in_onedrive():
+    home, jobs_dir = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+    orig = (pipeline.JOBS, os.environ.get("KIT_DIR"), os.environ.get("OneDrive"))
+    pipeline.JOBS = jobs_dir
+    os.environ.pop("KIT_DIR", None)
+    os.environ["OneDrive"] = str(home)  # the default: a "Shorts Studio" folder in OneDrive
+    try:
+        assert runner.kit_dir() == home / "Shorts Studio"
+        job = new_job("Mothman")
+        set_status(job, "rendered")
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "title": "Mothman: 1966", "caption": "Cap."}))
+        (job / "video.mp4").write_bytes(b"video")
+        (job / "thumbnail.jpg").write_bytes(b"jpg")
+        drafting = new_job("Not done")
+        runner.export_kits()  # every finished job, e.g. at startup
+        folder = home / "Shorts Studio" / job.name
+        assert sorted(f.name for f in folder.iterdir()) == ["post.txt", "thumbnail.jpg", "video.mp4"]
+        post = (folder / "post.txt").read_text(encoding="utf-8")
+        assert post.startswith("Mothman: 1966\n\nCap.\n\n#a #b") and "Made for kids = No" in post
+        assert not (home / "Shorts Studio" / drafting.name).exists()
+        (job / "video.mp4").write_bytes(b"re-rendered")  # a newer video replaces the copy; text is rewritten
+        os.utime(job / "video.mp4", (time.time() + 60, time.time() + 60))
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "title": "Mothman: the bridge", "caption": "Cap."}))
+        runner.export_kit(job)
+        assert (folder / "video.mp4").read_bytes() == b"re-rendered"
+        assert (folder / "post.txt").read_text(encoding="utf-8").startswith("Mothman: the bridge")
+        os.environ["KIT_DIR"] = "off"
+        assert runner.kit_dir() is None
+        runner.export_kit(new_job("Elsewhere"))  # no folder, no copy, no error
+    finally:
+        pipeline.JOBS = orig[0]
+        for key, value in zip(("KIT_DIR", "OneDrive"), orig[1:]):
+            os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
 
 
 def test_allowed():

@@ -165,6 +165,7 @@ def advance(job: Path) -> None:
                     p.make_thumbnail(job)
                 except Exception as e:
                     log(job, f"Thumbnail failed: {e}. Make one on the video page.")
+                _phone_copy(job)
                 log(job, "Video ready")
             elif action == "transcribe":
                 say("Transcribing with Whisper (CPU); long videos take a while…")
@@ -176,6 +177,7 @@ def advance(job: Path) -> None:
                 clips.cut_clips(job, on_step=say, cancelled=lambda: cancelled(job))
                 if not _promote(job, "clipping", "clips_ready"):  # rejected while cutting
                     return
+                _phone_copy(job)
                 log(job, "Clips ready: watch them and post")
             else:
                 return
@@ -297,6 +299,69 @@ def _suggest(theme: str = "") -> None:
 
 def jobs() -> list[Path]:
     return sorted(j for j in p.JOBS.glob("*") if not j.name.startswith(".") and (j / "status").exists())
+
+
+POST_TIPS = ("Before posting: YouTube: Altered content = Yes, Made for kids = No. Instagram/Facebook: AI info on. "
+             "Best time: 7-9 PM New York time.\n")
+
+
+def kit_dir() -> Path | None:
+    """Where finished upload kits are copied for the phone: KIT_DIR, else "Shorts Studio" in OneDrive, which syncs
+    it so the kit opens in the OneDrive app with this PC off. KIT_DIR=off turns it off."""
+    custom = os.environ.get("KIT_DIR", "").strip()
+    if custom:
+        return None if custom.lower() == "off" else Path(custom)
+    return Path(os.environ["OneDrive"]) / "Shorts Studio" if os.environ.get("OneDrive") else None
+
+
+def kit(job: Path) -> tuple[list[Path], str]:
+    """What posting a finished job takes: the video (or the kept clips), its thumbnail, and the text to paste."""
+    if clips.is_clip(job):
+        files, post = [], ""
+        for n, c in enumerate(clips.moments(job) if (job / "moments.json").exists() else [], 1):
+            path = clips.clip_path(job, c)
+            if not c.get("dropped") and path.exists():
+                files.append(path)
+                post += f"Clip {n}: {c['hook']}\n\n{clips.caption(job, n)}\n\n"
+        return files, post
+    if not (job / "video.mp4").exists():
+        return [], ""
+    return ([f for f in (job / "video.mp4", job / "thumbnail.jpg") if f.exists()],
+            f"{p.post_title(job)}\n\n{p.caption(job)}\n\n")
+
+
+def export_kit(job: Path) -> None:
+    """Copies the job's kit to kit_dir()/<job>: a file only when this one is newer, post.txt every time."""
+    home, (files, post) = kit_dir(), kit(job)
+    if not home or not files:
+        return
+    folder = home / job.name
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.iterdir():  # e.g. a clip dropped since the last copy
+        if old.name != "post.txt" and old.name not in {f.name for f in files}:
+            old.unlink()
+    for f in files:
+        copy = folder / f.name
+        if not copy.exists() or copy.stat().st_mtime < f.stat().st_mtime:
+            shutil.copy2(f, copy)  # keeps the time, so an unchanged video is never copied again
+    (folder / "post.txt").write_text(post + POST_TIPS, encoding="utf-8")
+
+
+def _phone_copy(job: Path) -> None:
+    try:  # a full OneDrive must never undo a finished video
+        export_kit(job)
+    except Exception as e:
+        log(job, f"Phone copy failed: {e}")
+
+
+def export_kits() -> None:
+    """Every finished job's kit (startup): catches videos made while this ran an older version, or OneDrive was off."""
+    for job in jobs():
+        try:
+            if p.get_status(job) in ("rendered", "clips_ready", "done"):
+                export_kit(job)
+        except Exception as e:  # one bad job folder must not stop the rest
+            log(job, f"Phone copy failed: {e}")
 
 
 def stalled(job: Path) -> bool:
