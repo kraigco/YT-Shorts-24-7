@@ -172,8 +172,9 @@ def gemini(prompt: str, json_mode: bool = False) -> str:
     raise RuntimeError(f"Gemini unavailable, tried: {errors}")
 
 
+DEFAULT_NICHE = "true, documented mysteries, legends, unexplained events and strange stories from history"
 TOPICS_PROMPT = """Suggest {n} topics for 45-second storytelling videos for """ + AUDIENCE + """:
-true, documented mysteries, legends, unexplained events and strange stories from history.
+{niche}.
 {focus}
 - Each topic is one specific story that names its place, person, ship or event.
 - Pick stories with a strong hook and an eerie or surprising ending, known enough to look up but not overused.
@@ -191,7 +192,8 @@ under 90 characters in all.
 Return only JSON shaped like:
 [{{"topic": "Article title: short hook", "wikipedia": "exact article title", "viral": 60}}]"""
 FOCUS = "- About half are set in the United States; the rest are stories those viewers know or would search for."
-THEME_FOCUS = "- Every topic fits this theme: {theme}. Pick the stories in it that these viewers search for most."
+THEME_FOCUS = ("- Every topic fits both the niche above and this theme: {theme}. Pick the stories in it that these "
+               "viewers search for most.")
 VIRAL = re.compile(r"\s*\[(\d{1,3})% viral\]$")  # the score suffix on a topics.txt line
 
 
@@ -246,13 +248,14 @@ def blend(viral: int | None, monthly: float | None) -> int | None:
     return demand if viral is None else round((viral + demand) / 2)
 
 
-def suggest_topics(avoid: list[str], n: int = 5, theme: str = "") -> list[str]:
+def suggest_topics(avoid: list[str], n: int = 5, theme: str = "", niche: str = "") -> list[str]:
     """Up to n fresh topics from Gemini, best first, each ending "[82% viral]": Gemini's guess blended with how
-    often people look the story up. theme narrows them (Find best). Each must name a real Wikipedia article:
-    Gemini sometimes invents "true" stories, and narrating one as fact is misinformation."""
+    often people look the story up. niche is the channel's (empty: DEFAULT_NICHE); theme narrows it (Find best).
+    Each must name a real Wikipedia article: Gemini sometimes invents "true" stories, and narrating one as fact is
+    misinformation."""
     focus = THEME_FOCUS.format(theme=theme) if theme else FOCUS
-    raw = gemini(TOPICS_PROMPT.format(n=n * 2, focus=focus, avoid="\n".join(f"- {a}" for a in avoid) or "- (none)"),
-                 json_mode=True)
+    raw = gemini(TOPICS_PROMPT.format(n=n * 2, niche=niche.strip().rstrip(".") or DEFAULT_NICHE, focus=focus,
+                                      avoid="\n".join(f"- {a}" for a in avoid) or "- (none)"), json_mode=True)
     items = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))
     used, picks = [a.casefold() for a in avoid], []
     for item in items if isinstance(items, list) else []:

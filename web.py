@@ -275,6 +275,10 @@ button.small { min-height: 30px; padding: 0 12px; font-size: 13px; }
 .edit > summary:hover { color: var(--amber-hi); text-decoration-color: currentColor; }
 .edit > summary::-webkit-details-marker, .fold > summary::-webkit-details-marker { display: none; }
 .edit textarea { margin-top: 4px; }
+.niche { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.niche label { flex-basis: 100%; margin: 0; }
+.niche input { flex: 1 1 0; min-width: 0; }
+.niche .hint { flex-basis: 100%; font-size: 13px; }
 .fold > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px;
                   cursor: pointer; list-style: none; }
 .fold > summary .hint { grid-column: 1; }
@@ -614,7 +618,11 @@ def topics_panel(unsaved: str | None) -> str:
             f'{esc(topics if unsaved is None else unsaved)}</textarea>'
             '<div class="actions"><button>Save list</button></div></details>'
             f'<div class="actions"><button formaction="/topics/suggest"{" disabled" if asking else ""}>'
-            f'{"Asking Gemini…" if asking else "Suggest 5 topics"}</button></div>{after}</form></section>')
+            f'{"Asking Gemini…" if asking else "Suggest 5 topics"}</button></div>{after}</form>'
+            '<form class="niche" method="post" action="/niche"><label for="niche">Channel niche</label>'
+            f'<input id="niche" type="text" name="niche" maxlength="200" value="{esc(read(runner.NICHE).strip())}" '
+            f'placeholder="{esc(p.DEFAULT_NICHE)}"><button>Save</button>'
+            '<p class="hint">Suggest and Find best stick to this niche, so the daily topics do too.</p></form></section>')
 
 
 def clip_panel(error: str) -> str:
@@ -1079,6 +1087,13 @@ class Handler(BaseHTTPRequestHandler):
             theme = " ".join(self.form.get("topic", "").split())[:120]
             if theme:
                 runner.suggest(theme)
+            self.redirect("/")
+        elif parts == ["niche"]:  # the channel's niche; empty goes back to the default
+            niche = " ".join(self.form.get("niche", "").split())[:200]
+            if niche:
+                runner.NICHE.write_text(niche, encoding="utf-8")
+            else:
+                runner.NICHE.unlink(missing_ok=True)
             self.redirect("/")
         elif parts == ["jobs"]:  # Approve all, or Regenerate / Delete the ticked jobs: only the jobs the form names
             do = self.form.get("do")

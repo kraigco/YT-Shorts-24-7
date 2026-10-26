@@ -222,6 +222,28 @@ def test_find_best_in_theme_ranks_by_lookups():
     assert "Filipino horror stories" in prompts[0] and "About half are set in the United States" not in prompts[0]
 
 
+def test_suggest_topics_stick_to_niche():
+    import pipeline
+    prompts = []
+    orig = (pipeline.gemini, pipeline.wikipedia_titles, pipeline.pageviews)
+    pipeline.gemini = lambda prompt, json_mode=False: (prompts.append(prompt), "[]")[1]
+    pipeline.wikipedia_titles = lambda titles: {}
+    pipeline.pageviews = lambda titles: {}
+    try:
+        suggest_topics([])
+        suggest_topics([], niche="abandoned places and ghost towns")
+        suggest_topics([], theme="Montana", niche="abandoned places and ghost towns")
+    finally:
+        pipeline.gemini, pipeline.wikipedia_titles, pipeline.pageviews = orig
+    assert DEFAULT_NICHE in prompts[0]  # no niche set: the channel's default
+    assert "abandoned places and ghost towns" in prompts[1] and DEFAULT_NICHE not in prompts[1]
+    assert "About half are set in the United States" in prompts[1]
+    assert "abandoned places and ghost towns" in prompts[2] and "Montana" in prompts[2]  # both the niche and the theme
+    assert "About half are set in the United States" not in prompts[2]
+    for prompt in prompts:  # every other rule stays
+        assert "Wikipedia article" in prompt and "suicide" in prompt and '"viral"' in prompt
+
+
 def test_pageviews():
     import pipeline, urllib.error
     from datetime import date
