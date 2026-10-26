@@ -33,6 +33,7 @@ NICHE: Path = p.ROOT / "niche.txt"  # the channel's niche, set on the dashboard;
 BUSY: set[str] = set()  # jobs with a step running; guarded by _lock
 CANCEL: set[str] = set()  # busy jobs whose step should stop at its next safe point; guarded by _lock
 _lock = threading.Lock()
+_drawing = threading.Lock()  # one job draws its images at a time: it then renders on the CPU while the next draws
 NOTE_LIMIT = 1500
 SCHEDULER_INTERVAL = 30  # seconds between scheduler checks
 CANCELLED_NOTE = "Cancelled. Press Retry to pick up where it stopped, or Reject."
@@ -151,9 +152,17 @@ def advance(job: Path) -> None:
                 start(_narrate_early, job)  # TTS (~45 s CPU) runs while the images generate
                 say(f"{len(p._scenes(job)['scenes'])} scenes ready")
             elif action == "make_images":
-                say({"pc": "Drawing scene images on this PC (about 90 s each)…", "cloud": "Generating scene images with "
-                     "Cloudflare…"}.get(p.image_mode(), "Drawing scene images (this PC while you're here, else Cloudflare)…"))
-                gen_images(job / "scenes.json", on_image=lambda done, total, n: say(f"Image {done}/{total} done"))
+                if _drawing.locked():
+                    say("Waiting for another video's images to finish…")
+                while not _drawing.acquire(timeout=5):
+                    _check(job)  # Cancel works while waiting
+                try:
+                    say({"pc": "Drawing scene images on this PC (about 90 s each)…", "cloud": "Generating scene images "
+                         "with Cloudflare…"}.get(p.image_mode(), "Drawing scene images (this PC while you're here, else "
+                                                 "Cloudflare)…"))
+                    gen_images(job / "scenes.json", on_image=lambda done, total, n: say(f"Image {done}/{total} done"))
+                finally:
+                    _drawing.release()
             elif action == "await_images":
                 log(job, "Images ready")
                 if not _promote(job, "script_ok", "images_ok"):

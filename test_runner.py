@@ -509,6 +509,31 @@ def stub_story(calls, write_script=None, gen_images=None, thumbnail=None):
     return restore
 
 
+def test_one_job_draws_at_a_time():
+    # On one graphics card, jobs draw their images in turn, whole jobs at a time: the first then renders while the
+    # next draws, instead of every job finishing its images at the end.
+    calls, active, overlap = [], [0], []
+    def images(path, only=None, on_image=None):
+        active[0] += 1
+        overlap.append(active[0])
+        threading.Event().wait(0.2)
+        (path.parent / "scenes").mkdir(exist_ok=True)
+        for n in range(1, 7):
+            (path.parent / "scenes" / f"{n:02d}.png").write_bytes(b"png")
+        active[0] -= 1
+    restore = stub_story(calls, gen_images=images)
+    try:
+        jobs = [tmp_job("script_ok") for _ in range(2)]
+        for j in jobs:
+            (j / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
+        threads = [threading.Thread(target=runner.advance, args=(j,)) for j in jobs]
+        for t in threads: t.start()
+        for t in threads: t.join(5)
+    finally:
+        restore()
+    assert overlap == [1, 1], overlap
+
+
 def test_advance_runs_to_video():
     # No stop for approval: one advance goes from a topic to the finished video, to be reviewed at the end.
     job, calls = tmp_job("drafted"), []
