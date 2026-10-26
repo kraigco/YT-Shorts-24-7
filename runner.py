@@ -1,4 +1,4 @@
-"""Job orchestration for the dashboard: runs automatic steps until a job needs a human.
+"""Job orchestration for the dashboard: runs a story from topic to finished video, a clip job to its clips.
 
 No UI code. Errors and quota hits are written to jobs/<job>/note.txt for the dashboard to show.
 """
@@ -113,8 +113,17 @@ def _save_scenes(job: Path, data: dict) -> None:
     (job / "scenes.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def _promote(job: Path, old: str, new: str) -> bool:
+    """Move the job from old to new; False if it left old meanwhile, e.g. a Reject, which must win."""
+    if p.get_status(job) != old:
+        return False
+    p.set_status(job, new)
+    return True
+
+
 def advance(job: Path) -> None:
-    """Run automatic steps until the job needs a human. Blocks; use start() from request handlers."""
+    """Run steps until the job is finished or needs a human; script and images approve themselves.
+    Blocks; use start() from request handlers."""
     if not _claim(job):
         return
 
@@ -131,9 +140,10 @@ def advance(job: Path) -> None:
                     say("Writing script with Gemini…")
                     script = p.write_script((job / "topic.txt").read_text(encoding="utf-8"))
                     (job / "script.txt").write_text(script, encoding="utf-8")
-                    log(job, "Script ready: review and approve it")
-                return
-            if action == "make_scenes":
+                log(job, "Script ready")
+                if not _promote(job, "drafted", "script_ok"):
+                    return
+            elif action == "make_scenes":
                 say("Splitting the script into scenes with Gemini…")
                 _save_scenes(job, p.split_scenes((job / "script.txt").read_text(encoding="utf-8")))
                 start(_narrate_early, job)  # TTS (~45 s CPU) runs while the images generate
@@ -141,12 +151,14 @@ def advance(job: Path) -> None:
             elif action == "make_images":
                 say("Generating scene images with Cloudflare…")
                 gen_images(job / "scenes.json", on_image=lambda done, total, n: say(f"Image {done}/{total} done"))
-                log(job, "Images ready: review and approve them")
+            elif action == "await_images":
+                log(job, "Images ready")
+                if not _promote(job, "script_ok", "images_ok"):
+                    return
             elif action == "render":
                 p.render(job, on_step=say, cancelled=lambda: cancelled(job))
-                if p.get_status(job) != "images_ok":  # rejected while rendering
+                if not _promote(job, "images_ok", "rendered"):  # rejected while rendering
                     return
-                p.set_status(job, "rendered")
                 log(job, "Video ready")
             elif action == "transcribe":
                 say("Transcribing with Whisper (CPU); long videos take a while…")
@@ -156,15 +168,14 @@ def advance(job: Path) -> None:
                 say(f"{len(clips.pick_moments(job))} moments picked")
             elif action == "cut_clips":
                 clips.cut_clips(job, on_step=say, cancelled=lambda: cancelled(job))
-                if p.get_status(job) != "clipping":  # rejected while cutting
+                if not _promote(job, "clipping", "clips_ready"):  # rejected while cutting
                     return
-                p.set_status(job, "clips_ready")
                 log(job, "Clips ready: watch them and post")
             else:
                 return
     except p.Cancelled:
         log(job, "Cancelled")
-        if stalled(job):  # not when it reached a human step or was rejected: their pages offer no Retry
+        if unfinished(job):  # not when it was rejected or finished; the note keeps resume_all off it
             note(job, CANCELLED_NOTE)
     except p.QuotaError as e:
         note(job, f"{e}. Retrying on the next daily run.")
@@ -287,11 +298,16 @@ def stalled(job: Path) -> bool:
         action == "await_script" and not (job / "script.txt").exists())
 
 
+def unfinished(job: Path) -> bool:
+    """Stalled, or waiting at an approval that advance now gives by itself (jobs from before that)."""
+    return stalled(job) or p.next_action(job) in ("await_script", "await_images")
+
+
 def resume_all() -> None:
-    """Continue every job that stopped mid-step (startup recovery and the daily run), except cancelled ones."""
+    """Continue every unfinished job (startup recovery and the daily run), except cancelled ones."""
     for job in jobs():
         try:
-            if stalled(job) and read_note(job) != CANCELLED_NOTE:
+            if unfinished(job) and read_note(job) != CANCELLED_NOTE:
                 advance(job)
         except Exception as e:  # one broken job folder must not block the rest
             note(job, f"Skipped: {e}")

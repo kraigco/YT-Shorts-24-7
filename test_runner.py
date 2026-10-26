@@ -65,8 +65,8 @@ def test_advance_skips_busy_job():
     finally:
         runner.BUSY.discard(job.name)
     assert not (job / "script.txt").exists() and runner.read_note(job) == "old"
-    (job / "script.txt").write_text("s", encoding="utf-8")
-    runner.advance(job)  # drafted with a script: waits for a human, no network
+    set_status(job, "rendered")
+    runner.advance(job)  # waits for a human to post it: no network
     assert not runner.is_busy(job) and runner.read_note(job) == ""
     broken = tmp_job("drafted")
     runner.advance(broken)  # missing topic.txt
@@ -120,8 +120,8 @@ def test_reject_mid_step_leaves_no_note():
     assert get_status(job) == "rejected" and runner.read_note(job) == "" and not runner.cancelled(job)
 
 
-def test_cancel_after_last_image_needs_no_retry():
-    # The step finished into a human gate: no "press Retry" note on a page that shows no Retry.
+def test_cancel_after_last_image_stops_before_render():
+    # The images are kept, the render doesn't start, and the note keeps resume_all from rendering it later.
     job = tmp_job("script_ok")
     (job / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
     (job / "scenes").mkdir()
@@ -131,18 +131,18 @@ def test_cancel_after_last_image_needs_no_retry():
         (job / "scenes" / "06.png").write_bytes(b"png")
         runner.cancel(job)
         on_image(1, 1, 6)
-    orig, runner.gen_images = runner.gen_images, last_image
+    orig = (runner.gen_images, runner.p.render)
+    runner.gen_images, runner.p.render = last_image, lambda j, **kw: 1 / 0
     try:
         runner.advance(job)
     finally:
-        runner.gen_images = orig
-    assert pipeline.next_action(job) == "await_images" and runner.read_note(job) == ""
+        runner.gen_images, runner.p.render = orig
+    assert pipeline.next_action(job) == "await_images" and runner.read_note(job) == runner.CANCELLED_NOTE
     assert "Cancelled" in " | ".join(runner.read_log(job))
 
 
 def test_narration_runs_while_images_generate():
-    # TTS takes ~45 s of CPU: it starts in the background once scenes exist, so the render after approval
-    # doesn't wait for it. A failure there is only logged: the render narrates again.
+    # TTS takes ~45 s of CPU: it starts in the background once scenes exist, so the render doesn't wait for it. A failure there is only logged: the render narrates again.
     job = tmp_job("script_ok")
     (job / "script.txt").write_text("s", encoding="utf-8")
     narrating, imaging, threads = threading.Event(), threading.Event(), []
@@ -159,16 +159,17 @@ def test_narration_runs_while_images_generate():
     def start(fn, *args):
         threads.append(threading.Thread(target=fn, args=args))
         threads[-1].start()
-    orig = (runner.p.split_scenes, runner.p.narrate, runner.gen_images, runner.start)
+    orig = (runner.p.split_scenes, runner.p.narrate, runner.gen_images, runner.start, runner.p.render)
     runner.p.split_scenes, runner.p.narrate, runner.gen_images, runner.start = lambda s: GOOD, narrate, images, start
+    runner.p.render = lambda j, **kw: None
     try:
         runner.advance(job)
         for t in threads: t.join(5)
         runner.p.narrate = lambda j: (j / "scenes.json").read_text()
         runner._narrate_early(job / "deleted")  # a deleted job folder: nothing to log to, and no crash
     finally:
-        runner.p.split_scenes, runner.p.narrate, runner.gen_images, runner.start = orig
-    assert pipeline.next_action(job) == "await_images" and runner.read_note(job) == "", runner.read_note(job)
+        runner.p.split_scenes, runner.p.narrate, runner.gen_images, runner.start, runner.p.render = orig
+    assert get_status(job) == "rendered" and runner.read_note(job) == "", runner.read_note(job)
     assert "Narration failed: no voice file" in " | ".join(runner.read_log(job)), runner.read_log(job)
 
 
@@ -205,11 +206,22 @@ def test_resume_all_skips_cancelled():
         stopped, failed = new_job("c"), new_job("f")  # drafted with no script: both stalled
         runner.note(stopped, runner.CANCELLED_NOTE)
         runner.note(failed, "Failed: boom")
+        # left waiting for an approval from before approvals went automatic: they go on to the video
+        script, images, held, video = new_job("s"), new_job("i"), new_job("h"), new_job("v")
+        (script / "script.txt").write_text("s", encoding="utf-8")
+        for j in (images, held):
+            set_status(j, "script_ok")
+            (j / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
+            (j / "scenes").mkdir()
+            for n in range(1, 7):
+                (j / "scenes" / f"{n:02d}.png").write_bytes(b"png")
+        runner.note(held, runner.CANCELLED_NOTE)
+        set_status(video, "rendered")  # waits for a human to post it
         runner.advance = started.append
         runner.resume_all()
     finally:
         pipeline.JOBS, runner.advance = orig
-    assert started == [failed]
+    assert sorted(started) == sorted([failed, script, images])
 
 
 def test_regen_notes_quota():
@@ -358,18 +370,64 @@ def test_log_keeps_recent_lines():
     assert len(lines) == 15 and lines[-1].endswith("step 19") and lines[0].endswith("step 5")
 
 
-def test_advance_logs_progress():
-    import tempfile
-    job = Path(tempfile.mkdtemp())
-    set_status(job, "drafted")
+def stub_story(calls, write_script=None, gen_images=None):
+    """Stand-ins for Gemini, Cloudflare, TTS and the render; returns a function that puts the real ones back."""
+    def images(path, only=None, on_image=None):
+        calls.append("images")
+        (path.parent / "scenes").mkdir(exist_ok=True)
+        for n in range(1, 7):
+            (path.parent / "scenes" / f"{n:02d}.png").write_bytes(b"png")
+            on_image(n, 6, n)
+    orig = (runner.p.write_script, runner.p.split_scenes, runner.gen_images, runner.p.render, runner.start)
+    runner.p.write_script = write_script or (lambda topic: calls.append("script") or "Once.")
+    runner.p.split_scenes = lambda script: calls.append("scenes") or GOOD
+    runner.gen_images = gen_images or images
+    runner.p.render = lambda j, **kw: calls.append("render")
+    runner.start = lambda fn, *args: None  # no background narration
+    def restore():
+        runner.p.write_script, runner.p.split_scenes, runner.gen_images, runner.p.render, runner.start = orig
+    return restore
+
+
+def test_advance_runs_to_video():
+    # No stop for approval: one advance goes from a topic to the finished video, to be reviewed at the end.
+    job, calls = tmp_job("drafted"), []
     (job / "topic.txt").write_text("t", encoding="utf-8")
-    orig, runner.p.write_script = runner.p.write_script, lambda topic: "Once."
+    restore = stub_story(calls)
     try:
         runner.advance(job)
     finally:
-        runner.p.write_script = orig
+        restore()
+    assert calls == ["script", "scenes", "images", "render"] and get_status(job) == "rendered", runner.read_note(job)
     text = " | ".join(runner.read_log(job))
-    assert "Writing script" in text and "Script ready" in text
+    for part in ("Writing script", "Script ready", "6 scenes ready", "Image 6/6 done", "Images ready", "Video ready"):
+        assert part in text, (part, text)
+    assert text.index("Script ready") < text.index("6 scenes ready") < text.index("Images ready")
+
+
+def test_reject_during_script_or_images_wins():
+    # A Reject that lands while a step works must never be turned back on by the automatic approval.
+    script_job, image_job, calls = tmp_job("drafted"), tmp_job("drafted"), []
+    for j in (script_job, image_job):
+        (j / "topic.txt").write_text("t", encoding="utf-8")
+    def reject_then_write(topic):  # no Cancel flag: only the status check stops it
+        set_status(script_job, "rejected")
+        return "Once."
+    def reject_mid_images(path, only=None, on_image=None):  # what the Reject button does: status, then Cancel
+        set_status(image_job, "rejected")
+        runner.cancel(image_job)
+        on_image(1, 6, 1)
+    restore = stub_story(calls, write_script=reject_then_write)
+    try:
+        runner.advance(script_job)
+        restore()
+        restore = stub_story(calls, gen_images=reject_mid_images)
+        runner.advance(image_job)
+    finally:
+        restore()
+    assert calls == ["script", "scenes"], calls
+    for j in (script_job, image_job):
+        assert get_status(j) == "rejected" and runner.read_note(j) == "" and not runner.is_busy(j)
 
 
 if __name__ == "__main__":
