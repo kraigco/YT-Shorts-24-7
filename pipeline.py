@@ -333,8 +333,8 @@ def parse_scenes(raw: str) -> dict:
     if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
         raise ValueError("hashtags must be a list of strings")
     scenes = data.get("scenes")
-    if not isinstance(scenes, list) or not 6 <= len(scenes) <= 8:
-        raise ValueError("need 6 to 8 scenes")
+    if not isinstance(scenes, list) or not 5 <= len(scenes) <= 8:  # asked for 6 to 8; a 3-facts script splits into 5
+        raise ValueError("need 5 to 8 scenes")
     for s in scenes:
         if not isinstance(s, dict) or not all(isinstance(s.get(k), str) and s[k].strip()
                                               for k in ("narration", "image_prompt")):

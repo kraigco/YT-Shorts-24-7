@@ -106,7 +106,8 @@ def test_parse_scenes():
     assert parse_scenes(json.dumps(GOOD))["title"] == "T"
     fenced = "```json\n" + json.dumps(GOOD) + "\n```"
     assert len(parse_scenes(fenced)["scenes"]) == 6
-    for bad in ["not json", json.dumps({**GOOD, "scenes": GOOD["scenes"][:5]}),
+    assert len(parse_scenes(json.dumps({**GOOD, "scenes": GOOD["scenes"][:5]}))["scenes"]) == 5  # hook, 3 facts, end
+    for bad in ["not json", json.dumps({**GOOD, "scenes": GOOD["scenes"][:4]}),
                 json.dumps({**GOOD, "scenes": GOOD["scenes"] * 2}),
                 json.dumps({**GOOD, "scenes": [{"narration": "", "image_prompt": "p"}] * 6})]:
         try: parse_scenes(bad); assert False, bad
