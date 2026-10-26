@@ -547,6 +547,7 @@ def build_render_args(job: Path, clips: list[Path], clip_seconds: int, task_id: 
             "--video-aspect", "9:16",
             "--video-clip-duration", str(clip_seconds),
             "--custom-audio-file", str(job / "narration.wav"),
+            "--no-subtitle-enabled",  # mpt's are on unless told; burn_captions adds the word-by-word ones
             "--task-id", task_id]
     bgm = bgm_file(job)
     return args + (["--bgm-file", bgm] if bgm else ["--bgm-type", "none"])

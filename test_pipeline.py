@@ -135,7 +135,7 @@ def test_render_args_spaces():
     assert a[a.index("--video-clip-duration") + 1] == "7"
     assert a[a.index("--video-aspect") + 1] == "9:16"  # mpt 1.3.9 rejects "portrait"
     assert a[a.index("--video-transition-mode") + 1] == "none"  # our short fades are in the clips; mpt's last 1 s
-    assert "--subtitle-enabled" not in a  # burn_captions adds ours
+    assert "--subtitle-enabled" not in a and "--no-subtitle-enabled" in a  # mpt's own default on; burn_captions adds ours
 
 
 def test_scene_durations():
