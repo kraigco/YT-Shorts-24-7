@@ -19,8 +19,8 @@ from pipeline import gen_images
 # Which job status each dashboard action is valid in; anything else is stale or a double submit.
 ALLOWED: dict[str, set[str]] = {
     "approve_script": {"drafted"}, "save_script": {"drafted"},
-    "regen": {"script_ok", "rendered"}, "approve_images": {"script_ok"}, "mood": {"script_ok", "rendered"},
-    "rerender": {"rendered"}, "revise_script": {"rendered"}, "save_post": {"rendered"},
+    "regen": {"script_ok", "rendered"}, "approve_images": {"script_ok"},
+    "rerender": {"rendered"}, "revise_script": {"rendered"}, "save_post": {"rendered"}, "thumbnail": {"rendered", "done"},
     "drop": {"clips_ready"}, "repick": {"clips_ready"},
     "posted": {"rendered", "clips_ready"},
     "reject": {"drafted", "script_ok", "images_ok", "rendered", "clipping", "clips_ready"},
@@ -160,6 +160,10 @@ def advance(job: Path) -> None:
                 p.render(job, on_step=say, cancelled=lambda: cancelled(job))
                 if not _promote(job, "images_ok", "rendered"):  # rejected while rendering
                     return
+                try:  # every finished video gets a thumbnail; one that fails never undoes the video
+                    p.make_thumbnail(job)
+                except Exception as e:
+                    log(job, f"Thumbnail failed: {e}. Make one on the video page.")
                 log(job, "Video ready")
             elif action == "transcribe":
                 say("Transcribing with Whisper (CPU); long videos take a while…")

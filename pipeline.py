@@ -138,9 +138,11 @@ Also write, all in American English for """ + AUDIENCE + """:
   no hashtags;
 - 3 to 5 hashtags without the # sign: one for the story's name, the rest broad ones these viewers follow
   and search (like history, mystery, unsolved);
-- the background music's mood, exactly one of: """ + "; ".join(f"{m} ({fits})" for m, fits in MOODS.items()) + """.
+- the background music's mood, exactly one of: """ + "; ".join(f"{m} ({fits})" for m, fits in MOODS.items()) + """;
+- thumbnail text: 2 to 4 words in big letters on the thumbnail that make people tap; the creature, place or the
+  story's strangest true detail ("Glowing Red Eyes", "It Followed Them"), never the full title, no hype words or lies.
 Return only JSON shaped like:
-{{"title": "...", "caption": "...", "hashtags": ["..."], "mood": "...",
+{{"title": "...", "caption": "...", "hashtags": ["..."], "mood": "...", "thumbnail": "...",
   "scenes": [{{"narration": "...", "image_prompt": "..."}}]}}
 
 Script:
@@ -309,6 +311,7 @@ def parse_scenes(raw: str) -> dict:
     data["caption"] = data["caption"].strip() if isinstance(data.get("caption"), str) else ""  # optional
     mood = data.get("mood").strip().lower() if isinstance(data.get("mood"), str) else ""
     data["mood"] = mood if mood in MOODS else "mystery"
+    data["thumbnail"] = " ".join(data["thumbnail"].split()) if isinstance(data.get("thumbnail"), str) else ""
     return data
 
 
@@ -550,7 +553,10 @@ def build_render_args(job: Path, clips: list[Path], clip_seconds: int, task_id: 
             "--no-subtitle-enabled",  # mpt's are on unless told; burn_captions adds the word-by-word ones
             "--task-id", task_id]
     bgm = bgm_file(job)
-    return args + (["--bgm-file", bgm] if bgm else ["--bgm-type", "none"])
+    return args + (["--bgm-file", bgm, "--bgm-volume", str(BGM_VOLUME)] if bgm else ["--bgm-type", "none"])
+
+
+BGM_VOLUME = 0.3  # mpt's 0.2 left the music ~15 dB under the voice, barely heard; 0.3 sits ~11 dB under
 
 
 BGM_EXTS = {".mp3", ".m4a", ".aac", ".wav"}  # what MoneyPrinterTurbo accepts

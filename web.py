@@ -154,6 +154,10 @@ button, a.btn { display: inline-flex; align-items: center; justify-content: cent
 .top-in .nav:hover { color: var(--text); }
 .downloads { margin-top: 12px; }
 .viral h2 .score { margin-left: 6px; font-size: 16px; color: var(--text); }
+.thumb { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: start; }
+.thumb img { display: block; width: 180px; height: 320px; object-fit: cover; border-radius: 8px; background: var(--rail); }
+.thumb h2 { margin-bottom: 14px; }
+@media (max-width: 560px) { .thumb { grid-template-columns: minmax(0, 1fr); } }
 button:disabled, button:disabled:hover { cursor: progress; opacity: 0.6; transform: none; background: var(--raised);
                                          border-color: var(--line-strong); }
 button.primary, button.go { color: var(--amber-ink); background: var(--amber); border-color: var(--amber); }
@@ -188,10 +192,6 @@ h2 + .hint { margin-top: 4px; }
 .login { max-width: 400px; margin: 10vh auto 0; }
 .login h1 { font-size: 22px; }
 .login label { margin-top: 18px; }
-.mood { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 18px; }
-.mood label { margin: 0; color: var(--text); }
-.mood select { width: auto; max-width: 100%; }
-.mood .hint { flex-basis: 100%; }
 .board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .col { min-width: 0; }  /* a lane is a heading over its cards, not a box around them */
 .col-head { display: flex; align-items: center; gap: 8px; padding: 2px 2px 12px; border-bottom: 1px solid var(--line);
@@ -735,6 +735,26 @@ def scene_grid(job: Path) -> str:
     return f'<div class="grid">{"".join(cards)}</div>'
 
 
+def thumb_panel(job: Path, data: dict) -> str:
+    """The Short's thumbnail: one of its scenes with 2-4 big words, remade in a second, downloaded for posting."""
+    thumb = job / "thumbnail.jpg"
+    pic = (f'<img src="/files/{job.name}/thumbnail.jpg?v={thumb.stat().st_mtime_ns}" alt="Thumbnail" width="180" '
+           'height="320">' if thumb.exists() else '<p class="empty">No thumbnail yet. Pick a scene and press Make '
+                                                  'thumbnail.</p>')
+    options = "".join(f'<option value="{n}">Scene {n}: {esc(" ".join(s["narration"].split()[:6]))}…</option>'
+                      for n, s in enumerate(data["scenes"], 1))
+    save = (f'<a class="btn" href="/files/{job.name}/thumbnail.jpg" download="{p.slugify(data["title"])}-thumbnail.jpg">'
+            'Download thumbnail</a>') if thumb.exists() else ""
+    return (f'<section class="panel thumb"><div>{pic}</div>'
+            f'<form method="post" action="/job/{job.name}/thumbnail"><h2>Thumbnail</h2>'
+            f'<label for="tscene">Scene</label><select id="tscene" name="scene">{options}</select>'
+            '<label for="ttext">Big words (2 to 4)</label>'
+            f'<input id="ttext" type="text" name="text" maxlength="60" value="{esc(p.thumbnail_text(job))}">'
+            f'<div class="actions"><button>Make thumbnail</button>{save}</div>'
+            '<p class="hint">Set it as the Short\'s thumbnail when you post. Scene 1 is written to stop the scroll.</p>'
+            '</form></section>')
+
+
 def downloads(job: Path) -> str:
     """Download buttons for the finished work: the video itself, and everything as one zip."""
     links = []
@@ -756,7 +776,8 @@ def assets_zip(job: Path) -> bytes | None:
                 files.append(path)
                 post += f"Clip {n}: {c['hook']}\n\n{clips.caption(job, n)}\n\n"
     elif (job / "video.mp4").exists():
-        files = [f for f in (job / "video.mp4", job / "script.txt", *p.scene_images(job)) if f.exists()]
+        files = [f for f in (job / "video.mp4", job / "thumbnail.jpg", job / "script.txt", *p.scene_images(job))
+                 if f.exists()]
         post = f"{p.post_title(job)}\n\n{p.caption(job)}\n"
     if not files:
         return None
@@ -817,20 +838,6 @@ def viral_panel(job: Path) -> str:
     return (f'<section class="panel viral"><h2>Viral check <span class="score">{p.viral_score(job)}%</span></h2>'
             f'<p class="hint">A guess before posting. {how} The real numbers come from YouTube Studio once '
             f'it is up.</p>{check_list(p.viral_checks(job))}</section>')
-
-
-def mood_form(job: Path, mood: str | None) -> str:
-    """The background music's mood, picked by Gemini with the scenes; on a finished video it waits for Re-render."""
-    mood = mood if mood in p.MOODS else "mystery"
-    options = "".join(f'<option value="{m}"{" selected" if m == mood else ""}>{m.capitalize()}: {fits}</option>'
-                      for m, fits in p.MOODS.items())
-    hint = ("Original music, so no copyright claims. Each video gets its own track in this mood." if p.bgm_file(job)
-            else f"No music in the video. When you post from the YouTube or TikTok app, tap Add sound and pick a "
-                 f"trending one that feels {mood}: songs from the app's library are licensed there, unlike a song "
-                 f"put in the file.")
-    return (f'<form class="panel mood" method="post" action="/job/{job.name}/mood"><label for="mood">Music</label>'
-            f'<select id="mood" name="mood">{options}</select><button class="small">Save</button>'
-            f'<p class="hint">{esc(hint)}</p></form>')
 
 
 def ad_check(*texts: str) -> str:
@@ -901,11 +908,11 @@ def job_page(job: Path) -> str:
             elif status == "script_ok" and next_step(job) == "await_images":
                 data = p._scenes(job)
                 work += [ad_check(data["title"], data.get("caption", ""), *(s["image_prompt"] for s in data["scenes"])),
-                         mood_form(job, data.get("mood")), scene_grid(job)]
+                         scene_grid(job)]
                 actions.insert(0, button(job, "approve_images", "Approve all images", "primary"))
             elif status == "rendered":  # the one review: every part has its own revise control
                 data, stale = p._scenes(job), (job / STALE).exists()
-                work += [post_panel(job, data), viral_panel(job), script_panel(job), mood_form(job, data.get("mood")),
+                work += [post_panel(job, data), thumb_panel(job, data), viral_panel(job), script_panel(job),
                          '<div class="section-head"><h2>Scenes</h2><p class="hint">Redo any image, with a new prompt '
                          'if you like. The video updates when you press Re-render, once for all your changes.</p></div>',
                          scene_grid(job)]
@@ -981,14 +988,15 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
             if made:
                 (job / STALE).touch()
             runner.start(runner.regen_scene, job, int(n), form.get("prompt", "").strip() or None)
-    if action == "mood" and form.get("mood") in p.MOODS:
-        data = p._scenes(job)
-        data["mood"] = form["mood"]
-        runner._save_scenes(job, data)
-        if made:
-            (job / STALE).touch()
     if action == "rerender":
         (job / STALE).unlink(missing_ok=True)
+    if action == "thumbnail":  # about a second of ffmpeg, so it runs right here
+        n = form.get("scene", "")
+        if n.isdecimal() and 1 <= int(n) <= len(p._scenes(job)["scenes"]):
+            try:
+                p.make_thumbnail(job, int(n), " ".join(form.get("text", "").split())[:60] or None)
+            except Exception as e:  # e.g. the scene's image is gone: say so in the activity log
+                runner.log(job, f"Thumbnail failed: {e}")
     if action == "save_post":  # title, caption and hashtags are outside the video: saved as typed, no render
         title = " ".join(form.get("title", "").split())[:100]
         if not title:

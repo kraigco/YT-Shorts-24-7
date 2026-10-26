@@ -370,7 +370,7 @@ def test_log_keeps_recent_lines():
     assert len(lines) == 15 and lines[-1].endswith("step 19") and lines[0].endswith("step 5")
 
 
-def stub_story(calls, write_script=None, gen_images=None):
+def stub_story(calls, write_script=None, gen_images=None, thumbnail=None):
     """Stand-ins for Gemini, Cloudflare, TTS and the render; returns a function that puts the real ones back."""
     def images(path, only=None, on_image=None):
         calls.append("images")
@@ -378,14 +378,17 @@ def stub_story(calls, write_script=None, gen_images=None):
         for n in range(1, 7):
             (path.parent / "scenes" / f"{n:02d}.png").write_bytes(b"png")
             on_image(n, 6, n)
-    orig = (runner.p.write_script, runner.p.split_scenes, runner.gen_images, runner.p.render, runner.start)
+    orig = (runner.p.write_script, runner.p.split_scenes, runner.gen_images, runner.p.render, runner.start,
+            runner.p.make_thumbnail)
     runner.p.write_script = write_script or (lambda topic: calls.append("script") or "Once.")
     runner.p.split_scenes = lambda script: calls.append("scenes") or GOOD
     runner.gen_images = gen_images or images
     runner.p.render = lambda j, **kw: calls.append("render")
     runner.start = lambda fn, *args: None  # no background narration
+    runner.p.make_thumbnail = thumbnail or (lambda j: calls.append("thumbnail"))
     def restore():
-        runner.p.write_script, runner.p.split_scenes, runner.gen_images, runner.p.render, runner.start = orig
+        (runner.p.write_script, runner.p.split_scenes, runner.gen_images, runner.p.render, runner.start,
+         runner.p.make_thumbnail) = orig
     return restore
 
 
@@ -398,11 +401,26 @@ def test_advance_runs_to_video():
         runner.advance(job)
     finally:
         restore()
-    assert calls == ["script", "scenes", "images", "render"] and get_status(job) == "rendered", runner.read_note(job)
+    assert calls == ["script", "scenes", "images", "render", "thumbnail"] and get_status(job) == "rendered", (
+        runner.read_note(job))
     text = " | ".join(runner.read_log(job))
     for part in ("Writing script", "Script ready", "6 scenes ready", "Image 6/6 done", "Images ready", "Video ready"):
         assert part in text, (part, text)
     assert text.index("Script ready") < text.index("6 scenes ready") < text.index("Images ready")
+
+
+def test_failed_thumbnail_keeps_the_video():
+    job, calls = tmp_job("images_ok"), []
+    (job / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
+    def broken(j):
+        raise ValueError("scene 1 has no image")
+    restore = stub_story(calls, thumbnail=broken)
+    try:
+        runner.advance(job)
+    finally:
+        restore()
+    assert get_status(job) == "rendered" and not runner.read_note(job)
+    assert "Thumbnail failed: scene 1 has no image" in " | ".join(runner.read_log(job))
 
 
 def test_reject_during_script_or_images_wins():

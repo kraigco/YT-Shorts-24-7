@@ -592,6 +592,38 @@ def test_virality_shown():
         assert pipeline.viral(again) == 90  # Regenerate keeps the topic's score
 
 
+def test_thumbnail_panel():
+    with dashboard() as (call, started, port):
+        job = new_job("x")
+        set_status(job, "rendered")
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "title": "Mothman: 1966", "thumbnail": "Red Eyes"}))
+        (job / "scenes").mkdir()
+        for n in range(1, 7):
+            (job / "scenes" / f"{n:02d}.png").write_bytes(b"png")
+        (job / "video.mp4").write_bytes(b"v")
+        made, orig = [], (getattr(web.p, "make_thumbnail", None), getattr(web.p, "thumbnail_text", None))
+        web.p.make_thumbnail = lambda j, scene=1, text=None: (made.append((scene, text)),
+                                                              (j / "thumbnail.jpg").write_bytes(b"jpg"))[1]
+        web.p.thumbnail_text = lambda j: "Red Eyes"
+        try:
+            page = call("GET", f"/job/{job.name}")[1].decode()
+            assert f'action="/job/{job.name}/thumbnail"' in page and 'value="Red Eyes"' in page
+            assert "No thumbnail yet" in page and page.count('<option value="') >= 6
+            call("POST", f"/job/{job.name}/thumbnail", {"scene": "3", "text": " Red   eyes "})
+            call("POST", f"/job/{job.name}/thumbnail", {"scene": "99", "text": "x"})  # no such scene
+            call("POST", f"/job/{job.name}/thumbnail", {"scene": "two", "text": "x"})
+            assert made == [(3, "Red eyes")]
+            page = call("GET", f"/job/{job.name}")[1].decode()
+            assert f'src="/files/{job.name}/thumbnail.jpg?v=' in page
+            assert f'href="/files/{job.name}/thumbnail.jpg" download="mothman-1966-thumbnail.jpg"' in page
+            import zipfile
+            z = zipfile.ZipFile(io.BytesIO(call("GET", f"/job/{job.name}/assets.zip")[1]))
+            assert "thumbnail.jpg" in z.namelist()
+        finally:
+            for name, fn in zip(("make_thumbnail", "thumbnail_text"), orig):
+                setattr(web.p, name, fn) if fn else delattr(web.p, name)
+
+
 def test_downloads():
     import zipfile
     with dashboard() as (call, started, port):
@@ -655,8 +687,9 @@ def test_review_and_revise_at_the_end():
         (job / "narration.wav").write_bytes(b"w")
         scenes = lambda: json.loads((job / "scenes.json").read_text(encoding="utf-8"))  # noqa: E731
         page = call("GET", f"/job/{job.name}")[1].decode()
-        for action in ("save_post", "revise_script", "mood", "posted", "reject"):  # every part revisable on one page
+        for action in ("save_post", "revise_script", "posted", "reject"):  # every part revisable on one page
             assert f'action="/job/{job.name}/{action}"' in page, action
+        assert "/mood" not in page and ">Music<" not in page  # the music follows the story's mood by itself
         assert page.count(f'action="/job/{job.name}/regen"') == 6 and "Redo image" in page and "/rerender" not in page
         # The words around the video save as typed, with no re-render.
         call("POST", f"/job/{job.name}/save_post", {"title": " New title ", "caption": "New caption.",
@@ -666,10 +699,10 @@ def test_review_and_revise_at_the_end():
         call("POST", f"/job/{job.name}/save_post", {"title": "  ", "caption": "", "hashtags": ""})
         assert scenes()["title"] == "New title"  # a blank title is never saved
         assert "/rerender" not in call("GET", f"/job/{job.name}")[1].decode()
-        # A redone image or new music waits for one Re-render, however many changes there are.
+        # Redone images wait for one Re-render, however many there are.
         call("POST", f"/job/{job.name}/regen", {"n": "2", "prompt": "a lighthouse"})
-        call("POST", f"/job/{job.name}/mood", {"mood": "sad"})
-        assert started == [(runner.regen_scene, job, 2, "a lighthouse")] and scenes()["mood"] == "sad"
+        call("POST", f"/job/{job.name}/mood", {"mood": "sad"})  # no such action any more
+        assert started == [(runner.regen_scene, job, 2, "a lighthouse")] and scenes()["mood"] == "eerie"
         page = call("GET", f"/job/{job.name}")[1].decode()
         assert f'action="/job/{job.name}/rerender"' in page and "aren't in the video yet" in page
         call("POST", f"/job/{job.name}/rerender", {})
@@ -686,35 +719,6 @@ def test_review_and_revise_at_the_end():
         set_status(job, "done")  # posted: too late to revise
         call("POST", f"/job/{job.name}/revise_script", {"script": "Late words."})
         assert (job / "script.txt").read_text(encoding="utf-8") == "New words."
-
-
-def test_no_music_means_a_trending_sound_in_the_app():
-    with env(MPT_HOME=tempfile.mkdtemp()), dashboard() as (call, started, port):  # no tracks at all
-        job = new_job("x")
-        set_status(job, "rendered")
-        (job / "scenes.json").write_text(json.dumps({**GOOD, "mood": "eerie"}), encoding="utf-8")
-        page = call("GET", f"/job/{job.name}")[1].decode()
-        assert "No music in the video" in page and "Add sound" in page and "feels eerie" in page
-
-
-def test_music_mood():
-    with dashboard() as (call, started, port):
-        job = new_job("x")
-        set_status(job, "script_ok")
-        (job / "scenes.json").write_text(json.dumps({**GOOD, "mood": "eerie"}), encoding="utf-8")
-        (job / "scenes").mkdir()
-        for n in range(1, 7):
-            (job / "scenes" / f"{n:02d}.png").write_bytes(b"png")
-        page = call("GET", f"/job/{job.name}")[1].decode()
-        assert '<option value="eerie" selected>' in page and f'action="/job/{job.name}/mood"' in page
-        mood = lambda: json.loads((job / "scenes.json").read_text(encoding="utf-8"))["mood"]  # noqa: E731
-        resp, _ = call("POST", f"/job/{job.name}/mood", {"mood": "sad"})
-        assert resp.status == 303 and mood() == "sad" and started == []
-        call("POST", f"/job/{job.name}/mood", {"mood": "bogus"})
-        assert mood() == "sad"
-        set_status(job, "done")  # posted: too late to change its music
-        call("POST", f"/job/{job.name}/mood", {"mood": "wonder"})
-        assert mood() == "sad"
 
 
 def test_find_best():

@@ -429,6 +429,7 @@ def test_music_fits_the_mood():
             assert bgm_file(job("sad", mood="sad")) == "" and bgm_file(jobs / "missing") == "mystery_01.mp3"
             a = build_render_args(eerie, [], 7, "tid", "s")
             assert a[a.index("--bgm-file") + 1] == bgm_file(eerie) and "--bgm-type" not in a
+            assert a[a.index("--bgm-volume") + 1] == str(BGM_VOLUME)  # audible under the voice, never over it
             a = build_render_args(jobs / "sad", [], 7, "tid", "s")
             assert a[a.index("--bgm-type") + 1] == "none" and "--bgm-file" not in a  # no track for the mood
         finally:
@@ -662,6 +663,13 @@ def test_voice_source():
         os.environ.pop("VOICE_FILE") if orig is None else os.environ.__setitem__("VOICE_FILE", orig)
     # 120-145 words: about 48-58 s at the narrator's 150 words a minute, the Shorts sweet spot
     assert "120-145 word" in SCRIPT_PROMPT
+
+
+def test_scenes_carry_thumbnail_words():
+    assert '"thumbnail"' in SCENES_PROMPT and "2 to 4 words" in SCENES_PROMPT
+    assert parse_scenes(json.dumps({**GOOD, "thumbnail": "  It  Hunts   at Night "}))["thumbnail"] == "It Hunts at Night"
+    assert parse_scenes(json.dumps({**GOOD, "thumbnail": 5}))["thumbnail"] == ""  # optional, like the caption
+    assert parse_scenes(json.dumps(GOOD))["thumbnail"] == ""
 
 
 def test_prompts_add_commentary_and_an_opening_frame():
