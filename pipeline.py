@@ -1,5 +1,6 @@
 """Shorts pipeline steps. Each step reads and writes one job folder: jobs/<date>-<slug>/."""
 import base64
+import ctypes
 import difflib
 import json
 import math
@@ -399,6 +400,58 @@ def cf_image(prompt: str, ref: Path | None) -> bytes:
 GENTLER = " Calm and non-threatening, seen from a distance, family-friendly."
 
 
+LOCAL_DIR = ROOT / "tools" / "local_image"  # the graphics-card generator (README: Images on this PC)
+AWAY_AFTER = 600  # seconds without keyboard or mouse input: the user is away, so Cloudflare draws
+_gpu_lock = threading.Lock()  # one image at a time: the 4 GB graphics card fits one
+
+
+def idle_seconds() -> float:
+    """Seconds since the last keyboard or mouse input in this Windows session; 0 on other systems."""
+    if os.name != "nt":
+        return 0.0
+
+    class LastInput(ctypes.Structure):
+        _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+
+    info = LastInput(ctypes.sizeof(LastInput), 0)
+    ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info))
+    return ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000  # the tick count wraps
+
+
+def local_image(prompt: str) -> bytes:
+    """One image drawn on this PC's graphics card with the same FLUX.2 klein 4B model as Cloudflare (quantized to fit
+    4 GB, text encoder on the CPU), through stable-diffusion.cpp; about 90 s each, no quota."""
+    out, models = LOCAL_DIR / f"out-{uuid.uuid4().hex}.png", LOCAL_DIR / "models"
+    args = [LOCAL_DIR / "bin" / "sd-cli.exe", "--diffusion-model", models / "flux-2-klein-4b-Q4_0.gguf",
+            "--vae", models / "flux2-klein-vae.safetensors", "--llm", models / "Qwen3-4B-Q4_K_M.gguf",
+            "-p", prompt, "-W", IMAGE_W, "-H", IMAGE_H, "--steps", 4, "--cfg-scale", 1.0, "--offload-to-cpu",
+            "--flash-attn", "on", "--vae-tiling", "--vae-tile-size", "416x704", "--vae-tile-overlap", 0.15,
+            "-s", -1, "-o", out]  # VAE tiles: a full-size decode runs out of VRAM; seed -1: random, like Cloudflare
+    try:
+        with _gpu_lock:
+            proc = subprocess.run([str(a) for a in args], capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace")
+        if proc.returncode != 0 or not out.exists():
+            raise RuntimeError(f"Local image failed: {(proc.stderr or proc.stdout).strip()[-500:]}")
+        return out.read_bytes()
+    finally:
+        out.unlink(missing_ok=True)
+
+
+def draw(prompt: str, ref: Path | None) -> bytes:
+    """With LOCAL_IMAGES=on: the graphics card draws while the user is at the PC; away, Cloudflare draws, and the
+    graphics card takes over once Cloudflare's daily quota is used up. Off: Cloudflare only."""
+    local = os.environ.get("LOCAL_IMAGES", "").strip().lower() == "on"
+    if local and idle_seconds() < AWAY_AFTER:
+        return local_image(prompt)
+    try:
+        return cf_image(prompt, ref)
+    except QuotaError:
+        if not local:
+            raise
+        return local_image(prompt)
+
+
 def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -> list[Path]:
     """One 9:16 image per scene, 4 at a time; existing images are kept unless named in only. Every prompt starts
     with style.txt (the channel's look) and the story's own color palette, and ref.png is sent as a character
@@ -423,7 +476,7 @@ def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -
             prompt = f"{style} {scenes[n - 1]['image_prompt']}"
             for attempt in range(3):  # the safety filter flags some monster scenes: a new seed, then a gentler prompt
                 try:
-                    data = cf_image(prompt + (GENTLER if attempt == 2 else ""), ref if ref.exists() else None)
+                    data = draw(prompt + (GENTLER if attempt == 2 else ""), ref if ref.exists() else None)
                     break
                 except Flagged as e:
                     if attempt == 2:

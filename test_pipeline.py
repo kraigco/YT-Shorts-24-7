@@ -512,6 +512,37 @@ def test_gen_images_reports_each_image():
     assert [c[:2] for c in calls] == [(1, 2), (2, 2)] and {c[2] for c in calls} == {1, 2}  # completion order
 
 
+def test_draw_uses_this_pc_when_the_user_is_here():
+    # LOCAL_IMAGES=on: at the PC the graphics card draws; away, Cloudflare, then the graphics card on quota. Off:
+    # Cloudflare only, quota errors and all.
+    import os, pipeline as g
+    calls, idle, quota = [], [0.0], [False]
+    def cloud(prompt, ref):
+        calls.append("cloud")
+        if quota[0]:
+            raise g.QuotaError("used up")
+        return b"cloud"
+    orig = (g.cf_image, g.local_image, g.idle_seconds, os.environ.get("LOCAL_IMAGES"))
+    g.cf_image, g.local_image, g.idle_seconds = cloud, lambda prompt: calls.append("pc") or b"pc", lambda: idle[0]
+    try:
+        os.environ["LOCAL_IMAGES"] = "on"
+        assert g.draw("p", None) == b"pc" and calls == ["pc"]  # here
+        idle[0], calls[:] = g.AWAY_AFTER + 1, []
+        assert g.draw("p", None) == b"cloud" and calls == ["cloud"]  # away
+        quota[0], calls[:] = True, []
+        assert g.draw("p", None) == b"pc" and calls == ["cloud", "pc"]  # away, quota used up
+        os.environ["LOCAL_IMAGES"], idle[0], calls[:] = "", 0.0, []
+        try:
+            g.draw("p", None)
+            assert False, "off: the quota error must reach the job"
+        except g.QuotaError:
+            assert calls == ["cloud"]
+    finally:
+        g.cf_image, g.local_image, g.idle_seconds = orig[:3]
+        if orig[3] is None: os.environ.pop("LOCAL_IMAGES", None)
+        else: os.environ["LOCAL_IMAGES"] = orig[3]
+
+
 def test_flagged_image_retries_then_softens():
     # A flagged image gets a new seed, then a gentler prompt; the job fails only if all three are flagged.
     import tempfile, pipeline as g

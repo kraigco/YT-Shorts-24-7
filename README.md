@@ -68,6 +68,14 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
 
    Until Google audits the project (free: https://support.google.com/youtube/contact/yt_api_form), YouTube keeps every API upload **private**. Apply for the audit right away; until it passes, post from the YouTube app with Download video instead. Each upload uses about 100 of the API's 10,000 free units a day.
 
+## Images on this PC (optional)
+
+With an NVIDIA graphics card (4 GB is enough), scene images can be drawn on this PC with the same FLUX.2 klein 4B model Cloudflare uses, so the look matches, with no daily limit. It takes about 90 seconds an image, against a few seconds on Cloudflare. With `LOCAL_IMAGES=on` in `.env`, the PC draws while you're at it (keyboard or mouse used in the last 10 minutes); while you're away Cloudflare draws, and the PC takes over once Cloudflare's daily limit is used up.
+
+Setup, into `tools\local_image\` (git-ignored, about 6 GB):
+- `bin\`: the [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp/releases) Windows release built for CUDA 12 (CUDA 13 builds dropped older cards such as the GTX 10 series), with its CUDA runtime DLLs.
+- `models\flux-2-klein-4b-Q4_0.gguf` from `leejet/FLUX.2-klein-4B-GGUF`, `models\Qwen3-4B-Q4_K_M.gguf` from `Qwen/Qwen3-4B-GGUF`, and `models\flux2-klein-vae.safetensors` (the `vae/` file of `black-forest-labs/FLUX.2-klein-4B`). All Apache-2.0.
+
 ## Daily use
 
 - **Start the dashboard:** double-click `run_web.vbs`. It runs with no console window and opens http://127.0.0.1:8765 in your browser; double-click it again any time to reopen the page. Output and errors go to `dashboard.log`. Set `DASHBOARD_PORT` in `.env` to use another port.
