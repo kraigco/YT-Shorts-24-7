@@ -483,6 +483,25 @@ def test_archive_deletes_posted_videos_after_30_days():
         pipeline.JOBS = orig
 
 
+def test_pc_stays_awake_only_while_busy():
+    stop, seen = threading.Event(), []
+    orig = (runner.stay_awake, runner.daily, runner.SCHEDULER_INTERVAL, pipeline.JOBS)
+    def awake(busy):
+        seen.append(busy)
+        if len(seen) == 2:
+            stop.set()
+        runner.BUSY.add("job") if len(seen) == 1 else None
+    runner.stay_awake, runner.daily, runner.SCHEDULER_INTERVAL = awake, lambda: None, 0.01
+    pipeline.JOBS = Path(tempfile.mkdtemp())
+    try:
+        runner.scheduler(stop)
+    finally:
+        runner.BUSY.discard("job")
+        runner.stay_awake, runner.daily, runner.SCHEDULER_INTERVAL, pipeline.JOBS = orig
+    assert seen == [False, True]  # idle: Windows may sleep; a job running: it may not
+    runner.stay_awake(False)  # the real call works here too (a no-op off Windows)
+
+
 def test_pop_topic():
     assert runner.TOPICS == pipeline.ROOT / "topics.txt"
     f = Path(tempfile.mkdtemp()) / "topics.txt"

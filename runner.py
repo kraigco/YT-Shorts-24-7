@@ -2,6 +2,7 @@
 
 No UI code. Errors and quota hits are written to jobs/<job>/note.txt for the dashboard to show.
 """
+import ctypes
 import json
 import os
 import re
@@ -575,10 +576,21 @@ def parse_daily_time(value: str | None) -> str:
     return f"{int(m[1]):02d}:{m[2]}"
 
 
+def stay_awake(busy: bool) -> None:
+    """While a video is being made (or waits its turn), Windows may not sleep; otherwise its own sleep timer
+    applies, so the PC can turn off when nothing is pending. Per thread: the scheduler's, which lives on."""
+    if os.name == "nt":
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x1 if busy else 0))  # CONTINUOUS | SYSTEM
+
+
 def scheduler(stop: threading.Event) -> None:
-    """Run daily() once per day at or after DAILY_TIME, so a PC that was off still gets its run."""
+    """Run daily() once per day at or after DAILY_TIME, so a PC that was off still gets its run; every pass,
+    keep the PC awake only while a job is busy."""
     while not stop.is_set():
         try:  # nothing in a pass may kill the thread; the console shows why
+            with _lock:
+                busy = bool(BUSY)
+            stay_awake(busy)
             daily_time = parse_daily_time(os.environ.get("DAILY_TIME"))
             marker = p.JOBS / ".last_daily"
             last = marker.read_text(encoding="utf-8").strip() if marker.exists() else ""
