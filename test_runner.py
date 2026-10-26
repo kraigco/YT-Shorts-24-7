@@ -350,7 +350,7 @@ def test_delete_job():
 
 
 def test_resume_all_skips_cancelled():
-    orig, started = (pipeline.JOBS, runner.advance), []
+    orig, started = (pipeline.JOBS, runner.start), []
     try:
         pipeline.JOBS = Path(tempfile.mkdtemp())
         stopped, failed = new_job("c"), new_job("f")  # drafted with no script: both stalled
@@ -367,24 +367,25 @@ def test_resume_all_skips_cancelled():
                 (j / "scenes" / f"{n:02d}.png").write_bytes(b"png")
         runner.note(held, runner.CANCELLED_NOTE)
         set_status(video, "rendered")  # waits for a human to post it
-        runner.advance = started.append
+        runner.start = lambda fn, job: started.append(job) if fn is runner.advance else None
         runner.resume_all()
     finally:
-        pipeline.JOBS, runner.advance = orig
+        pipeline.JOBS, runner.start = orig
     assert sorted(started) == sorted([failed, script, images])
 
 
 def test_resume_all_goes_best_score_first():
     # After a restart the unfinished videos finish best viral score first, not in folder-name order.
-    orig, started = (pipeline.JOBS, runner.advance), []
+    orig, started = (pipeline.JOBS, runner.start), []
     try:
         pipeline.JOBS = Path(tempfile.mkdtemp())
         for topic in ("Alpha [70% viral]", "Beta", "Gamma [90% viral]", "Delta [85% viral]"):
             new_job(topic)
-        runner.advance = lambda j: started.append(pipeline.viral(j))
+        runner.start = lambda fn, job: started.append(pipeline.viral(job)) if fn is runner.advance else None
         runner.resume_all()
     finally:
-        pipeline.JOBS, runner.advance = orig
+        pipeline.JOBS, runner.start = orig
+    # Each in its own thread, so one renders while the next draws; started in score order for the drawing gate.
     assert started == [90, 85, 70, None]
 
 

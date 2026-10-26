@@ -6,7 +6,7 @@ Turns a topic into a storytelling Short at $0 running cost, with your approval a
 2. **Script:** written by Gemini. You approve or edit it.
 3. **Scene images:** 6–8 per video, from Cloudflare. You approve or redo each one.
 4. **Narration:** your cloned voice, made by PocketTTS on the CPU.
-5. **Video:** assembled by MoneyPrinterTurbo, then shown on the dashboard for a final check.
+5. **Video:** slow-zoom clips, voice, music and word-by-word captions put together with FFmpeg in about a minute, then shown on the dashboard for a final check.
 
 You post each video yourself. Nothing is uploaded automatically, because the YouTube and Meta monetization rules penalize unreviewed mass-produced AI content.
 
@@ -25,24 +25,15 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
    copy .env.example .env
    ```
 
-2. **Install MoneyPrinterTurbo in its own venv.** Pin the version, because CLI flags change between releases.
-   ```
-   py -3.12 -m venv .mpt-venv
-   .mpt-venv\Scripts\pip install mpt==1.3.9
-   mkdir mpt_home
-   copy .mpt-venv\Lib\site-packages\app\_assets\config.example.toml mpt_home\config.toml
-   ```
-   In `mpt_home\config.toml`, set `listen_host = "127.0.0.1"`. Captions are not MoneyPrinterTurbo's: the dashboard times the script's words with Whisper and burns them in itself.
-
-3. **Get the free API keys and put them in `.env`.**
+2. **Get the free API keys and put them in `.env`.**
    - **Gemini:** create a key at https://aistudio.google.com and set `GEMINI_API_KEY`.
    - **Cloudflare:** create a free account. Copy the Account ID into `CF_ACCOUNT_ID`. Create an API token with the "Workers AI" permission and put it in `CF_API_TOKEN`.
 
-4. **Pick the narrator.** `VOICE_FILE=bill_boerst` uses a built-in Pocket TTS voice: a LibriVox audiobook narrator, CC0, so it is free to monetize. Other commercial-safe built-ins: `michael`, `mary`, `jane`, `eve` (American, VCTK, CC-BY 4.0) and `marius`, `javert` (CC0). Avoid `cosette` and `jean`: their licenses are non-commercial. To narrate in your own voice instead, record 10–15 s as `voice\me.wav`, run `.venv\Scripts\pocket-tts export-voice voice\me.wav voice\me.safetensors` and set `VOICE_FILE=voice\me.safetensors`.
+3. **Pick the narrator.** `VOICE_FILE=bill_boerst` uses a built-in Pocket TTS voice: a LibriVox audiobook narrator, CC0, so it is free to monetize. Other commercial-safe built-ins: `michael`, `mary`, `jane`, `eve` (American, VCTK, CC-BY 4.0) and `marius`, `javert` (CC0). Avoid `cosette` and `jean`: their licenses are non-commercial. To narrate in your own voice instead, record 10–15 s as `voice\me.wav`, run `.venv\Scripts\pocket-tts export-voice voice\me.wav voice\me.safetensors` and set `VOICE_FILE=voice\me.safetensors`.
 
-5. **Make the music.** Run `.venv\Scripts\python.exe tools\music.py` once. It composes original tracks for each mood (eerie, mystery, tense, sad, wonder) into `mpt_home\storage\bgm\`, so Content ID can never claim them, and each video gets one that fits its mood. Licensed tracks can sit beside them: horror storytelling uses Kevin MacLeod's CC BY 4.0 tracks from incompetech.com (cut to 90 s and loudness-matched to -17 LUFS, named `<mood>_km-<title>.mp3`), and `storage\bgm\credits.json` maps each such file to its credit line, which the post caption then adds automatically. Never put a downloaded song (TikTok trends included) into that folder: it gets claimed. To ride a trending sound, add it in the YouTube or TikTok app when you post (Add sound), where it is licensed; empty the folder first if you want only that sound.
+4. **Make the music.** Run `.venv\Scripts\python.exe tools\music.py` once. It composes original tracks for each mood (eerie, mystery, tense, sad, wonder) into `mpt_home\storage\bgm\`, so Content ID can never claim them, and each video gets one that fits its mood. Licensed tracks can sit beside them: horror storytelling uses Kevin MacLeod's CC BY 4.0 tracks from incompetech.com (cut to 90 s and loudness-matched to -17 LUFS, named `<mood>_km-<title>.mp3`), and `storage\bgm\credits.json` maps each such file to its credit line, which the post caption then adds automatically. Never put a downloaded song (TikTok trends included) into that folder: it gets claimed. To ride a trending sound, add it in the YouTube or TikTok app when you post (Add sound), where it is licensed; empty the folder first if you want only that sound.
 
-6. **Character reference (optional).** Put an image of your recurring character, under 512×512, at `ref.png`. Every scene image will follow it.
+5. **Character reference (optional).** Put an image of your recurring character, under 512×512, at `ref.png`. Every scene image will follow it.
 
 7. **Check everything.** Run each of these. Each should print `OK <n> tests`.
    ```

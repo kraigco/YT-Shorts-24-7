@@ -498,13 +498,18 @@ def unfinished(job: Path) -> bool:
     return stalled(job) or p.next_action(job) in ("await_script", "await_images")
 
 
+RESUME_GAP = 0.5  # seconds between resumed jobs: the better one claims its drawing turn first
+
+
 def resume_all() -> None:
-    """Continue every unfinished job (startup recovery and the daily run), except cancelled ones, one at a time,
-    best viral score first."""
+    """Continue every unfinished job (startup recovery and the daily run), except cancelled ones, each in its own
+    thread so one renders while the next draws. Started best viral score first, a moment apart, so they reach the
+    drawing turn (_wait_to_draw) in that order."""
     for job in sorted(jobs(), key=lambda j: -(p.viral(j) or 0)):
         try:
             if unfinished(job) and read_note(job) != CANCELLED_NOTE:
-                advance(job)
+                start(advance, job)
+                time.sleep(RESUME_GAP)
         except Exception as e:  # one broken job folder must not block the rest
             note(job, f"Skipped: {e}")
 

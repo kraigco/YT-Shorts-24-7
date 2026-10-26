@@ -638,7 +638,7 @@ def wav_seconds(path: Path) -> float:
         return w.getnframes() / w.getframerate()
 
 
-TAIL_PAD = 0.5  # seconds added to the last scene; above mpt's 0.1 s margin, so it never loops clip 1
+TAIL_PAD = 0.5  # seconds added to the last scene, so whole-frame clips never end before the voice; join_clips cuts it
 
 
 def scene_durations(texts: list[str], total: float) -> list[float]:
@@ -655,8 +655,7 @@ MOVES = {"zoom_in": ("1+0.1*{p}", "(iw-iw/zoom)/2", "(ih-ih/zoom)/2"),
          "pan_left": ("1.1", "(iw-iw/zoom)*(1-{p})", "(ih-ih/zoom)/2"),
          "pan_right": ("1.1", "(iw-iw/zoom)*{p}", "(ih-ih/zoom)/2"),
          "pan_up": ("1.1", "(iw-iw/zoom)/2", "(ih-ih/zoom)*(1-{p})")}
-# Frames faded on each side of a cut: a ~0.33 s dip through black. Baked into the clips, not mpt's
-# --video-transition-mode: its fades last 1 s and hit every clip, the opening frame too.
+# Frames faded on each side of a cut: a ~0.33 s dip through black. Baked into the clips, so the join only copies them.
 FADE = 5
 
 
@@ -670,8 +669,7 @@ def camera_moves(seed: str, count: int) -> list[str]:
 
 def image_clip(image: Path, seconds: float, out: Path, move: str, fade_in: bool = False,
                fade_out: bool = False) -> None:
-    """Clip of exactly `seconds`, 1080x1920, with one of MOVES; the fades are the cuts to its neighbours.
-    mpt only takes whole-second image slots."""
+    """Clip of exactly `seconds`, 1080x1920, with one of MOVES; the fades are the cuts to its neighbours."""
     frames = max(1, round(seconds * 30))
     z, x, y = (e.format(p=f"on/{max(1, frames - 1)}") for e in MOVES[move])
     fades = ((f",fade=t=in:n={FADE}" if fade_in else "")
@@ -697,9 +695,9 @@ def whoosh(rate: int = 44100):
 
 
 def add_whooshes(video: Path, cuts: list[float], out: Path) -> None:
-    """Copies `video` to `out` with a whoosh centred on each cut, mixed under its sound. Done after mpt, not in
-    narration.wav: Whisper makes the subtitles from that, and noise in a pause between sentences can become words."""
-    # ponytail: no limiter; mpt's mix peaks near -9 dBFS, so a 0.1 whoosh can't clip. Add alimiter if that changes
+    """Copies `video` to `out` with a whoosh centred on each cut, mixed under its sound. Done after the join, not
+    in narration.wav: Whisper makes the subtitles from that, and noise in a pause between sentences can become words."""
+    # ponytail: no limiter; voice and music peak near -10 dBFS, so a 0.1 whoosh can't clip. Add alimiter if that changes
     import numpy as np
     rate, w = 44100, whoosh()
     track = np.zeros(int(max(cuts, default=0) * rate) + len(w), np.float32)
@@ -712,27 +710,31 @@ def add_whooshes(video: Path, cuts: list[float], out: Path) -> None:
                    input=track.tobytes(), check=True)
 
 
-def build_render_args(job: Path, clips: list[Path], clip_seconds: int, task_id: str, script: str) -> list[str]:
-    args = [str(ROOT / os.environ["MPT_EXE"]), "cli",
-            "--video-script", script,
-            "--video-terms", "story",  # skips MoneyPrinterTurbo's own LLM call
-            "--video-source", "local",
-            "--video-materials", ",".join(str(p) for p in clips),
-            "--video-concat-mode", "sequential",
-            "--video-transition-mode", "none",  # the fades are in the clips (FADE)
-            "--video-aspect", "9:16",
-            "--video-clip-duration", str(clip_seconds),
-            "--custom-audio-file", str(job / "narration.wav"),
-            "--no-subtitle-enabled",  # mpt's are on unless told; burn_captions adds the word-by-word ones
-            "--task-id", task_id]
-    bgm = bgm_file(job)
-    return args + (["--bgm-file", bgm, "--bgm-volume", str(BGM_VOLUME)] if bgm else ["--bgm-type", "none"])
+def join_clips(job: Path, clips: list[Path], out: Path, cancelled=None) -> None:
+    """The clips back to back, picture copied (image_clip encodes them all alike), with narration.wav and the mood's
+    music under it at BGM_VOLUME, looped and faded out over the last 3 s; cut to the narration's length."""
+    seconds = wav_seconds(job / "narration.wav")
+    concat = job / "clips" / "concat.txt"  # bare names: the concat demuxer finds them beside the list
+    concat.write_text("".join(f"file '{c.name}'\n" for c in clips), encoding="utf-8")
+    # Both made stereo as moviepy (MoneyPrinterTurbo) read them, mono at -3 dB a side, and summed as is: same balance.
+    stereo = "aformat=sample_rates=44100:channel_layouts=stereo"
+    args = ["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-i", str(concat), "-i", str(job / "narration.wav")]
+    mix, bgm = f"[1:a]{stereo}[a]", bgm_file(job)
+    if bgm:
+        args += ["-stream_loop", "-1", "-i", str(bgm_folder() / bgm)]
+        mix = (f"[1:a]{stereo}[v];[2:a]{stereo},volume={BGM_VOLUME},afade=t=out:st={max(0.0, seconds - 3)}:d=3[m];"
+               "[v][m]amix=inputs=2:duration=first:normalize=0[a]")
+    proc = run_cmd(args + ["-filter_complex", mix, "-map", "0:v", "-map", "[a]", "-t", str(seconds), "-c:v", "copy",
+                           "-c:a", "aac", "-b:a", "192k", str(out)],
+                   cancelled, text=True, encoding="utf-8", errors="replace")
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg failed: {proc.stderr.strip()[-500:]}")
 
 
-BGM_VOLUME = 0.3  # mpt's 0.2 left the music ~15 dB under the voice, barely heard; 0.3 sits ~11 dB under
+BGM_VOLUME = 0.3  # 0.2 left the music ~15 dB under the voice, barely heard; 0.3 sits ~11 dB under
 
 
-BGM_EXTS = {".mp3", ".m4a", ".aac", ".wav"}  # what MoneyPrinterTurbo accepts
+BGM_EXTS = {".mp3", ".m4a", ".aac", ".wav"}
 
 
 def bgm_file(job: Path) -> str:
@@ -762,7 +764,7 @@ def music_credit(job: Path) -> str:
 
 
 def render(job: Path, on_step=None, cancelled=None) -> Path:
-    """on_step(text) reports progress for the dashboard; cancelled() stops MoneyPrinterTurbo mid-render."""
+    """on_step(text) reports progress for the dashboard; cancelled() stops it mid-step."""
     say = on_step or (lambda text: None)
     if not (job / "narration.wav").exists():  # usually made while the images generated (runner.advance)
         say("Narrating with your voice (CPU)…")
@@ -784,20 +786,13 @@ def render(job: Path, on_step=None, cancelled=None) -> Path:
         except BaseException:
             pool.shutdown(cancel_futures=True)  # queued clips never start; running ones end in seconds
             raise
-    say("Rendering with MoneyPrinterTurbo (music), a few minutes…")
-    mpt_home = ROOT / os.environ["MPT_HOME"]
-    proc = run_cmd(
-        # clip limit above the longest scene, so mpt never trims a scene clip
-        build_render_args(job, clips, math.ceil(max(durations)) + 1, str(uuid.uuid4()), narration_text(job)),
-        cancelled, text=True, encoding="utf-8", errors="replace",
-        env={**os.environ, "MPT_HOME": str(mpt_home), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
-    )
-    if proc.returncode != 0:
-        raise RuntimeError("\n".join(proc.stderr.splitlines()[-20:]))
-    result = json.loads(proc.stdout.strip().splitlines()[-1])["result"]
+    say("Joining the clips with the voice and music…")
+    joined = job / "clips" / "joined.mp4"
+    join_clips(job, clips, joined, cancelled)
     say("Adding a soft whoosh at each scene change…")
     whooshed = job / "whooshed.mp4"  # sound only, picture copied; the captions pass re-encodes it once
-    add_whooshes(mpt_home / result["videos"][0], [sum(durations[:k]) for k in range(1, len(durations))], whooshed)
+    add_whooshes(joined, [sum(durations[:k]) for k in range(1, len(durations))], whooshed)
+    joined.unlink()
     burn_captions(job, whooshed, say, cancelled)
     whooshed.unlink(missing_ok=True)
     return job / "video.mp4"
@@ -993,7 +988,7 @@ def next_action(job: Path) -> str:
             "clips_ready": "await_clips"}.get(status, "none")
 
 
-# Captions: the narration word by word, burned onto every story video (MoneyPrinterTurbo's own are off).
+# Captions: the narration word by word, burned onto every story video.
 CAPTIONS_HEAD = """[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -1055,7 +1050,8 @@ def align_words(words: list[str], heard: list[dict], total: float) -> list[dict]
 def heard_words(wav: Path, cancelled=None) -> list[dict]:
     """Whisper's word timings for the narration, on clip mode's CPU model."""
     import clips  # not at the top: clips imports this module
-    segments, _ = clips.whisper().transcribe(str(wav), word_timestamps=True)
+    # The words are known (align_words matches them to the script): greedy English decoding times them fine.
+    segments, _ = clips.whisper().transcribe(str(wav), word_timestamps=True, beam_size=1, language="en")
     words = []
     for s in segments:
         if cancelled and cancelled():
@@ -1110,7 +1106,7 @@ def captions_ass(chunks: list[list[dict]]) -> str:
 
 
 def burn_captions(job: Path, video: Path, say, cancelled=None) -> None:
-    """video (MoneyPrinterTurbo's) with the narration's captions burned in → video.mp4, audio copied. Whisper times
+    """video (the joined clips) with the narration's captions burned in → video.mp4, audio copied. Whisper times
     the approved script's words; if it fails they are spread over the narration by length."""
     wav = job / "narration.wav"
     say("Timing captions with Whisper (CPU)…")

@@ -563,7 +563,7 @@ def fingerprint(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-RENDER_SECONDS = 900  # a MoneyPrinterTurbo render takes about 15 minutes on this PC
+RENDER_SECONDS = 30  # the zoom clips and the join, before the whooshes: about half a minute on this PC
 
 
 def progress(job: Path) -> int | None:
@@ -1015,8 +1015,8 @@ def viral_panel(job: Path) -> str:
                    for (ok, msg), part in zip(p.viral_checks(job), p.CHECK_PARTS))
     return (f'<section class="panel viral"><h2>Viral check <span class="score">{p.viral_score(job)}%</span></h2>'
             f'<p class="hint">A guess before posting. {how} The real numbers come from YouTube Studio once '
-            'it is up. Rework fixes a check with Gemini: the title and description in seconds; the script remakes '
-            f'the video from it, in a few minutes.</p><ul class="checks">{rows}</ul></section>')
+            'it is up. Rework fixes a check with Gemini: the title and description in seconds. Rework script '
+            f'replaces this video: new scenes, images, voice and video, about 20 minutes.</p><ul class="checks">{rows}</ul></section>')
 
 
 def ad_check(*texts: str) -> str:

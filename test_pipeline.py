@@ -164,19 +164,57 @@ def test_is_quota():
     assert not is_quota(500, "internal error")
 
 
-def test_render_args_spaces():
-    job = Path(r"C:\Users\Gaming PC\jobs\2026-10-23-x")
-    imgs = [job / "scenes" / "01.png", job / "scenes" / "02.jpg"]
-    os.environ["MPT_EXE"] = r"C:\Users\Gaming PC\.mpt-venv\Scripts\mpt.exe"
-    a = build_render_args(job, imgs, 7, "tid", "Once, a keeper said \"no\".")
-    assert a[a.index("--video-script") + 1] == "Once, a keeper said \"no\"."
-    assert a[0] == os.environ["MPT_EXE"] and a[1] == "cli"
-    assert a[a.index("--video-materials") + 1] == ",".join(str(p) for p in imgs)
-    assert a[a.index("--custom-audio-file") + 1] == str(job / "narration.wav")
-    assert a[a.index("--video-clip-duration") + 1] == "7"
-    assert a[a.index("--video-aspect") + 1] == "9:16"  # mpt 1.3.9 rejects "portrait"
-    assert a[a.index("--video-transition-mode") + 1] == "none"  # our short fades are in the clips; mpt's last 1 s
-    assert "--subtitle-enabled" not in a and "--no-subtitle-enabled" in a  # mpt's own default on; burn_captions adds ours
+def test_join_clips():
+    # The clips in order, the voice at full volume and the mood's music under it at BGM_VOLUME, looped and faded
+    # out at the end; cut to the voice. Spaces in the paths, like "Gaming PC".
+    import subprocess, tempfile, wave, numpy
+    d = Path(tempfile.mkdtemp()) / "a job"
+    bgm = d.parent / "mpt home" / "storage" / "bgm"
+    bgm.mkdir(parents=True)
+    d.mkdir()
+    (d / "scenes.json").write_text(json.dumps({**GOOD, "mood": "eerie"}))
+    t = numpy.arange(4 * 24000) / 24000
+    with wave.open(str(d / "narration.wav"), "wb") as w:  # 4 s of 440 Hz at 0.5, mono 24 kHz like Pocket TTS
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000)
+        w.writeframes((16383 * numpy.sin(2 * numpy.pi * 440 * t)).astype("<i2").tobytes())
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",  # 1.5 s of 1 kHz at 0.5, stereo
+                    "aevalsrc=0.5*sin(2*PI*1000*t)|0.5*sin(2*PI*1000*t):s=44100:d=1.5", str(bgm / "eerie_01.wav")],
+                   check=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=white:s=72x128", "-frames:v", "1",
+                    str(d / "01.png")], check=True)
+    clips = [d / "clips" / "01.mp4", d / "clips" / "02.mp4"]  # 4.5 s: the last scene runs TAIL_PAD past the voice
+    image_clip(d / "01.png", 2.0, clips[0], "zoom_in", fade_out=True)
+    image_clip(d / "01.png", 2.5, clips[1], "pan_up", fade_in=True)
+    orig = os.environ.get("MPT_HOME")
+    os.environ["MPT_HOME"] = str(bgm.parent.parent)
+    try:
+        join_clips(d, clips, d / "joined.mp4")
+        (d / "scenes.json").write_text(json.dumps({**GOOD, "mood": "sad"}))  # no sad track: the voice alone
+        join_clips(d, clips, d / "voice.mp4")
+    finally:
+        os.environ.pop("MPT_HOME") if orig is None else os.environ.__setitem__("MPT_HOME", orig)
+    def tone(f, start, end, hz):  # amplitude of hz in the left channel between start and end s
+        a = numpy.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(f), "-f", "f32le", "-ac", "2",
+                                             "-ar", "44100", "-"], capture_output=True, check=True).stdout,
+                             numpy.float32)[0::2][int(start * 44100):int(end * 44100)]
+        win = numpy.hanning(len(a))
+        return 2 * abs(numpy.fft.rfft(a * win)[round(hz * len(a) / 44100)]) / win.sum()
+    for f in (d / "joined.mp4", d / "voice.mp4"):
+        out = json.loads(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-show_entries",
+                                         "stream=codec_name,width,height,nb_read_frames,sample_rate,channels:"
+                                         "format=duration", "-of", "json", str(f)],
+                                        capture_output=True, text=True, check=True).stdout)
+        v, a = out["streams"]
+        assert (v["codec_name"], v["width"], v["height"]) == ("h264", 1080, 1920), v
+        assert 120 <= int(v["nb_read_frames"]) <= 123, v  # the voice's 4 s; a copy cuts at a packet, a frame or two on
+        assert (a["codec_name"], a["sample_rate"], a["channels"]) == ("aac", "44100", 2), a
+        assert abs(float(out["format"]["duration"]) - 4.0) < 0.1, out["format"]
+        assert 0.33 < tone(f, 0.2, 0.7, 440) < 0.37, f  # full volume: mono to stereo is -3 dB a side, as in mpt
+    music = tone(d / "joined.mp4", 0.2, 0.7, 1000)
+    assert abs(music / 0.5 - BGM_VOLUME) < 0.02, music  # under the voice, not normalized down
+    assert 0.06 < tone(d / "joined.mp4", 2.0, 2.5, 1000) < 0.11  # looped past the track's 1.5 s, fading
+    assert tone(d / "joined.mp4", 3.8, 3.95, 1000) < 0.015  # faded out by the end
+    assert tone(d / "voice.mp4", 0.2, 0.7, 1000) < 0.005
 
 
 def test_scene_durations():
@@ -512,11 +550,6 @@ def test_music_fits_the_mood():
             assert {bgm_file(job(f"j{i}", mood="eerie")) for i in range(12)} == {"eerie_01.mp3", "eerie_02.m4a"}
             assert bgm_file(job("old")) == bgm_file(job("bad", mood="bogus")) == "mystery_01.mp3"  # the default
             assert bgm_file(job("sad", mood="sad")) == "" and bgm_file(jobs / "missing") == "mystery_01.mp3"
-            a = build_render_args(eerie, [], 7, "tid", "s")
-            assert a[a.index("--bgm-file") + 1] == bgm_file(eerie) and "--bgm-type" not in a
-            assert a[a.index("--bgm-volume") + 1] == str(BGM_VOLUME)  # audible under the voice, never over it
-            a = build_render_args(jobs / "sad", [], 7, "tid", "s")
-            assert a[a.index("--bgm-type") + 1] == "none" and "--bgm-file" not in a  # no track for the mood
         finally:
             os.environ.pop("MPT_HOME") if orig is None else os.environ.__setitem__("MPT_HOME", orig)
     assert parse_scenes(json.dumps({**GOOD, "mood": " Eerie "}))["mood"] == "eerie"
@@ -831,15 +864,14 @@ def test_render_zoom_clips_in_parallel():
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(b"\0\0" * 8000 * 6)
     class Stop(Exception): pass
     got, steps = [], []
-    def args(j, clips, *a):
+    def join(j, clips, *a):
         got.extend(clips)
-        raise Stop  # stands in for MoneyPrinterTurbo
+        raise Stop  # stands in for the join
     def cancel_at_first(text):
         if text.startswith("Zoom clip 1/"):
             raise Cancelled("cancelled")
-    orig = (pipeline.image_clip, pipeline.build_render_args, os.environ.get("MPT_HOME"))
-    os.environ["MPT_HOME"] = "mpt_home"
-    pipeline.build_render_args = args
+    orig = (pipeline.image_clip, pipeline.join_clips)
+    pipeline.join_clips = join
     try:
         slow, peak, made = _overlap(lambda image: 0.1)
         looks = {}
@@ -850,7 +882,7 @@ def test_render_zoom_clips_in_parallel():
         assert [looks[f"{n:02d}"] for n in range(1, 7)] == list(zip(  # a fade at every cut, none at the ends
             camera_moves(job.name, 6), [False] + [True] * 5, [True] * 5 + [False]))
         assert got == [job / "clips" / f"{n:02d}.mp4" for n in range(1, 7)]  # scene order, whatever finished first
-        assert "Making 6 zoom clips…" in steps
+        assert "Making 6 zoom clips…" in steps and steps[-1] == "Joining the clips with the voice and music…"
         assert [s for s in steps if s.startswith("Zoom clip")] == [f"Zoom clip {k}/6 done" for k in range(1, 7)]
         slow, peak, made = _overlap(lambda image: 0.05 if image == "01" else 0.3)
         pipeline.image_clip = lambda image, seconds, out, *look: slow(image.stem)
@@ -858,9 +890,7 @@ def test_render_zoom_clips_in_parallel():
         except Cancelled: pass
         assert len(made) <= 4, made  # queued clips never start
     finally:
-        pipeline.image_clip, pipeline.build_render_args = orig[:2]
-        if orig[2] is None: os.environ.pop("MPT_HOME", None)
-        else: os.environ["MPT_HOME"] = orig[2]
+        pipeline.image_clip, pipeline.join_clips = orig
 
 
 def test_title_checks():
@@ -978,6 +1008,8 @@ def test_heard_words():
     try:
         assert heard_words(Path("n.wav")) == [_w(0.1, 0.4, "Hi"), _w(0.4, 0.9, "there.")]
         assert clips._whisper.path == "n.wav" and clips._whisper.kw["word_timestamps"]
+        # The words are known (the script): greedy English decoding times them the same (measured), a third faster.
+        assert clips._whisper.kw["beam_size"] == 1 and clips._whisper.kw["language"] == "en"
         try: heard_words(Path("n.wav"), cancelled=lambda: True); assert False
         except Cancelled: pass
     finally:
