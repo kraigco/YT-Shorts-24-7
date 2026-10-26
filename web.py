@@ -811,18 +811,21 @@ def niche_panel() -> str:
             '</section>')
 
 
-def scene_grid(job: Path) -> str:
+def scene_grid(job: Path, edit: bool = True) -> str:
+    """Each scene's image, narration and (edit) prompt with Redo image; read-only while images are still drawn."""
     images = {i.stem: i for i in p.scene_images(job)}
     cards = []
     for n, scene in enumerate(p._scenes(job)["scenes"], 1):
         img = images.get(f"{n:02d}")
         pic = (f'<img src="/files/{job.name}/scenes/{esc(img.name)}?v={img.stat().st_mtime_ns}" alt="Scene {n}">'
                if img else "")
+        form = (f'<form method="post" action="/job/{job.name}/regen"><input type="hidden" name="n" value="{n}">'
+                f'<label for="prompt{n}">Image prompt</label>'
+                f'<textarea id="prompt{n}" name="prompt" rows="5">{esc(scene["image_prompt"])}</textarea>'
+                '<div class="actions"><button>Redo image</button></div></form>' if edit else
+                "" if img else '<p class="hint">Not drawn yet.</p>')
         cards.append(f'<article class="panel shot">{pic}<h3>Scene {n}</h3><p class="narr">{esc(scene["narration"])}</p>'
-                     f'<form method="post" action="/job/{job.name}/regen"><input type="hidden" name="n" value="{n}">'
-                     f'<label for="prompt{n}">Image prompt</label>'
-                     f'<textarea id="prompt{n}" name="prompt" rows="5">{esc(scene["image_prompt"])}</textarea>'
-                     '<div class="actions"><button>Redo image</button></div></form></article>')
+                     f'{form}</article>')
     return f'<div class="grid">{"".join(cards)}</div>'
 
 
@@ -1006,6 +1009,11 @@ def job_page(job: Path) -> str:
             line = f"Stopping: finishing the current step first… ({since} s)"
         else:
             actions.append(button(job, "cancel", "Cancel"))
+        if status == "script_ok" and (job / "scenes.json").exists():  # the images so far; the page refreshes
+            try:
+                work.append(scene_grid(job, edit=False))
+            except (OSError, ValueError, KeyError):  # scenes.json mid-write
+                pass
     else:
         try:
             if runner.stalled(job):
@@ -1074,8 +1082,7 @@ def job_page(job: Path) -> str:
             + (f'<div class="actions">{"".join(actions)}</div>' if actions else "") + "</section>")
     if note and busy:  # otherwise the status line already says it
         body += f'<div class="alert">{esc(note)}</div>'
-    if not busy:
-        body += "".join(work)
+    body += "".join(work)  # while busy only the images drawn so far, if any
     if lines:
         shown = [esc(l) for l in lines]
         shown[-1] = f'<span class="last">{shown[-1]}</span>'

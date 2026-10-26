@@ -208,6 +208,22 @@ def test_home_never_refreshes():
         assert 'http-equiv="refresh"' not in body and "working" in body
 
 
+def test_images_show_while_drawing():
+    # While the images are drawn, each one shows as soon as it exists, read-only, with the rest marked not drawn yet.
+    with dashboard() as (call, started, port):
+        job = new_job("drawing")
+        set_status(job, "script_ok")
+        (job / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
+        (job / "scenes").mkdir()
+        (job / "scenes" / "01.png").write_bytes(b"png")
+        runner.BUSY.add(job.name)
+        try:
+            body = call("GET", f"/job/{job.name}")[1].decode()
+        finally:
+            runner.BUSY.discard(job.name)
+        assert f"/files/{job.name}/scenes/01.png" in body and "Not drawn yet." in body and "Redo image" not in body
+
+
 def test_second_server_cannot_share_port():
     a = web.make_server(0)
     try:
