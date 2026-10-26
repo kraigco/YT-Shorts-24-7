@@ -1007,7 +1007,7 @@ def script_panel(job: Path) -> str:
             '<div class="script-head"><h2>Script</h2><p class="hint">Change the words, then Remake: new scenes, '
             'images, voice and video from this script, in a few minutes. It replaces the current video.</p></div>'
             f'<textarea name="script" rows="12" aria-label="Script">{esc(script)}</textarea>'
-            f'<div class="words"><p class="meta">{len(script.split())} words · aim for 120–145</p>{ad_check(script)}'
+            f'<div class="words"><p class="meta">{len(script.split())} words · aim for 60–75</p>{ad_check(script)}'
             '<div class="actions"><button>Remake from this script</button></div></div></form>')
 
 
@@ -1102,7 +1102,7 @@ def job_page(job: Path) -> str:
                             '<div class="script-head"><h2>Script</h2><p class="hint">Edit it freely. Approve sends it on '
                             'to scene planning.</p></div>'
                             f'<textarea name="script" rows="12" aria-label="Script">{esc(script)}</textarea>'
-                            f'<div class="words"><p class="meta">{len(script.split())} words · aim for 120–145</p>'
+                            f'<div class="words"><p class="meta">{len(script.split())} words · aim for 60–75</p>'
                             f'{ad_check(script)}</div></form>')
                 actions[:0] = ['<button class="primary" form="script">Approve script</button>',
                                f'<button form="script" formaction="/job/{job.name}/save_script">Save edits</button>']

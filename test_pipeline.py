@@ -58,7 +58,7 @@ def test_viral_check():
         (job / "topic.txt").write_text("Flannan Isles Lighthouse: three keepers vanished", encoding="utf-8")
         (job / "viral.txt").write_text("70", encoding="utf-8")
         story = ("Three lighthouse keepers vanished in one night. On the Flannan Isles, the lamp went cold. "
-                 + "word " * 110 + "Follow for more lighthouse mysteries.")
+                 + "word " * 45 + "Follow for more lighthouse mysteries.")
         scenes = lambda narration, title, caption="Flannan Isles, 1900.": json.dumps(  # noqa: E731
             {**GOOD, "title": title, "caption": caption, "scenes": [{"narration": narration, "image_prompt": "p"}]})
         (job / "scenes.json").write_text(scenes(story, "Flannan Isles: three keepers vanished in 1900"))
@@ -88,12 +88,12 @@ def test_rework_fixes_only_what_failed():
         pipeline.gemini = lambda prompt, json_mode=False: prompts.append(prompt) or ' "Mothman: The Red Eyes" \n'
         try:
             assert rework_title(job) == "Mothman: The Red Eyes" == post_title(job)  # saved in place
-            assert "Hype words read as clickbait: insane" in prompts[0] and "under 60 characters" in prompts[0]
+            assert "Hype words read as clickbait: insane" in prompts[0] and "under 40 characters" in prompts[0]
             pipeline.gemini = lambda prompt, json_mode=False: prompts.append(prompt) or " Mothman watched. Follow. "
             assert rework_script(job) == "Mothman watched. Follow."
         finally:
             pipeline.gemini = orig
-        for note in ("aim under 15", "Say “Mothman” in the first two sentences", "120-145 word", script):
+        for note in ("aim under 15", "Say “Mothman” in the first two sentences", "60-75 word", script):
             assert note in prompts[1], note
         assert "checks pass" not in prompts[1] and "description" not in prompts[1]  # only the script's own notes
 
@@ -927,8 +927,9 @@ def test_voice_source():
         assert pipeline.voice_source() == str(pipeline.ROOT / "pipeline.py")
     finally:
         os.environ.pop("VOICE_FILE") if orig is None else os.environ.__setitem__("VOICE_FILE", orig)
-    # 120-145 words: about 48-58 s at the narrator's 150 words a minute, the Shorts sweet spot
-    assert "120-145 word" in SCRIPT_PROMPT
+    # 60-75 words: about 24-30 s at the narrator's 150 words a minute, the length of the cryptid Shorts that reach
+    # a million views (24-30 s, measured Oct 2026); ours ran 45-51 s
+    assert "60-75 word" in SCRIPT_PROMPT and "under 40 characters" in TITLE_RULES
 
 
 def test_scenes_carry_thumbnail_words():

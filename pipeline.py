@@ -105,15 +105,16 @@ def set_status(job: Path, status: str) -> None:
     (job / "status").write_text(status, encoding="utf-8")
 
 
-SCRIPT_PROMPT = """Write a 120-145 word spoken "3 facts" script about: {topic}
-It is the narration for a vertical short video for """ + AUDIENCE + """.
+SCRIPT_PROMPT = """Write a 60-75 word spoken "3 facts" script about: {topic}
+It is the narration for a vertical short video for """ + AUDIENCE + """, about 25 seconds spoken: count the
+words, never more than 75.
 Shape: a hook, then exactly three facts, then the narrator's take, then a one-line ask to follow.
 - American English spelling and phrasing; US units (miles, feet, pounds, degrees Fahrenheit).
 - The first sentence is the hook: under 15 words, shaped as {hook}.
   Never open with a date, "Have you ever" or "Imagine".
 - Name the place, person, ship or event in the first two sentences: viewers search for it by that name.
-- Each fact is 2 or 3 short spoken sentences, introduced plainly so viewers can count them ("First,", "Second,",
-  "And third,"). Each one adds something new; save the strangest fact for last.
+- Each fact is one short spoken sentence, introduced plainly so viewers can count them ("First,", "Second,",
+  "And third,"). Each one adds something new; save the strangest fact for last. No filler: every word earns its place.
 - Stick to documented facts; say "legend says" or "some claim" for anything unproven. The topic's hook is only
   a teaser: where it conflicts with the documented story, follow the documented story.
 - Plain narration only: no headings, emojis, scene directions or speaker labels.
@@ -136,8 +137,9 @@ DESCRIPTION_RULES = """YouTube search reads it, so write 150 to 250 words in 3 o
   the place) only where they read naturally; say "legend says" for anything unproven. End with a short question
   viewers will want to answer in the comments"""
 
-TITLE_RULES = """a title under 60 characters that starts with the name people search for (the place, person, ship or
-  event) and adds a curiosity hook the video pays off; no clickbait, all caps, emojis or hype words like amazing,
+TITLE_RULES = """a title under 40 characters, so the Shorts feed shows all of it, that names what people search for
+  (the creature, place, person or event) with a curiosity hook the video pays off, like a short question ("Does the
+  Mothman exist?") or "The legend of the Ningen"; no clickbait, all caps, emojis or hype words like amazing,
   incredible, insane or shocking"""
 
 # Background music moods and the stories each fits; tools/music.py makes the tracks, named <mood>_NN.mp3.
@@ -884,8 +886,8 @@ def viral_checks(job: Path) -> list[tuple[bool, str]]:
              f"Say “{name.strip()}” in the first two sentences"),
             (found, "Description opens with the name people search" if found else
              f"Start the description with “{name.strip()}”: search reads its first line most"),
-            (35 <= seconds <= 58, f"Length: {seconds:.0f} s, the Shorts sweet spot" if 35 <= seconds <= 58 else
-             f"Length: {seconds:.0f} s; aim for 35 to 58 s"),
+            (20 <= seconds <= 35, f"Length: {seconds:.0f} s, short enough to watch twice" if 20 <= seconds <= 35
+             else f"Length: {seconds:.0f} s; aim for 20 to 35 s, like the cryptid Shorts that reach a million views"),
             (bool(CTA.search(sentences[-1])), "Ends with a follow ask" if CTA.search(sentences[-1]) else
              "No follow ask at the end: close with one short line asking to follow"),
             (all(ok for ok, _ in titles), "Title passes its checks" if all(ok for ok, _ in titles) else
