@@ -648,6 +648,34 @@ def test_redo_all_images_in_a_new_palette():
         assert json.loads((job / "scenes.json").read_text(encoding="utf-8"))["palette"] == "sickly green"
 
 
+def test_youtube_button():
+    with dashboard() as (call, started, port):
+        job = new_job("x")
+        set_status(job, "rendered")
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "title": "Mothman: 1966"}))
+        (job / "video.mp4").write_bytes(b"v")
+        token, orig = Path(tempfile.mkdtemp()) / "youtube_token.json", web.p.YOUTUBE_TOKEN
+        web.p.YOUTUBE_TOKEN = token
+        try:
+            page = call("GET", f"/job/{job.name}")[1].decode()  # not connected yet: say how, no button
+            assert f'action="/job/{job.name}/youtube"' not in page and "Connect YouTube" in page
+            call("POST", f"/job/{job.name}/youtube", {})
+            assert started == []
+            token.write_text("{}", encoding="utf-8")
+            page = call("GET", f"/job/{job.name}")[1].decode()
+            assert f'action="/job/{job.name}/youtube"' in page and "Upload to YouTube" in page
+            call("POST", f"/job/{job.name}/youtube", {})
+            assert started == [(runner.upload_youtube, job)]  # in the background: an upload takes a while
+            (job / "youtube.txt").write_text("https://youtube.com/shorts/abc", encoding="utf-8")
+            set_status(job, "done")
+            page = call("GET", f"/job/{job.name}")[1].decode()
+            assert 'href="https://youtube.com/shorts/abc"' in page and f'/job/{job.name}/youtube"' not in page
+            call("POST", f"/job/{job.name}/youtube", {})
+            assert len(started) == 1  # never twice
+        finally:
+            web.p.YOUTUBE_TOKEN = orig
+
+
 def test_upload_kit_copies_text():
     import base64
     with dashboard() as (call, started, port):

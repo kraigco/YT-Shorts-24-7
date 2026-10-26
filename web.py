@@ -821,6 +821,12 @@ def post_panel(job: Path, data: dict) -> str:
             f'<p class="notice">{esc(REMINDER)}</p><p class="hint after">{best_time()}</p></form></section>')
 
 
+def youtube_link(job: Path) -> str:
+    """The uploaded Short's address (youtube.txt), only if it is one: it goes into an href."""
+    link = read(job / "youtube.txt").strip()
+    return link if re.fullmatch(r"https://youtube\.com/shorts/[\w-]+", link) else ""
+
+
 def style_panel(job: Path, data: dict) -> str:
     """The images' look: the channel's 2D style (style.txt) in a palette that fits this story, all redrawable."""
     return (f'<form class="panel" method="post" action="/job/{job.name}/restyle"><h2>Image style</h2>'
@@ -958,6 +964,11 @@ def job_page(job: Path) -> str:
                          'if you like. The video updates when you press Re-render, once for all your changes.</p></div>',
                          scene_grid(job)]
                 actions[:0] = [button(job, "posted", "Mark posted", "go")]
+                if p.YOUTUBE_TOKEN.exists() and not (job / "youtube.txt").exists():
+                    actions.insert(0, button(job, "youtube", "Upload to YouTube", "primary"))
+                elif not p.YOUTUBE_TOKEN.exists():
+                    work.insert(0, '<p class="hint">Connect YouTube once to upload from here, on any device: on the '
+                                   r'PC run <b>.venv\Scripts\python uploader.py</b> (README step 9).</p>')
                 if stale:
                     line = "Your changes aren't in the video yet. Re-render it, then watch it again."
                     actions.insert(0, button(job, "rerender", "Re-render video", "primary"))
@@ -973,6 +984,8 @@ def job_page(job: Path) -> str:
         except Exception as e:  # e.g. a corrupt scenes.json: say why, and keep Reject reachable
             work = [f'<div class="alert">Can\'t show this step: {esc(repr(e))}</div>']
             actions, retry = [button(job, "retry", "Retry", "go")], True
+        if (link := youtube_link(job)):
+            actions.insert(0, f'<a class="btn" href="{esc(link)}" target="_blank" rel="noopener">Open on YouTube</a>')
         if runner.allowed("reject", status):
             actions.append(button(job, "reject", "Reject", "quiet"))
         if runner.allowed("delete", status):
@@ -1065,6 +1078,8 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
         runner.cancel(job)  # a running step stops at its next safe point
     if action in ("approve_script", "approve_images", "repick", "rerender", "revise_script", "restyle"):
         runner.start(runner.advance, job)
+    if action == "youtube" and p.YOUTUBE_TOKEN.exists() and not (job / "youtube.txt").exists():
+        runner.start(runner.upload_youtube, job)  # minutes for a big file: progress shows on the page
     if action in ("save_post", "thumbnail", "drop"):  # the phone copy follows every edit to what gets posted
         runner._phone_copy(job)
 

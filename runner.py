@@ -21,7 +21,7 @@ ALLOWED: dict[str, set[str]] = {
     "approve_script": {"drafted"}, "save_script": {"drafted"},
     "regen": {"script_ok", "rendered"}, "approve_images": {"script_ok"},
     "rerender": {"rendered"}, "revise_script": {"rendered"}, "save_post": {"rendered"}, "thumbnail": {"rendered", "done"},
-    "restyle": {"rendered"},
+    "restyle": {"rendered"}, "youtube": {"rendered"},
     "drop": {"clips_ready"}, "repick": {"clips_ready"},
     "posted": {"rendered", "clips_ready"},
     "reject": {"drafted", "script_ok", "images_ok", "rendered", "clipping", "clips_ready"},
@@ -345,6 +345,22 @@ def export_kit(job: Path) -> None:
         if not copy.exists() or copy.stat().st_mtime < f.stat().st_mtime:
             shutil.copy2(f, copy)  # keeps the time, so an unchanged video is never copied again
     (folder / "post.txt").write_text(post + POST_TIPS, encoding="utf-8")
+
+
+def upload_youtube(job: Path) -> None:
+    """The Upload to YouTube button, in the background: progress in the log, then the job counts as posted."""
+    if not _claim(job):
+        return
+    try:
+        note(job, "")
+        import uploader  # the Google libraries load only when someone uploads
+        log(job, f"On YouTube: {uploader.upload(job, on_step=lambda text: log(job, text))}")
+        _promote(job, "rendered", "done")
+    except Exception as e:  # sign-in expired, quota, network: say so; Upload to YouTube again retries
+        note(job, f"YouTube upload failed: {e}")
+        log(job, f"YouTube upload failed: {e}")
+    finally:
+        _release(job)
 
 
 def _phone_copy(job: Path) -> None:

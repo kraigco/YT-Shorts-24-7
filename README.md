@@ -60,6 +60,14 @@ Requires Python 3.12 and FFmpeg on PATH. Run every command from this folder.
 
    Every device, this PC included, then signs in once; a dashboard restart signs everyone out. Wrong passwords cost a second each. Change the password any time under Settings (top right); that signs every other device out. On a shared computer, use a private window. To turn the link off: `tailscale funnel reset`.
 
+9. **Upload to YouTube from the dashboard (optional).** Once connected, a finished video's page has an Upload to YouTube button (any device). It uploads the video with its title, description and hashtags, marks it as altered/synthetic content, sets the thumbnail (needs a phone-verified channel), saves the link, and counts the job as posted. It never uploads by itself.
+   1. At https://console.cloud.google.com create a project and enable **YouTube Data API v3**.
+   2. **OAuth consent screen:** External; add your channel's Google account as a test user, then press **Publish app** (in Testing, the sign-in expires every 7 days).
+   3. **Credentials → Create credentials → OAuth client ID → Desktop app.** Download the JSON and save it in the repo as `client_secrets.json`.
+   4. On this PC run `.venv\Scripts\python uploader.py`, sign in with the channel's account and allow it. It saves `youtube_token.json` (both files are git-ignored).
+
+   Until Google audits the project (free: https://support.google.com/youtube/contact/yt_api_form), YouTube keeps every API upload **private**. Apply for the audit right away; until it passes, post from the YouTube app with Download video instead. Each upload uses about 100 of the API's 10,000 free units a day.
+
 ## Daily use
 
 - **Start the dashboard:** double-click `run_web.vbs`. It runs with no console window and opens http://127.0.0.1:8765 in your browser; double-click it again any time to reopen the page. Output and errors go to `dashboard.log`. Set `DASHBOARD_PORT` in `.env` to use another port.

@@ -23,6 +23,7 @@ import httpx
 ROOT = Path(__file__).resolve().parent
 JOBS = ROOT / "jobs"
 CREDIT = "Voice: Kyutai Pocket TTS (CC-BY-4.0)"
+YOUTUBE_TOKEN = ROOT / "youtube_token.json"  # made once by `python uploader.py`; then videos upload at a button press
 # Who every viewer-facing text is written for: tier-1 countries pay the highest ad rates.
 AUDIENCE = "viewers in the United States, Canada, the UK and Australia"
 STATUSES = ("drafted", "script_ok", "images_ok", "rendered", "clipping", "clips_ready", "done", "rejected")

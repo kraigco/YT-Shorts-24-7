@@ -52,6 +52,29 @@ def test_phone_kit_in_onedrive():
             os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
 
 
+def test_upload_to_youtube():
+    import sys, types
+    fake, calls = types.ModuleType("uploader"), []
+    def ok(j, on_step=None):
+        on_step("Uploading to YouTube: 50%")
+        calls.append(j)
+        return "https://youtube.com/shorts/abc"
+    def broken(j, on_step=None):
+        raise RuntimeError("YouTube sign-in expired")
+    sys.modules["uploader"], fake.upload = fake, ok
+    try:
+        job = tmp_job("rendered")
+        runner.upload_youtube(job)
+        assert calls == [job] and get_status(job) == "done" and not runner.read_note(job)  # posted
+        text = " | ".join(runner.read_log(job))
+        assert "Uploading to YouTube: 50%" in text and "On YouTube: https://youtube.com/shorts/abc" in text
+        fake.upload, other = broken, tmp_job("rendered")
+        runner.upload_youtube(other)
+        assert get_status(other) == "rendered" and "YouTube upload failed: YouTube sign-in expired" in runner.read_note(other)
+    finally:
+        del sys.modules["uploader"]
+
+
 def test_allowed():
     allowed = runner.allowed
     assert allowed("approve_script", "drafted") and not allowed("approve_script", "images_ok")

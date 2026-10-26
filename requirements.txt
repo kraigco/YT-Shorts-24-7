@@ -3,3 +3,6 @@ scipy
 httpx
 faster-whisper==1.1.0
 av<19  # faster-whisper 1.1 passes an option PyAV 19 removed
+google-api-python-client  # Upload to YouTube
+google-auth-oauthlib
+tzdata  # time zones (best time to post); Windows has none built in
