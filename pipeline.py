@@ -138,6 +138,10 @@ frightening close-ups of faces; no logos, brands or famous characters; no lifeli
 (show them small, from a distance or from behind).
 Scene 1's image is the opening frame viewers decide on in a second: the story's most striking image, the creature,
 place or object itself, clearly visible, bold and high-contrast, readable at phone size (still within the rules above).
+Image models don't know legends by name: whenever the creature appears, describe its body as the eyewitness accounts
+do, in plain physical words (height, build, head or no head, eyes, wings, skin or fur, color, how it stands), the
+same way in every scene it appears in. It must never look like a cat, dog, owl or other ordinary animal, or cute,
+unless the accounts say so.
 Also write, all in American English for """ + AUDIENCE + """:
 - a title under 60 characters that starts with the name people search for (the place, person, ship or event)
   and adds a curiosity hook the video pays off; no clickbait, all caps, emojis or hype words like amazing,

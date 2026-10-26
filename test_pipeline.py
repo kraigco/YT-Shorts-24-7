@@ -38,6 +38,12 @@ def test_new_job_keeps_the_topic_score():
         pipeline.JOBS = orig
 
 
+def test_creatures_are_described_not_named():
+    # Image models don't know legends by name: Mothman drawn from its name alone came out as a winged cat.
+    assert "describe its body as the eyewitness accounts" in SCENES_PROMPT and "never look like a cat" in SCENES_PROMPT
+    assert "never cute" in (Path(__file__).parent / "style.txt").read_text(encoding="utf-8")
+
+
 def test_description_prompt_is_for_search():
     # The description leads with the searched name and place, works in other search phrases, asks a question.
     for phrase in ("starts with that exact name", "first 120 characters", "no keyword lists", "a short question"):
