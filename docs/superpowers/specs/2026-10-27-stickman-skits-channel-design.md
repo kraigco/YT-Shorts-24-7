@@ -1,44 +1,70 @@
-# Stickman skits: a second channel on the same dashboard
+# Roommate Wars: stickman prank skits as a second channel on the same dashboard
 
 Date: 2026-10-27. Status: draft, for the user's review.
 
 ## Goal
 
-A second YouTube channel of funny animated skits about pranks, about 3 minutes each. The look is the round-head stickman of
-Day One Films' "DISCIPLINE" (2:38, 5.2M views in its first month). It runs on the same dashboard as Lantern Tales: a switch
-at the top picks the channel. Budget stays $0. Videos are uploaded only with the Upload to YouTube button, as now.
+A second YouTube channel, **Roommate Wars**, of funny animated prank skits made **Shorts first**. The look is the
+round-head stickman of Day One Films' "DISCIPLINE" (2:38, 5.2M views in its first month). It runs on the same dashboard as
+Lantern Tales: a switch at the top picks the channel. Retention is the goal: the first 3 seconds must hook. Budget stays
+$0. Videos are uploaded only with the Upload to YouTube button, as now.
 
 ## What the user decided
 
-- **Format:** characters talking. Each character has its own voice; there is no narrator.
+- **Format:** Shorts first. Each video is a vertical Short of 30 to 60 s with one prank. A weekly 3-minute compilation
+  of 4 to 5 Shorts, for long-video watch hours, may come later; it is out of scope for now.
+- **Voices:** characters talking. Each character has its own voice; there is no narrator.
 - **Animation:** our code draws the stickmen and AI draws only the backgrounds.
 - **Cast:** a fixed cast, like a show.
 - **Dashboard:** one app with a channel switch. Each video is tagged with its channel.
-- **Voices:** Claude chooses new free voices that suit the characters.
+- **Voice engine:** Claude chooses new free voices that suit the characters.
+- **Ending:** an in-character subscribe line, then a hard cut back to the opening line, so the Short replays.
+- **Content rules for every channel** (the user's, relayed by the other session):
+  - hook in the first 3 s;
+  - keep viewers curious about what is being talked about;
+  - the video shows and delivers exactly what is talked about;
+  - end with a subscribe ask, or a line that makes interested viewers subscribe.
 
-## One video
+## One Short
 
-- **Shape:** 2.5 to 3.5 minutes, 1920x1080, 24 fps. A normal long video, not a Short.
+- **Shape:** 1080x1920, 24 fps, 30 to 60 s.
 - **Script:** Gemini writes it as JSON:
   - title, description and tags;
-  - 2 to 4 locations;
-  - about 60 lines.
+  - 1 or 2 locations;
+  - 8 to 16 lines.
 - **Each line** gives the speaker, the words, a face, an action, and optionally a sound effect:
   - faces: neutral, angry, shocked, laughing, smug, scared;
   - actions: none, walk_in, walk_out, point, facepalm, shrug, hands_up, jump, fall, shake.
 - **Every action needs a fallback:** an unknown face or action plays as neutral or none, never as an error.
-- **Story shape:** a set-up, the prank, the reaction, and a twist or a prank back.
+- **Cold open** (the first 3 s):
+  - the first line at 0.0 s is mid-prank or the payoff, never set-up, for example "Ben. Why is the fridge SCREAMING?";
+  - the speaker is in close-up with a strong face (shocked or angry);
+  - a big caption is on screen from frame 1;
+  - a sound effect hits at 0 s;
+  - there is no intro, title card or silence.
+- **Choosing the opening:** Gemini writes 3 candidate opening lines and keeps the strongest.
+- **The rest of the Short:**
+  - **Curiosity:** the opening raises a question that the Short answers on screen: we see the prank happen, matching
+    exactly what was talked about.
+  - **Pattern interrupt every 2 to 3 s:** a cut, a face change or an action.
+- **Ending:** the punchline, then an in-character subscribe line ("Subscribe, or Jake pranks YOU next"), then a hard cut
+  back to the opening line.
+- **Viral checks** flag a script that breaks the rules. Each check offers Rework, like the Shorts checks:
+  - a first line over 10 words, or a neutral first face;
+  - no subscribe line;
+  - a gap of more than 3 s with no cut, face change or action;
+  - a length outside 30 to 60 s.
 - **Pranks:** harmless and relatable (roommates, office, school, siblings):
   - nothing dangerous, cruel or humiliating;
   - nothing that makes someone believe they are in real danger.
 
   Two reasons: YouTube's harmful-pranks policy, and advertisers.
-- **Audience:** every video is uploaded as "not made for kids". The humor targets teens and adults; the cartoon look
+- **Audience:** every Short is uploaded as "not made for kids". The humor targets teens and adults; the cartoon look
   must not read as a kids' channel.
-- **Captions:** burned in, one line at a time, in the speaker's color. Each line's audio is made separately, so its
+- **Captions:** burned in, big, one line at a time, in the speaker's color. Each line's audio is made separately, so its
   start and end are known exactly and Whisper is not needed.
 - **Thumbnail:** drawn by our code. One character's face, big and exaggerated, on the location background, with 2 to 4
-  big words, like the DISCIPLINE thumbnail.
+  big words.
 
 ## Animation
 
@@ -52,10 +78,11 @@ at the top picks the channel. Budget stays $0. Videos are uploaded only with the
 - **The talking mouth** follows the loudness of the speaker's audio, frame by frame, with 3 mouth shapes.
 - **Body:** 2D stick limbs with poses for each action. Walking is a leg-swing cycle while the character moves across.
   `fall`, `jump` and `shake` are short animated moves.
-- **Backgrounds:** AI draws one per location, the same way scene images are made now (Cloudflare or this PC). They use a
-  flat, simple, muted style so the stickmen stand out. That is 2 to 4 images a video, well inside the free daily limit.
-- **Camera:** the default shot holds two characters. A line with a strong face cuts to a close-up of the speaker. The
-  shots are planned from the script, not chosen at random.
+- **Backgrounds:** AI draws one per location, vertical, the same way scene images are made now (Cloudflare or this PC).
+  They use a flat, simple, muted style so the stickmen stand out. That is 1 or 2 images a Short, well inside the free
+  daily limit.
+- **Camera:** close-ups of the speaker by default, which suit a vertical frame. A two-shot is used when the prank needs
+  both characters in view. The shots are planned from the script.
 - **Sound:**
   - each line's voice;
   - sound effects from CC0 packs (for example Kenney's impact and interface packs), credited in `sfx/credits.json` even
@@ -79,7 +106,7 @@ at the top picks the channel. Budget stays $0. Videos are uploaded only with the
   directly instead.
 - **How the engine is picked:**
   - the user listens to the test scene;
-  - the engine must make a 3-minute skit's voices in 15 minutes or less on this PC;
+  - the engine must make a 60-second Short's voices in 5 minutes or less on this PC;
   - before it is used, its license is checked on the model's own page.
 - **The engine is behind one function,** `speak(text, voice, face) -> wav`, so it can be swapped later.
 
@@ -108,9 +135,9 @@ All four are editable in `channels/skits/cast.json`. Voices are given once the e
   2. backgrounds, made while the voices are made;
   3. animation and render;
   4. finished.
-- **Upload:** it uses the job's channel token. A skit uploads as a normal video: category Comedy, not made for kids, no
-  #Shorts tag, and a code-drawn thumbnail.
-- **The Sunday GitHub batch** stays Shorts-only. Skits are made on this PC.
+- **Upload:** it uses the job's channel token. A skit uploads as a Short: vertical, category Comedy, not made for kids,
+  with a code-drawn thumbnail.
+- **The Sunday GitHub batch** stays Lantern-only. Skits are made on this PC.
 - **Links to the Shorts story formats** (from the other session's formats work):
   - Skit jobs skip the format pick. Today `runner.advance` calls `analytics.pick_format(analytics.videos())` and writes
     `format.txt`.
@@ -126,9 +153,9 @@ All four are editable in `channels/skits/cast.json`. Voices are given once the e
 | File | Holds |
 |---|---|
 | `channels.py` (new) | the channels, `job_channel(job)`, and per-channel paths |
-| `skit.py` (new) | the script prompt and checks, the cast, voices per line, the line timeline and the shot plan |
+| `skit.py` (new) | the script prompt and checks, the cast, voices per line, the line timeline, the shot plan and the viral checks |
 | `stickman.py` (new) | drawing a character in a pose with a face and mouth, frame rendering, and the thumbnail |
-| `pipeline.py`, `runner.py`, `web.py`, `uploader.py` | the switch, per-channel paths, skit steps in advance, the upload settings |
+| `pipeline.py`, `runner.py`, `web.py`, `uploader.py`, `analytics.py` | the switch, per-channel paths, skit steps in advance, the upload settings, the channel id for each channel |
 | `test_skit.py`, `test_stickman.py`, `test_channels.py` (new) | plain-assert tests, like the others |
 
 The existing files are shared with another Claude session working on this repo. Changes to them wait until the two
@@ -136,16 +163,17 @@ sessions agree who edits what. The new files can be written at any time.
 
 ## Build order
 
-1. **Test scene, which the user approves.** Two characters, one location and about 20 s of dialogue, made with both
-   voice candidates. The user picks the voice and judges the look.
-2. **Skit pipeline:** from a command line, a topic becomes a finished 3-minute video.
+1. **Test scene, which the user approves.** A 15 to 20 s cold open with two characters and one location, made with each
+   voice candidate. The user picks the voice and judges the look and the hook.
+2. **Skit pipeline:** from a command line, a topic becomes a finished Short.
 3. **Channel switch and dashboard.**
-4. **Upload settings and thumbnail.** Then the first real skit, uploaded by the user.
+4. **Upload settings and thumbnail.** Then the first real Short, uploaded by the user.
 
 ## Testing
 
 - **Unit tests:**
   - the script JSON is validated, and an unknown face or action falls back;
+  - each viral check fires on a script made to break it;
   - the line timeline adds up to the audio length;
   - the mouth opens when the audio is loud;
   - a drawn character is pixel-identical on two renders;
@@ -157,16 +185,17 @@ sessions agree who edits what. The new files can be written at any time.
 ## Risks
 
 - **Flat comedy voices.** Mitigation: the test scene comes first, and the engine can be swapped.
-- **Old CPU render time.** About 4,300 frames are drawn and encoded per video, expected to take a few minutes. It is
+- **Old CPU render time.** About 1,400 frames are drawn and encoded per Short, expected to take under 2 minutes. It is
   measured in step 1.
 - **Mass-produced look.** YouTube's "inauthentic content" policy targets templated, repetitive uploads. Mitigation:
-  - the fixed cast, written jokes and the user's review of each video;
-  - posting 2 to 3 a week, not floods.
-- **Monetization bar.** Long videos need 1,000 subscribers and 4,000 public watch hours in 12 months. That is about
-  80,000 full views of 3-minute videos.
+  - the fixed cast, written jokes and the user's review of each Short;
+  - a steady posting pace, not floods.
+- **Monetization bar.** The same as Lantern Tales: 1,000 subscribers and 10M Shorts views in 90 days. A later weekly
+  compilation can add long-video watch hours.
 
 ## Out of scope for now
 
+- The weekly 3-minute compilation.
 - Lip-synced phonemes: the mouth follows loudness only.
 - Props as separate moving objects: they are drawn into the background or shown as code-drawn effects.
 - Skits in the GitHub weekly batch.
