@@ -28,9 +28,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import analytics
+import channels
 import clips
 import pipeline as p
 import runner
+import skit
 
 JOB_NAME = re.compile(r"[0-9a-z-]+")
 # Checked before any filesystem call: no "..", "\", ":" or leading "/", so never a UNC path that leaks the NTLM hash.
@@ -67,6 +69,18 @@ LOGIN_DELAY = 1.0  # seconds each wrong password costs, one guess at a time for 
 _KEY = secrets.token_bytes(32)  # signs session cookies; a restart or a new password signs every device out
 _login_lock = threading.Lock()
 ENV_FILE = p.ROOT / ".env"
+_request = threading.local()  # the request's channel; ThreadingHTTPServer runs each request in its own thread
+YEAR = 365 * 24 * 3600
+
+
+def selected() -> channels.Channel:
+    """The channel this device picked in the header (its channel cookie); Lantern Tales until it picks one."""
+    return getattr(_request, "channel", None) or channels.get(None)
+
+
+def token_path(ch: channels.Channel) -> Path:
+    """The channel's YouTube sign-in; Lantern's is pipeline's YOUTUBE_TOKEN, so tests can point it elsewhere."""
+    return p.YOUTUBE_TOKEN if ch.key == channels.DEFAULT else channels.token_file(ch)
 
 
 def set_env(name: str, value: str) -> None:
@@ -161,6 +175,16 @@ p { margin: 0; }
 .brand:hover { color: #fff3da; }
 .lamp { width: 24px; height: 24px; }
 .local { margin-left: auto; font-size: 13px; color: var(--faint); }
+/* The channel switch: the picked channel raised, the other one quiet, like a two-way toggle. */
+.chan { display: flex; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--line);
+        border-radius: 8px; }
+.chan button { min-height: 32px; padding: 0 12px; font-size: 13px; color: var(--muted); background: transparent;
+               border-color: transparent; }
+.chan button:hover { color: var(--text); background: var(--hover); border-color: transparent; }
+.chan button[aria-current] { color: var(--text); background: var(--raised); border-color: var(--line-strong); }
+.lines { margin: 12px 0 0; padding-left: 2em; display: grid; gap: 6px; }
+.lines li::marker { font: 500 13px var(--mono); color: var(--faint); }
+.lines .meta { margin-left: 8px; }
 .wrap { max-width: 1440px; margin: 0 auto; padding: 24px 24px 64px; }
 label { display: block; margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--muted); }
 :is(input, textarea, select, .checks, .actions) + label { margin-top: 14px; }
@@ -489,6 +513,7 @@ video { display: block; width: 100%; max-height: 78vh; border-radius: 6px; backg
 @media (max-width: 640px) {
   .top-in { padding: 12px 16px; flex-wrap: wrap; gap: 8px 14px; } .local { display: none; }
   .brand { margin-right: auto; }  /* the links wrap under the wordmark when the row is too narrow */
+  .chan { order: 1; flex: 1 0 100%; } .chan form { flex: 1; } .chan button { width: 100%; }  /* its own row */
   .wrap { padding: 16px 16px 48px; }
   h1 { font-size: 24px; }
   .start { flex-wrap: wrap; padding: 14px; }
@@ -556,6 +581,14 @@ YOUR_TURN = {"drafted": "Your turn: review the script", "script_ok": "Your turn:
 
 def stages(job: Path) -> tuple[str, ...]:
     return CLIP_STAGES if clips.is_clip(job) else STAGES
+
+
+def is_skit(job: Path) -> bool:
+    return channels.job_channel(job).kind == "skit"
+
+
+def kind_label(job: Path) -> str:
+    return "Clips" if clips.is_clip(job) else "Skit" if is_skit(job) else "Story"
 
 
 def login_page(error: str = "") -> str:
@@ -808,11 +841,15 @@ def page(body: str, refresh: int = 0, title: str = "", nav: bool = True) -> str:
               else '<span class="local">Private · password protected</span>' + kits + (
                   links +
                   '<form method="post" action="/logout"><button class="small">Log out</button></form>' if nav else ""))
+    switch = ('<nav class="chan" aria-label="Channel">' + "".join(
+        f'<form method="post" action="/channel"><input type="hidden" name="key" value="{c.key}">'
+        f'<button{" aria-current=\"true\"" if c.key == selected().key else ""}>{esc(c.name)}</button></form>'
+        for c in channels.CHANNELS.values()) + '</nav>') if nav else ""
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<title>{name}</title><meta name="viewport" content="width=device-width, initial-scale=1">{meta}'
             f'<style>{CSS}</style></head><body>{SPRITE}<header class="top"><div class="top-in">'
             f'<a class="brand" href="/">{LAMP}Shorts Studio</a>'
-            f'{access}</div></header>'
+            f'{switch}{access}</div></header>'
             f'<main class="wrap">{body}</main><script>{COPY_JS}</script></body></html>')
 
 
@@ -957,8 +994,10 @@ def card(job: Path, index: int, state: str, picked: bool | None = None) -> str:
     picked: None for no Select box, else whether the box starts ticked (Select all)."""
     kind, t = ("clip" if clips.is_clip(job) else "story"), tone(job, state)
     title = esc(read(job / "topic.txt") or job.name)
-    shots = [] if kind == "clip" else p.scene_images(job)
-    thumb = (f'<img class="thumb" src="/files/{job.name}/scenes/{esc(shots[0].name)}?v={shots[0].stat().st_mtime_ns}" '
+    cover = job / "thumbnail.jpg"  # a skit's backgrounds have no scene images: its drawn thumbnail instead
+    shots = [] if kind == "clip" else ([cover] if cover.exists() else []) if is_skit(job) else p.scene_images(job)
+    thumb = (f'<img class="thumb" src="/files/{job.name}/{esc(shots[0].relative_to(job).as_posix())}'
+             f'?v={shots[0].stat().st_mtime_ns}" '
              'alt="" width="54" height="96" loading="lazy">' if shots else
              f'<span class="thumb"><svg class="ico" aria-hidden="true"><use href="#i-{kind}"/></svg></span>')
     step = f" · {stages(job)[index]} {index + 1}/6" if 0 <= index <= 5 else ""
@@ -969,7 +1008,7 @@ def card(job: Path, index: int, state: str, picked: bool | None = None) -> str:
     foot = f'<div class="card-foot">{pick}{delete}</div>' if pick or delete else ""
     return (f'<li class="card{" off" if t == "off" else ""}"><a href="/job/{job.name}">{thumb}<div class="card-body">'
             f'<h3>{title}</h3><p class="state {t}">{doing(job) if t != "off" else ""}{esc(status_text(job))}</p>'
-            f'{track(job, index, state)}<p class="meta">{"Clips" if kind == "clip" else "Story"} · {day(job)}{step}</p>'
+            f'{track(job, index, state)}<p class="meta">{kind_label(job)} · {day(job)}{step}</p>'
             f'</div></a>{foot}</li>')
 
 
@@ -999,7 +1038,7 @@ def pick_bar(picked: bool) -> str:
             'Yes, delete ticked</button></div></details></form>')
 
 
-def queue(topics: str, daily: str) -> str:
+def queue(topics: str, daily: str, empty: str) -> str:
     """The daily topics as a list: title, hook and Gemini's virality guess; the first one starts next."""
     lines = [l.strip() for l in topics.splitlines() if l.strip()]  # numbered as runner._lines numbers them
     items = []
@@ -1016,13 +1055,13 @@ def queue(topics: str, daily: str) -> str:
                  f'<button class="icon" aria-label="Remove {esc(title)}" title="Remove">{TRASH}</button></form>')
         items.append(f'<li><div><b>{esc(title)}</b>{f"<span class=hook>{esc(hook)}</span>" if hook else ""}{when}'
                      f'</div><div class="end">{score}{trash}</div></li>')
-    return (f'<ol class="queue">{"".join(items)}</ol>' if items else
-            '<p class="empty">No topics queued. Suggest a few, or type a story above to start it now.</p>')
+    return f'<ol class="queue">{"".join(items)}</ol>' if items else f'<p class="empty">{empty}</p>'
 
 
-def topics_panel(nudge: bool = False) -> str:
-    """nudge: Suggest is the primary action (an empty list, once the first-run panel has done its job)."""
-    topics = read(runner.TOPICS)
+def topics_panel(ch: channels.Channel, nudge: bool = False) -> str:
+    """The channel's Up next. nudge: Suggest is the primary action (an empty list, once the first-run panel has done
+    its job)."""
+    topics, lantern = read(runner.topics_path(ch.key)), ch.key == channels.DEFAULT
     daily = esc(os.environ.get("DAILY_TIME") or "09:00")
     error = runner.SUGGEST_ERROR.pop() if runner.SUGGEST_ERROR else ""  # shown once
     asking = runner.SUGGESTING.is_set()
@@ -1030,10 +1069,14 @@ def topics_panel(nudge: bool = False) -> str:
     after = ('<p class="notice after">Asking Gemini for 5 fresh topics. It takes a few seconds; this page updates by '
              'itself.</p>' if asking and not runner.FINDING else
              '<p class="hint after">Suggest asks Gemini for fresh true stories, best first, in a few seconds. '
-             'The % blends its guess with how often people look each story up on Wikipedia. Not a promise.</p>')
+             'The % blends its guess with how often people look each story up on Wikipedia. Not a promise.</p>'
+             if lantern else '<p class="hint after">Suggest asks Gemini for fresh pranks in your niche, in a few '
+                             'seconds.</p>')
+    sunday = (" Sunday's 7 Shorts are made on GitHub with this PC off: see the repo's Releases page." if lantern
+              else "")
+    empty = f"No topics queued. Suggest a few, or type a {'story' if lantern else 'prank'} above to start it now."
     return (f'<section class="panel" id="topics" aria-labelledby="h-topics"><h2 id="h-topics">Up next</h2>'
-            '<p class="hint">Start now makes the first topic here. Sunday\'s 7 Shorts are made on GitHub with this PC '
-            f'off: see the repo\'s Releases page.</p>{notes}{queue(topics, daily)}'
+            f'<p class="hint">Start now makes the first topic here.{sunday}</p>{notes}{queue(topics, daily, empty)}'
             f'<form method="post" action="/topics/suggest"><input type="hidden" name="version" '
             f'value="{fingerprint(topics)}"><div class="actions"><button{" class=\"primary\"" if nudge and not topics.strip() else ""} '
             'formaction="/topics/suggest"'
@@ -1067,8 +1110,9 @@ def clip_panel(error: str) -> str:
 
 def home(clip_error: str = "", picked: bool = False) -> str:
     """The review board (Your turn, Working, Done) with New story on top and topics and clip mode in the rail.
-    picked: Select all, every Done and Rejected job ticked."""
-    rows = [(j, *stage(j)) for j in runner.jobs()[::-1]]
+    picked: Select all, every Done and Rejected job ticked. Only the selected channel's jobs and plans."""
+    ch = selected()
+    rows = [(j, *stage(j)) for j in runner.jobs()[::-1] if channels.job_channel(j).key == ch.key]
     group = lambda *states: [r for r in rows if r[2] in states]  # noqa: E731
     rejected = [(*r, picked) for r in group("rejected")]
     finished: list = []  # posted videos live in the archive (Settings)
@@ -1084,16 +1128,23 @@ def home(clip_error: str = "", picked: bool = False) -> str:
                       "Nothing running. A story runs here by itself from script to video, captions included.")
              + column("done", "Done", finished, 'Posted videos move to the <a href="/archive">archive</a>.', folded,
                       tools=pick_bar(picked) if finished or rejected else ""))
-    board = f'<div class="board">{board}</div>' if rows else first_run()
-    rail = niche_panel() + topics_panel(nudge=bool(rows)) + clip_panel(clip_error)
+    lantern = ch.key == channels.DEFAULT  # Find best, clips and the channel strip are Lantern's for now
+    board = f'<div class="board">{board}</div>' if rows or not lantern else first_run()
+    rail = niche_panel(ch) + topics_panel(ch, nudge=bool(rows)) + (clip_panel(clip_error) if lantern else "")
     # No auto-refresh on home, since it would wipe half-typed input; the exception is the few seconds Gemini suggests topics.
-    return page(f'<h1 class="sr">Jobs</h1><div class="studio"><div>{channel_strip()}{start_form()}{board}</div>'
+    return page(f'<h1 class="sr">Jobs</h1><div class="studio"><div>{channel_strip() if lantern else ""}'
+                f'{start_form(ch)}{board}</div>'
                 f'<aside class="rail" aria-label="Plan">{rail}</aside></div>',
                 refresh=3 if runner.SUGGESTING.is_set() else 0)
 
 
-def start_form() -> str:
-    """New story: Start story takes the text as the topic; Find best takes it as a theme and picks the story."""
+def start_form(ch: channels.Channel) -> str:
+    """New story: Start story takes the text as the topic; Find best takes it as a theme and picks the story.
+    Roommate Wars: New skit, from the typed prank only, until runner can find one."""
+    if ch.key != channels.DEFAULT:
+        return ('<form class="start" method="post" action="/new"><label for="topic">New skit</label>'
+                '<input id="topic" type="text" name="topic" required placeholder="A prank, like a fake spider in the '
+                'cereal"><button class="primary">Start skit</button></form>')
     asking, finding = runner.SUGGESTING.is_set(), (runner.FINDING or [""])[0]
     error = runner.FIND_ERROR.pop() if runner.FIND_ERROR else ""  # shown once
     note = (f'<p class="notice start-note">Finding the best “{esc(finding)}” story. Gemini lists candidates, '
@@ -1121,15 +1172,17 @@ def first_run() -> str:
             '</form><p class="hint">Or type a story or a theme above, or press Start now in Up next.</p></section>')
 
 
-def niche_panel() -> str:
-    """The channel's niche: what Suggest, Find best and so the daily topics stick to."""
+def niche_panel(ch: channels.Channel) -> str:
+    """The channel's niche: what Suggest, Find best and so the daily topics stick to; a skit's script, for skits."""
+    lantern = ch.key == channels.DEFAULT
     return ('<section class="panel niche" aria-labelledby="h-niche"><h2 id="h-niche">Channel niche</h2>'
             '<form method="post" action="/niche">'
             '<textarea id="niche" name="niche" rows="4" maxlength="200" aria-labelledby="h-niche" '
-            f'placeholder="{esc(p.DEFAULT_NICHE)}">{esc(read(runner.NICHE).strip())}</textarea>'
+            f'placeholder="{esc(p.DEFAULT_NICHE if lantern else skit.DEFAULT_NICHE)}">'
+            f'{esc(read(runner.niche_path(ch.key)).strip())}</textarea>'
             '<div class="actions"><button class="small">Save niche</button></div></form>'
-            '<p class="hint">Suggest, Find best and the daily topics stick to this. Empty means the default above.</p>'
-            '</section>')
+            f'<p class="hint">{"Suggest, Find best and the daily topics stick" if lantern else "Every skit sticks"} '
+            'to this. Empty means the default above.</p></section>')
 
 
 def scene_grid(job: Path, edit: bool = True) -> str:
@@ -1174,7 +1227,8 @@ def downloads(job: Path) -> str:
     """Download buttons for the finished work: the video itself, and everything as one zip."""
     links = []
     if (job / "video.mp4").exists():
-        name = p.slugify(p.post_title(job)) if (job / "scenes.json").exists() else job.name
+        name = (p.slugify(p.post_title(job)) if (job / "scenes.json").exists() else
+                p.slugify(skit.load(job)["title"]) if (job / "skit.json").exists() else job.name)
         links.append(f'<a class="btn" href="/files/{job.name}/video.mp4" download="{name}.mp4">Download video</a>')
     links.append(f'<a class="btn" href="/job/{job.name}/assets.zip">Download all (zip)</a>')
     return f'<div class="actions downloads">{"".join(links)}</div>'
@@ -1285,6 +1339,52 @@ def viral_panel(job: Path) -> str:
             f'replaces this video: new scenes, images, voice and video, about 20 minutes.</p><ul class="checks">{rows}</ul></section>')
 
 
+def skit_panels(job: Path, data: dict, rework: bool) -> str:
+    """A skit's checks, with Rework script on the first failing one (rework: it may run now), then each line as
+    who: say, with its face, action and tone."""
+    results = skit.skit_checks(data)
+    first = next((i for i, (ok, _) in enumerate(results) if not ok), None)
+    form = (f'<form method="post" action="/job/{job.name}/rework_skit"><button class="small">Rework script</button>'
+            '</form>') if rework else ""
+    rows = "".join(f'<li{"" if ok else " class=fix"}>{esc(msg)}{form if i == first else ""}</li>'
+                   for i, (ok, msg) in enumerate(results))
+    lines = "".join(f'<li><b>{esc(l["who"])}:</b> {esc(l["say"])}<span class="meta">'
+                    + " · ".join(esc(x) for x in (l.get("face"), l.get("do"), l.get("tone"),
+                                                  "reveal" if l.get("reveal") else "") if x and x != "none")
+                    + "</span></li>" for l in data["lines"])
+    return (f'<section class="panel viral"><h2>Skit check <span class="score">{sum(ok for ok, _ in results)}/'
+            f'{len(results)}</span></h2><p class="hint">The Short\'s rules, judged on the script\'s words. Rework '
+            'script asks Gemini to fix every failing check at once, then makes the voices and the video again.</p>'
+            f'<ul class="checks">{rows}</ul></section>'
+            f'<section class="panel"><h2>Script</h2><ol class="lines">{lines}</ol></section>')
+
+
+def skit_post_panel(job: Path, data: dict) -> str:
+    """A skit's video and downloads beside its title and description to copy, then its code-drawn thumbnail."""
+    thumb = job / "thumbnail.jpg"
+    cover = (f'<section class="panel cover"><div><img src="/files/{job.name}/thumbnail.jpg?v={thumb.stat().st_mtime_ns}"'
+             ' alt="Thumbnail" width="180" height="320"></div><div><h2>Thumbnail</h2><p class="hint">Drawn from the '
+             'skit\'s big words. Set it as the Short\'s thumbnail if you post by hand.</p><div class="actions">'
+             f'<a class="btn" href="/files/{job.name}/thumbnail.jpg" download="{p.slugify(data["title"])}-thumbnail.jpg">'
+             'Download thumbnail</a></div></div></section>') if thumb.exists() else ""
+    return (f'<section class="panel watch"><div>{video(job)}{downloads(job)}</div><div><h2>Ready to post</h2>'
+            f'{copy_label("title", "Title")}<input id="title" type="text" readonly value="{esc(data["title"])}">'
+            f'{checks(data["title"])}{copy_label("post", "Description")}'
+            f'<textarea id="post" readonly rows="8">{esc(p.caption(job))}</textarea>'
+            f'<p class="hint after">{best_time()}</p></div></section>{cover}')
+
+
+def upload_offer(job: Path, actions: list[str], work: list[str]) -> None:
+    """Upload to YouTube once the job's channel is connected; until then, how to connect it."""
+    ch = channels.job_channel(job)
+    if not token_path(ch).exists():
+        flag = "" if ch.key == channels.DEFAULT else f" --channel {ch.key}"
+        work.insert(0, '<p class="hint">Connect YouTube once to upload from here, on any device: on the '
+                       rf'PC run <b>.venv\Scripts\python uploader.py{flag}</b> (README step 9).</p>')
+    elif not (job / "youtube.txt").exists():
+        actions.insert(0, button(job, "youtube", "Upload to YouTube", "primary"))
+
+
 def ad_check(*texts: str) -> str:
     """Words that can cost the video its ads, from every text a viewer sees or hears; quiet when there are none."""
     found = p.ad_flags(" ".join(texts))
@@ -1345,7 +1445,15 @@ def job_page(job: Path) -> str:
             if runner.stalled(job):
                 actions.append(button(job, "retry", "Retry", "go"))
                 retry = True
-            if status == "drafted" and (job / "script.txt").exists():
+            if is_skit(job):  # Roommate Wars: runner makes it unattended from the topic; you watch, rework and post
+                if (job / "skit.json").exists():
+                    data = skit.load(job)
+                    work += [skit_post_panel(job, data) if (job / "video.mp4").exists() else "",
+                             skit_panels(job, data, rework=status == "rendered")]
+                if status == "rendered":
+                    actions[:0] = [button(job, "posted", "Mark posted", "go")]
+                    upload_offer(job, actions, work)
+            elif status == "drafted" and (job / "script.txt").exists():
                 script = read(job / "script.txt")
                 work.append(f'<form id="script" class="panel script" method="post" action="/job/{job.name}/approve_script">'
                             '<div class="script-head"><h2>Script</h2><p class="hint">Edit it freely. Approve sends it on '
@@ -1368,11 +1476,7 @@ def job_page(job: Path) -> str:
                          'if you like. The video updates when you press Re-render, once for all your changes.</p></div>',
                          scene_grid(job)]
                 actions[:0] = [button(job, "posted", "Mark posted", "go")]
-                if p.YOUTUBE_TOKEN.exists() and not (job / "youtube.txt").exists():
-                    actions.insert(0, button(job, "youtube", "Upload to YouTube", "primary"))
-                elif not p.YOUTUBE_TOKEN.exists():
-                    work.insert(0, '<p class="hint">Connect YouTube once to upload from here, on any device: on the '
-                                   r'PC run <b>.venv\Scripts\python uploader.py</b> (README step 9).</p>')
+                upload_offer(job, actions, work)
                 if stale:
                     line = "Your changes aren't in the video yet. Re-render it, then watch it again."
                     actions.insert(0, button(job, "rerender", "Re-render video", "primary"))
@@ -1397,7 +1501,7 @@ def job_page(job: Path) -> str:
     steps = "".join(f'<li class="done"><span>{s}</span></li>' if i < index else
                     f'<li class="now" aria-current="step"><span>{s}</span></li>' if i == index else
                     f"<li><span>{s}</span></li>" for i, s in enumerate(stages(job)))
-    kind = "Clips" if clips.is_clip(job) else "Story"
+    kind = kind_label(job)
     body = (f'<a class="back" href="/"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>All jobs</a>'
             f'<header class="job-head"><h1>{esc(title)}</h1><p class="meta">{kind} · {esc(job.name)}'
             + (f" · Topic score {score}%" if (score := p.viral(job)) is not None else "") + '</p></header>'
@@ -1473,6 +1577,8 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
         runner.start(runner.describe_post, job)  # Gemini takes seconds: the page shows it working
     if action == "rework" and form.get("part") in p.CHECK_PARTS:
         runner.start(runner.rework, job, form["part"])
+    if action == "rework_skit" and is_skit(job):  # Gemini rewrites it, then the voices and the Short are made again
+        runner.start(runner.rework_skit, job)
     if action == "drop":
         n = form.get("n", "")
         if n.isdecimal() and 1 <= int(n) <= len(clips.moments(job)):
@@ -1486,7 +1592,7 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
         runner.cancel(job)  # a running step stops at its next safe point
     if action in ("approve_script", "approve_images", "repick", "rerender", "revise_script"):
         runner.start(runner.advance, job)
-    if action == "youtube" and p.YOUTUBE_TOKEN.exists() and not (job / "youtube.txt").exists():
+    if action == "youtube" and token_path(channels.job_channel(job)).exists() and not (job / "youtube.txt").exists():
         runner.start(runner.upload_youtube, job)  # minutes for a big file: progress shows on the page
     if action in ("save_post", "thumbnail", "drop"):  # the phone copy follows every edit to what gets posted
         runner._phone_copy(job)
@@ -1524,6 +1630,11 @@ class Handler(BaseHTTPRequestHandler):
         public = path in ("/login", "/about", "/privacy") or path.startswith("/fonts/")
         if os.environ.get("DASHBOARD_PASSWORD") and not public and not signed_in(self.headers.get("Cookie", "")):
             return self.redirect("/login")  # with a password set, nothing else answers without a session
+        try:
+            picked = SimpleCookie(self.headers.get("Cookie", "")).get("channel")
+        except CookieError:
+            picked = None
+        _request.channel = channels.get(picked and picked.value)  # anything unknown: Lantern Tales
         try:
             method(path.split("/")[1:])
         except Exception as e:
@@ -1593,43 +1704,51 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(400)
             set_env("LOCAL_IMAGES", mode)
             self.redirect("/settings?images")
+        elif parts == ["channel"]:  # the header's switch: this device's channel, for home and its plans
+            key = self.form.get("key", "")
+            self.redirect("/", self.cookie(key, YEAR, "channel") if key in channels.CHANNELS else "")
         elif parts == ["new"]:
             topic = self.form.get("topic", "").strip()
             if not topic:
                 return self.redirect("/")
-            job = p.new_job(topic)
+            job = p.new_job(topic, channel=selected().key)
             runner.start(runner.advance, job)
             self.redirect(f"/job/{job.name}")
         elif parts == ["topics", "start"]:  # Start now: the next daily topic, without waiting for DAILY_TIME
-            if self.form.get("version") != fingerprint(read(runner.TOPICS)):  # the daily run took it meanwhile
+            topics = runner.topics_path(selected().key)
+            if self.form.get("version") != fingerprint(read(topics)):  # the daily run took it meanwhile
                 return self.redirect("/")
-            topic = runner.pop_topic()
+            topic = runner.pop_topic(topics)
             if not topic:
                 return self.redirect("/")
-            job = p.new_job(topic)
+            job = p.new_job(topic, channel=selected().key)
             runner.start(runner.advance, job)
             self.redirect(f"/job/{job.name}")
         elif parts == ["topics", "suggest"]:
-            if self.form.get("version") != fingerprint(read(runner.TOPICS)):  # a stale page, e.g. a double click
+            if self.form.get("version") != fingerprint(read(runner.topics_path(selected().key))):  # e.g. a double click
                 return self.send_html(home(), 409)
-            runner.suggest()  # the home page shows progress until the topics arrive
+            runner.suggest(channel=selected().key)  # the home page shows progress until the topics arrive
             self.redirect("/")
         elif parts == ["topics", "remove"]:  # a topic's trash button; a stale page could point at another topic
-            n, lines = self.form.get("n", ""), runner._lines(runner.TOPICS)
-            if self.form.get("version") == fingerprint(read(runner.TOPICS)) and n.isdecimal() and int(n) < len(lines):
+            topics = runner.topics_path(selected().key)
+            n, lines = self.form.get("n", ""), runner._lines(topics)
+            if self.form.get("version") == fingerprint(read(topics)) and n.isdecimal() and int(n) < len(lines):
                 del lines[int(n)]
-                runner.TOPICS.write_text("".join(l + "\n" for l in lines), encoding="utf-8")
+                topics.write_text("".join(l + "\n" for l in lines), encoding="utf-8")
             self.redirect("/#topics")
         elif parts == ["find"]:  # Find best: the typed theme, or the channel's niche when the box is empty
+            if selected().key != channels.DEFAULT:  # Lantern's Wikipedia search; skits have Suggest
+                return self.redirect("/")
             theme = " ".join(self.form.get("topic", "").split())[:120]
             runner.suggest(theme or read(runner.NICHE).strip() or p.DEFAULT_NICHE)
             self.redirect("/")
         elif parts == ["niche"]:  # the channel's niche; empty goes back to the default
-            niche = " ".join(self.form.get("niche", "").split())[:200]
+            niche, path = " ".join(self.form.get("niche", "").split())[:200], runner.niche_path(selected().key)
             if niche:
-                runner.NICHE.write_text(niche, encoding="utf-8")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(niche, encoding="utf-8")
             else:
-                runner.NICHE.unlink(missing_ok=True)
+                path.unlink(missing_ok=True)
             self.redirect("/")
         elif parts == ["jobs"]:  # Approve all, or Regenerate / Delete the ticked jobs: only the jobs the form names
             do = self.form.get("do")
@@ -1639,7 +1758,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif (do == "regen" and p.get_status(job) in ("done", "rejected") and not clips.is_clip(job)
                       and (topic := read(job / "topic.txt").strip())):
                     score = f" [{v}% viral]" if (v := p.viral(job)) is not None else ""  # the topic keeps its score
-                    runner.start(runner.advance, p.new_job(topic + score))  # the old job stays until you delete it
+                    # the old job stays until you delete it; the new one is on its channel
+                    runner.start(runner.advance, p.new_job(topic + score, channel=channels.job_channel(job).key))
                 elif do == "delete":
                     runner.delete(job)
             self.redirect("/")
@@ -1692,11 +1812,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def cookie(self, value: str, max_age: int) -> str:
-        """The session cookie: never readable by page scripts, and over the Funnel link only sent over HTTPS."""
+    def cookie(self, value: str, max_age: int, name: str = "sid") -> str:
+        """The session (or channel) cookie: never readable by page scripts, and over the Funnel link only sent over
+        HTTPS."""
         https = self.headers.get("Host") == public_host() or self.headers.get("X-Forwarded-Proto") == "https"
         secure = "; Secure" if https else ""
-        return f"sid={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}"
+        return f"{name}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}"
 
     def send_file(self, base: Path, rel: str) -> None:
         """Serve a file from inside base (a job folder) only, honouring one byte range for video."""
