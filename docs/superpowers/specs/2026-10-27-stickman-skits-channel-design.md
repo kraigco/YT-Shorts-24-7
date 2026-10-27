@@ -18,12 +18,14 @@ $0. Videos are uploaded only with the Upload to YouTube button, as now.
 - **Cast:** a fixed cast, like a show.
 - **Dashboard:** one app with a channel switch. Each video is tagged with its channel.
 - **Voice engine:** Claude chooses new free voices that suit the characters.
-- **Ending:** an in-character subscribe line, then a hard cut back to the opening line, so the Short replays.
+- **Ending:** a big reveal near the end, as the viewer's reward for staying. Then an in-character subscribe line, then a
+  hard cut back to the opening line, so the Short replays.
 - **Content rules for every channel** (the user's, relayed by the other session):
   - hook in the first 3 s;
   - keep viewers curious about what is being talked about;
   - the video shows and delivers exactly what is talked about;
-  - end with a subscribe ask, or a line that makes interested viewers subscribe.
+  - end with a subscribe ask, or a line that makes interested viewers subscribe;
+  - end on a big reveal that rewards viewers for staying (the user's, asked directly).
 
 ## One Short
 
@@ -47,10 +49,24 @@ $0. Videos are uploaded only with the Upload to YouTube button, as now.
   - **Curiosity:** the opening raises a question that the Short answers on screen: we see the prank happen, matching
     exactly what was talked about.
   - **Pattern interrupt every 2 to 3 s:** a cut, a face change or an action.
-- **Ending:** the punchline, then an in-character subscribe line ("Subscribe, or Jake pranks YOU next"), then a hard cut
-  back to the opening line.
+- **Story shape:**
+  1. the cold open, which teases the reveal without giving it away;
+  2. how it happened;
+  3. the escalation;
+  4. **the big reveal**;
+  5. the subscribe line;
+  6. the cut back to the opening.
+- **The big reveal** lands in the last quarter, as the reward for staying:
+  - what it can be: the twist the opening promised, such as who really pranked whom, the prank's full result shown at
+    last, or a prank back;
+  - the script marks it `"reveal": true` on one line;
+  - it gets the strongest treatment of the Short: a snap zoom on the reaction, a sound sting, a half-second freeze, and
+    the biggest caption.
+- **Ending:** right after the reveal, an in-character subscribe line ("Subscribe, or Jake pranks YOU next"), then a hard
+  cut back to the opening line.
 - **Viral checks** flag a script that breaks the rules. Each check offers Rework, like the Shorts checks:
   - a first line over 10 words, or a neutral first face;
+  - no reveal, a reveal before the last quarter, or an opening that already says what the reveal is;
   - no subscribe line;
   - a gap of more than 3 s with no cut, face change or action;
   - a length outside 30 to 60 s.
@@ -173,7 +189,7 @@ sessions agree who edits what. The new files can be written at any time.
 
 - **Unit tests:**
   - the script JSON is validated, and an unknown face or action falls back;
-  - each viral check fires on a script made to break it;
+  - each viral check fires on a script made to break it, including a missing, early or spoiled reveal;
   - the line timeline adds up to the audio length;
   - the mouth opens when the audio is loud;
   - a drawn character is pixel-identical on two renders;
