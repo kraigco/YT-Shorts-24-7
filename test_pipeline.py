@@ -371,14 +371,14 @@ def test_find_best_in_theme_ranks_by_lookups():
     orig = (pipeline.gemini, pipeline.wikipedia_titles, pipeline.pageviews)
     pipeline.gemini = lambda prompt, json_mode=False: (prompts.append(prompt), reply)[1]
     pipeline.wikipedia_titles = lambda titles: {w: f"{w} (canonical)" for w in titles}
-    pipeline.pageviews = lambda titles: (asked.append(titles), {"Aswang (canonical)": 99_999,
-                                                                "White Lady of Balete Drive (canonical)": 99})[1]
+    pipeline.pageviews = lambda titles: (asked.append(titles), {"Aswang (canonical)": (99_999, 1),
+                                                                "White Lady of Balete Drive (canonical)": (99, 0.5)})[1]
     try:
         got = suggest_topics([], theme="Filipino horror stories")
     finally:
         pipeline.gemini, pipeline.wikipedia_titles, pipeline.pageviews = orig
-    # half Gemini's guess, half real demand (20 points per tenfold monthly lookups: 100k = 100, 100 = 40);
-    # Tikbalang's lookups are unknown, so its guess stands
+    # half Gemini's guess, half real demand (20 points per tenfold monthly lookups: 100k = 100, 100 = 40, a falling
+    # story keeps its level's score); Tikbalang's lookups are unknown, so its guess stands
     assert got == ["Aswang: a shapeshifter that hunts at night [85% viral]",
                    "White Lady of Balete Drive: a ghost on a Manila road [60% viral]",
                    "Tikbalang: a horse-headed trickster [60% viral]"]
@@ -415,21 +415,58 @@ def test_pageviews():
         def __enter__(self): return self
         def __exit__(self, *a): pass
     seen = []
+    days = {"Tamam_Shud_case": [100] * 53 + [400] * 7,  # looked up 4x as much this week
+            "AC%2FDC": [100] * 58, "Empty": []}  # flat, the last two days not reported yet; no data at all
     def fake(req, timeout=None):
         seen.append(req)
-        if "Made_Up" in req.full_url:
+        name = req.full_url.split("/")[-4]
+        if name not in days:
             raise urllib.error.HTTPError(req.full_url, 404, "Not found", {}, None)
-        return Resp(json.dumps({"items": [{"views": 300}, {"views": 600}, {"views": 900}]}).encode())
+        return Resp(json.dumps({"items": [{"views": v} for v in days[name]]}).encode())
     orig = pipeline.urllib.request.urlopen
     pipeline.urllib.request.urlopen = fake
     try:
-        assert pipeline.pageviews(["Tamam Shud case", "Made Up", "AC/DC"], today=date(2026, 2, 15)) == {
-            "Tamam Shud case": 600, "AC/DC": 600}  # a failed lookup is left out, not fatal
+        assert pipeline.pageviews(["Tamam Shud case", "Made Up", "AC/DC", "Empty"], today=date(2026, 2, 15)) == {
+            "Tamam Shud case": (4050, 4), "AC/DC": (3000, 1)}  # (mean day x 30, rise); failed lookups left out
     finally:
         pipeline.urllib.request.urlopen = orig
     assert seen[0].full_url == ("https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/"
-                                "all-access/user/Tamam_Shud_case/monthly/2025110100/2026013100")  # last 3 full months
+                                "all-access/user/Tamam_Shud_case/daily/2025121700/2026021400")  # 60 days to yesterday
     assert "/AC%2FDC/" in seen[2].full_url and seen[0].get_header("User-agent")
+    # a story rising this week scores like its lookups times the rise (up to 4x); a falling one keeps its level
+    assert blend(50, 4050, 99) == blend(50, 4050, 4) == 67 > blend(50, 4050, 1) == blend(50, 4050, 0.5) == 61
+
+
+def test_suggest_topics_catches_rising_and_seasonal():
+    import pipeline, urllib.error
+    class Resp(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+    t = lambda topic, wiki: {"topic": topic, "wikipedia": wiki, "viral": 50}
+    reply = json.dumps([t("Flatwoods monster: a glowing giant in the hills", "Flatwoods monster"),
+                        t("Jersey Devil: a winged thing in the Pine Barrens", "Jersey Devil"),
+                        t("Mothman: red eyes over Point Pleasant", "Mothman")])
+    days = {"Flatwoods_monster": [135] * 60, "Mothman": [100] * 53 + [400] * 7}  # same level, Mothman spiking now
+    def fake(req, timeout=None):  # Jersey Devil's lookup fails
+        name = req.full_url.split("/")[-4]
+        if name not in days:
+            raise urllib.error.HTTPError(req.full_url, 503, "Busy", {}, None)
+        return Resp(json.dumps({"items": [{"views": v} for v in days[name]]}).encode())
+    prompts = []
+    orig = (pipeline.gemini, pipeline.wikipedia_titles, pipeline.urllib.request.urlopen)
+    pipeline.gemini = lambda prompt, json_mode=False: (prompts.append(prompt), reply)[1]
+    pipeline.wikipedia_titles = lambda titles: {w: w for w in titles}
+    pipeline.urllib.request.urlopen = fake
+    try:
+        got = suggest_topics([], today=date(2026, 10, 10))
+    finally:
+        pipeline.gemini, pipeline.wikipedia_titles, pipeline.urllib.request.urlopen = orig
+    assert got == ["Mothman: red eyes over Point Pleasant [67% viral]",
+                   "Flatwoods monster: a glowing giant in the hills [61% viral]",
+                   "Jersey Devil: a winged thing in the Pine Barrens [50% viral]"]  # no lookups: the guess stands
+    assert "Today is October 10, 2026" in prompts[0] and "next three weeks" in prompts[0] and "Halloween" in prompts[0]
+    assert "25-second narrated Shorts" in prompts[0] and "45-second" not in prompts[0]
+    assert "at least three surprising documented facts" in prompts[0]
 
 
 def test_suggest_topics_replaces_short_title():
