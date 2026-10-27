@@ -9,6 +9,10 @@ Needs client_secrets.json (README step 9). After mzu-2410z/yt-automation's uploa
 """
 import argparse
 import re
+import time
+import webbrowser
+import wsgiref.simple_server
+import wsgiref.util
 from pathlib import Path
 
 from google.auth.exceptions import RefreshError
@@ -82,13 +86,62 @@ def upload(job: Path, on_step=None) -> str:
     return url
 
 
+class Redirect:
+    """The local page Google's sign-in sends the browser back to. It keeps listening until that redirect (?code= or
+    ?error=) arrives and ignores anything else, such as the browser's speculative connections or its favicon request;
+    InstalledAppFlow.run_local_server gave up after the first connection of any kind."""
+
+    def __init__(self):
+        self.uri = ""
+        self.server = wsgiref.simple_server.make_server("127.0.0.1", 0, self.app, handler_class=_Quiet)
+        self.server.timeout = 1  # seconds per wait, so wait() can watch its deadline
+
+    def app(self, environ, start):
+        if re.search(r"(^|&)(code|error)=", environ.get("QUERY_STRING", "")):
+            self.uri = wsgiref.util.request_uri(environ)
+            start("200 OK", [("Content-Type", "text/plain; charset=utf-8")])
+            return ["Signed in. You can close this tab and go back to the terminal.".encode()]
+        start("404 Not Found", [("Content-Type", "text/plain")])
+        return [b""]
+
+    def wait(self, seconds: float) -> str:
+        """The redirect's full URI; TimeoutError if none came in `seconds`."""
+        deadline = time.monotonic() + seconds
+        try:
+            while not self.uri and time.monotonic() < deadline:
+                self.server.handle_request()
+        finally:
+            self.server.server_close()
+        if not self.uri:
+            raise TimeoutError(f"No sign-in arrived in {seconds:.0f} s; run this again.")
+        return self.uri
+
+
+class _Quiet(wsgiref.simple_server.WSGIRequestHandler):
+    def log_message(self, *args):  # no request lines in the terminal
+        pass
+
+
+def sign_in(minutes: float = 15) -> Credentials:
+    """Google's browser sign-in, waiting up to `minutes` for the user to finish it."""
+    redirect = Redirect()
+    flow = InstalledAppFlow.from_client_secrets_file(str(SECRETS), SCOPES)
+    flow.redirect_uri = f"http://127.0.0.1:{redirect.server.server_port}/"  # the address it listens on, not ::1
+    url, _ = flow.authorization_url(access_type="offline", prompt="consent")
+    print(f"Sign in on this PC (the link only works here):\n{url}", flush=True)
+    webbrowser.open(url)
+    # oauthlib refuses plain http; the redirect never leaves this PC, as in run_local_server
+    flow.fetch_token(authorization_response=redirect.wait(minutes * 60).replace("http://", "https://", 1))
+    return flow.credentials
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Sign in to one channel's YouTube account and save its token.")
     ap.add_argument("--channel", choices=list(channels.CHANNELS), default=channels.DEFAULT)
     ch = channels.get(ap.parse_args().channel)
     if not SECRETS.exists():
         raise SystemExit(f"Missing {SECRETS.name}: follow README step 9 first.")
-    creds = InstalledAppFlow.from_client_secrets_file(str(SECRETS), SCOPES).run_local_server(port=0)
+    creds = sign_in()
     token = channels.token_file(ch)
     token.parent.mkdir(parents=True, exist_ok=True)
     token.write_text(creds.to_json(), encoding="utf-8")

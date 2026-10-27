@@ -1,4 +1,4 @@
-import json, tempfile
+import json, socket, tempfile, threading, urllib.error, urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -86,6 +86,30 @@ def test_lantern_upload_unchanged():
         "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False, "containsSyntheticMedia": True}},
         ("media", "video.mp4", "video/mp4"))]
     assert yt.thumbs == []  # no thumbnail.jpg: none set
+
+
+def test_sign_in_waits_past_stray_connections():
+    # The browser opens a speculative connection and asks for a favicon before Google's redirect arrives;
+    # run_local_server gave up on the first of those ("Timed out waiting for response"), so the sign-in never saved.
+    redirect = uploader.Redirect()
+    port = redirect.server.server_port
+
+    def browser():
+        socket.create_connection(("127.0.0.1", port)).close()
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/favicon.ico", timeout=5)
+        except urllib.error.HTTPError:
+            pass
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/?state=s&code=abc&scope=x", timeout=5).read()
+
+    threading.Thread(target=browser, daemon=True).start()
+    uri = redirect.wait(10)
+    assert "code=abc" in uri and "state=s" in uri, uri
+    try:
+        uploader.Redirect().wait(1)
+        raise AssertionError("no redirect must time out")
+    except TimeoutError:
+        pass
 
 
 if __name__ == "__main__":
