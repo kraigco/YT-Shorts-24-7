@@ -109,26 +109,30 @@ def set_status(job: Path, status: str) -> None:
 # Each job's is in format.txt (none = "facts", like every Short before formats) and on its description's last line.
 FORMATS = {
     "facts": {"label": "3 facts", "shape": """\
-Shape: a hook, then exactly three facts, then the narrator's take, then a one-line ask to follow.
+Shape: a hook, then exactly three facts, then the narrator's take, then a one-line ask to subscribe.
 - Each fact is one short spoken sentence, introduced plainly so viewers can count them ("First,", "Second,",
-  "And third,"). Each one adds something new; save the strangest fact for last. No filler: every word earns its place."""},
+  "And third,"). Each adds a new clue to the hook's question; the third is the reveal: the strangest documented
+  fact, the one that answers the hook. No filler: every word earns its place."""},
     "story": {"label": "Story", "shape": """\
 Shape: a hook, then one documented encounter told in order as a single tense scene, then the narrator's take, then a
-one-line ask to follow.
+one-line ask to subscribe.
 - Tell the encounter in short spoken sentences, in the order it happened: who, where, and what they saw or heard.
-  Halfway through, the scene turns: the moment it stops being ordinary. No filler: every word earns its place."""},
+  Halfway through, the scene turns: the moment it stops being ordinary. The reveal is how that turn ended, its
+  strangest documented detail, the one that answers the hook. No filler: every word earns its place."""},
     "pov": {"label": "POV", "shape": """\
 Shape: a hook, then the viewer lives one documented sighting as its witness, then the narrator steps out of the
-scene for the take, then a one-line ask to follow.
+scene for the take, then a one-line ask to subscribe.
 - Tell the sighting in second person, present tense, as the witness reported it ("You're driving Route 62 at
-  midnight when..."); the real names and places still come in the first two sentences. No filler: every word
-  earns its place."""},
+  midnight when..."); the real names and places still come in the first two sentences. The reveal is what you
+  finally see, its strangest documented detail, the one that answers the hook. No filler: every word earns its
+  place."""},
     "theories": {"label": "Theories", "shape": """\
 Shape: a hook, then three explanations ranked from likeliest to wildest, then the narrator's take, then a one-line
-ask to follow.
+ask to subscribe.
 - Each explanation is one short spoken sentence, introduced plainly so viewers can count them ("The likeliest
-  answer:", "Stranger still:", "And the wildest:"). The take says which one the narrator believes. No filler:
-  every word earns its place."""},
+  answer:", "Stranger still:", "And the wildest:"). The reveal is the wildest one people really proposed, built on
+  the strangest documented detail, the one that answers the hook. The take says which one the narrator believes.
+  No filler: every word earns its place."""},
 }
 
 
@@ -146,23 +150,42 @@ It is the narration for a vertical short video for """ + AUDIENCE + """, about 2
 words, never more than 75.
 {format[shape]}
 - American English spelling and phrasing; US units (miles, feet, pounds, degrees Fahrenheit).
-- The first sentence is the hook: under 15 words, shaped as {hook}.
-  It names something concrete (a place, a number, an odd detail), never a vague tease, and leaves its question for
-  the rest of the script to answer, which must pay off what it promises.
-  Never open with a date, "Have you ever", "Imagine", "Stop scrolling" or "You won't believe".
+- The first sentence is the hook, all heard in the first 3 seconds: 8 words or fewer, shaped as {hook}. Viewers
+  see scene 1 while it is spoken, the creature or the story's strangest sight, so the hook is about that, with one
+  concrete documented detail (a number, a place, an odd detail), and opens one question the viewer wants answered;
+  never a vague tease or a claim the record can't back.
+  Never open with a date, "What is", "What was", "Who is", "Have you ever", "Imagine", "Watch out", "Lock your
+  doors", "Stop scrolling" or "You won't believe".
+- Keep that question open: every middle sentence adds a new documented clue, and none answers it before the reveal.
+  Never spend a sentence of the first half defining the creature or story ("The X is a legendary..."): the clues
+  show what it is.
+- About halfway, one re-hook line of 6 words or fewer may raise the question again with a new detail from this
+  story; never a stock line like "But wait" or "It gets worse". Skip it if it would break 75 words.
+- The reveal comes last before the take, the reward for staying to the end: the strangest documented detail, the
+  one that answers the hook's question (where the record has no answer, the likeliest explanation).
 - Name the place, person, ship or event in the first two sentences: viewers search for it by that name.
-- Stick to documented facts; say "legend says" or "some claim" for anything unproven. The topic's hook is only
-  a teaser: where it conflicts with the documented story, follow the documented story.
+- Stick to documented facts; say "legend says", "witnesses reported" or "some claim" for anything unproven. The
+  topic's hook is only a teaser: where it conflicts with the documented story, follow the documented story.
 - Plain narration only: no headings, emojis, scene directions or speaker labels.
 - No health, financial or legal advice.
 - Advertiser-friendly, so it earns full ads: state deaths and injuries plainly and briefly, never in graphic detail
   (no blood, bodies, wounds or how someone suffered); no profanity, sexual content, drugs, self-harm or cruelty;
   nothing that mocks a group of people.
-- Before the follow ask, one short line is the narrator's own take: what most people miss, or the likeliest
-  explanation, said plainly as opinion ("My guess?", "What gets me is"). It adds a point of view; never invent facts for it.
-- The last sentence asks viewers to follow, under 12 words, tied to the topic and worded fresh each time
-  (like "Follow for more American legends.").
+- After the reveal, one line of 10 words or fewer is the narrator's own take: an opinion that frames the reveal,
+  said plainly, in fresh words each time, never a stock opener like "What gets me is". It adds a point of view;
+  never invent facts for it, and never wave the story off as "just a myth".
+- The last sentence asks viewers to subscribe: under 12 words, with the word "Subscribe" (never "Follow"), and the
+  reason from this story: more legends like this creature, place or kind (like "Subscribe for more Ozark monsters."
+  or "Subscribe if you want more legends like this one."), worded fresh each time. Never promise what the channel
+  may not post: no part 2, "tomorrow", "tonight", "every day", next video, "coming soon" or "stay tuned".
 Return only the script text."""
+
+# Appended to SCRIPT_PROMPT when the story's article loads: Gemini states as fact only what the record says.
+SOURCE_NOTE = """
+
+Source, the story's Wikipedia article: state as fact only what it gives, and never contradict it; say "legend says"
+or "witnesses reported" for anything else. The hook, the clues and the reveal all come from it.
+{source}"""
 
 # The post's description, which YouTube search reads: long enough to carry the searched words, never stuffed with them.
 DESCRIPTION_RULES = """YouTube search reads it, so write 150 to 250 words in 3 or 4 short paragraphs of plain
@@ -174,9 +197,10 @@ DESCRIPTION_RULES = """YouTube search reads it, so write 150 to 250 words in 3 o
   viewers will want to answer in the comments"""
 
 TITLE_RULES = """a title under 40 characters, so the Shorts feed shows all of it, that names what people search for
-  (the creature, place, person or event) with a curiosity hook the video pays off, like a short question ("Does the
-  Mothman exist?") or "The legend of the Ningen"; no clickbait, all caps, emojis or hype words like amazing,
-  incredible, insane or shocking"""
+  (the creature, place, person or event) with a curiosity hook the script pays off: the hook's own question, the one
+  its reveal answers, or its strangest true detail, in fresh words (a short "why" or "what did" question about the
+  story, or its name with that detail); never a question the script leaves open; no clickbait, all caps, emojis or
+  hype words like amazing, incredible, insane or shocking"""
 
 # Background music moods and the stories each fits; tools/music.py makes the tracks, named <mood>_NN.mp3.
 MOODS = {"eerie": "horror, ghosts, curses, folklore creatures", "mystery": "vanishings and the unexplained",
@@ -373,14 +397,60 @@ def suggest_topics(avoid: list[str], n: int = 5, theme: str = "", niche: str = "
 # One picked at random per script: the same opening on every video reads as mass-produced, which YouTube's
 # inauthentic content policy demonetizes.
 HOOKS = ("an impossible-sounding true fact", "a precise number with its consequence",
-         "the question viewers would search", "a warning", 'a line that speaks to "you"',
+         'a "why" or "how" question about one strange detail from the record, which only the reveal answers',
+         'a line that speaks to "you" about the strangest thing witnesses saw',
          "the story's most unsettling moment, told mid-action as if it is happening now",
-         "what most people believe about it, then that the record says otherwise",
+         "a common belief about it, flatly contradicted in one line",
+         "its strangest documented feature, stated as plain fact",
          "one strange, concrete detail from a real report, before saying what it belongs to")
+MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d"
+# Openers that spend the first 3 seconds on nothing: a date, a "what is" the next line answers, a stock tease.
+WEAK_HOOK = re.compile(r"(?:(?:in|on|by|during|since|back in) (?:the \w+ of )?(?:" + MONTH + r"|\d{4}|the \d{4}s)|"
+                       + MONTH + r"|\d{4}[,:]|(?:what|who)(?:'s|’s| is| was| are| were)\b|have you ever|imagine\b|"
+                       r"watch out|lock your doors|stop scrolling|you won['’]t believe)", re.IGNORECASE)
+
+
+def source_text(topic: str) -> str:
+    """The plain text of the topic's Wikipedia article (the title before its ":"), about 6000 characters, so the
+    script states only what the record says; "" when it can't be had."""
+    title = VIRAL.sub("", topic).split(":", 1)[0].strip()
+    req = urllib.request.Request("https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode(
+        {"action": "query", "prop": "extracts", "explaintext": 1, "redirects": 1, "format": "json", "titles": title}),
+        headers={"User-Agent": "YT-Shorts-24-7/1.0 (local dashboard)"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            pages = json.load(resp)["query"]["pages"]
+        return next(iter(pages.values())).get("extract", "").strip()[:6000]
+    except Exception:  # offline, no such article: the brief's documented-facts rule still holds
+        return ""
+
+
+def script_brief(topic: str, fmt: str) -> str:
+    """SCRIPT_PROMPT with a random hook shape and, when it loads, the story's article as its source."""
+    source = source_text(topic)
+    return (SCRIPT_PROMPT.format(topic=topic, hook=random.choice(HOOKS), format=FORMATS[fmt])
+            + (SOURCE_NOTE.format(source=source) if source else ""))
+
+
+def script_fits(script: str) -> bool:
+    """60-75 words, a hook of 8 words or fewer that isn't a weak opener, and a subscribe line that ends it."""
+    s = re.split(r"(?<=[.!?])\s+", script.strip())
+    return (60 <= len(script.split()) <= 75 and len(s[0].split()) <= 8 and not WEAK_HOOK.match(s[0])
+            and asks_to_subscribe(s[-1]))
+
+
+def fitting_script(prompt: str, tries: int = 3) -> str:
+    """Gemini can't count words: asks again while the script breaks the length, hook or ending rule, and keeps the
+    last try when none fits (the viral checks then flag it)."""
+    for _ in range(tries):  # ponytail: blind retries, at most 2 extra free calls; say what broke if 3 aren't enough
+        script = gemini(prompt).strip()
+        if script_fits(script):
+            break
+    return script
 
 
 def write_script(topic: str, fmt: str = "facts") -> str:
-    return gemini(SCRIPT_PROMPT.format(topic=topic, hook=random.choice(HOOKS), format=FORMATS[fmt])).strip()
+    return fitting_script(script_brief(topic, fmt))
 
 
 def parse_scenes(raw: str) -> dict:
@@ -925,22 +995,32 @@ def viral(job: Path) -> int | None:
         return None
 
 
-CTA = re.compile(r"\b(follow|subscribe)\b", re.IGNORECASE)
+CTA = re.compile(r"\bsubscribe\b", re.IGNORECASE)  # YouTube's button says Subscribe; "follow" is other apps' word
+# An ask the channel may not keep: a follow-up or a schedule it never promised.
+PROMISE = re.compile(r"\b(?:part (?:2|two|ii)|tomorrow|tonight|every (?:day|week)|daily|next (?:video|part|time|week)|"
+                     r"coming soon|stay tuned)\b", re.IGNORECASE)
+
+
+def asks_to_subscribe(line: str) -> bool:
+    """The ending rule: under 12 words, says Subscribe and never Follow, promises nothing."""
+    return (bool(CTA.search(line)) and len(line.split()) < 12 and not PROMISE.search(line)
+            and not re.search(r"\bfollow", line, re.IGNORECASE))
+
+
 # What each viral check's Rework redoes, in viral_checks' order. Ad words go to the script: remaking from it
 # writes a new title and description too.
 CHECK_PARTS = ("script", "script", "description", "script", "script", "title", "script")
 
 
 def viral_checks(job: Path) -> list[tuple[bool, str]]:
-    """What a finished Short can be checked for before posting, (passed, message) each: a quick hook, the story's
-    name early in the script and in the description's first line, a length that suits Shorts, an ending that asks
-    to follow, the title checks, ad-safe words.
+    """What a finished Short can be checked for before posting, (passed, message) each: a hook heard within 3 s, the
+    story's name early in the script and in the description's first line, 60-75 words, an ending that asks to
+    subscribe, the title checks, ad-safe words.
     After youtube-agent-skill's hook rules (MIT)."""
     data = _scenes(job)
     text = narration_text(job)
     sentences = re.split(r"(?<=[.!?])\s+", text.strip())
-    hook = sentences[0].split()
-    weak = re.match(r"(have you ever|imagine|in \d{4}|on \w+ \d)", sentences[0], re.IGNORECASE)
+    hook, n = sentences[0].split(), len(text.split())
     name = (job / "topic.txt").read_text(encoding="utf-8").split(":", 1)[0] if (job / "topic.txt").exists() else ""
     words = {w for w in re.findall(r"[a-z']+", name.lower()) if len(w) > 3}
     early = set(re.findall(r"[a-z']+", " ".join(sentences[:2]).lower()))
@@ -949,19 +1029,36 @@ def viral_checks(job: Path) -> list[tuple[bool, str]]:
     try:
         seconds = wav_seconds(job / "narration.wav")
     except (OSError, EOFError, wave.Error):
-        seconds = len(text.split()) / 2.5  # narration runs about 150 words a minute
+        seconds = n / 2.5  # narration runs about 150 words a minute
+    hook_s = seconds * len(sentences[0]) / max(1, len(text))  # its share of the characters, unless Whisper timed it
+    try:  # render's words.json: one entry per narration word (a stale one, from other words, doesn't line up)
+        timed = json.loads((job / "words.json").read_text(encoding="utf-8"))
+        if len(timed) == n:
+            hook_s = float(timed[len(hook) - 1]["end"])
+    except (OSError, ValueError, TypeError, KeyError, IndexError):
+        pass
+    nm = re.sub(r"\s*\(.*\)", "", name).strip()
+    defines = re.compile(r"\b(?:is|was) an? (?:[\w-]+ ){0,2}?(?:legendary|mythical|folkloric|cryptid)\b"
+                         + (rf"|^(?:the )?{re.escape(nm)} (?:is|was) an?\b" if nm else ""), re.IGNORECASE)
+    first_half = [s for i, s in enumerate(sentences) if len(" ".join(sentences[:i]).split()) < n / 2]
+    quick = (len(hook) <= 8 and hook_s <= 3 and not WEAK_HOOK.match(sentences[0])
+             and not any(defines.search(s) for s in first_half))  # a definition answers the hook's question at once
+    asks = asks_to_subscribe(sentences[-1])
     titles = title_checks(data["title"])
     flags = ad_flags(" ".join([data["title"], data.get("caption", ""), text]))
-    return [(len(hook) <= 15 and not weak, f"Hook: {len(hook)} words, straight to the point" if len(hook) <= 15 and
-             not weak else f"Hook: {len(hook)} words; aim under 15, never open with a date, “Have you ever” or “Imagine”"),
+    return [(quick, f"Hook: {len(hook)} words, {hook_s:.1f} s, straight to the point" if quick else
+             f"Hook: {len(hook)} words, {hook_s:.1f} s; aim for 8 words or fewer, heard by 3 s, about what the first "
+             "image shows; never a date, a definition, “What is”, “Watch out”, “Have you ever” or “Imagine”"),
             (named, "Names the story early, so it shows up in search" if named else
              f"Say “{name.strip()}” in the first two sentences"),
             (found, "Description opens with the name people search" if found else
              f"Start the description with “{name.strip()}”: search reads its first line most"),
-            (20 <= seconds <= 35, f"Length: {seconds:.0f} s, short enough to watch twice" if 20 <= seconds <= 35
-             else f"Length: {seconds:.0f} s; aim for 20 to 35 s, like the cryptid Shorts that reach a million views"),
-            (bool(CTA.search(sentences[-1])), "Ends with a follow ask" if CTA.search(sentences[-1]) else
-             "No follow ask at the end: close with one short line asking to follow"),
+            (60 <= n <= 75, f"Length: {n} words, {seconds:.0f} s, short enough to watch twice" if 60 <= n <= 75 else
+             f"Length: {n} words, {seconds:.0f} s; aim for 60 to 75 words (24 to 30 s), like the cryptid Shorts that "
+             "reach a million views"),
+            (asks, "Ends with a subscribe ask" if asks else "No subscribe ask at the end: close with one line under 12 "
+             "words that says Subscribe (not Follow), with a reason from this story and no promise of a part 2 or a "
+             "date"),
             (all(ok for ok, _ in titles), "Title passes its checks" if all(ok for ok, _ in titles) else
              f"Title: {sum(ok for ok, _ in titles)} of {len(titles)} checks pass"),
             (not flags, "Ad-safe wording" if not flags else f"Words that limit ads: {', '.join(flags)}")]
@@ -1028,10 +1125,9 @@ def rework_script(job: Path) -> str:
     topic = (job / "topic.txt").read_text(encoding="utf-8") if (job / "topic.txt").exists() else post_title(job)
     fixes = "\n".join(f"- {msg}" for (ok, msg), part in zip(viral_checks(job), CHECK_PARTS)
                       if not ok and part == "script")
-    return gemini(f"Rewrite this script, keeping its story and facts, to fix these review notes:\n{fixes}\n\n"
-                  f"Script:\n{script}\n\nThe rewrite follows every rule of the original brief:\n"
-                  + SCRIPT_PROMPT.format(topic=topic, hook=random.choice(HOOKS),
-                                         format=FORMATS[job_format(job)])).strip()
+    return fitting_script(f"Rewrite this script, keeping its story and documented facts, to fix these review notes:\n"
+                          f"{fixes}\n\nScript:\n{script}\n\nThe rewrite follows every rule of the original brief:\n"
+                          + script_brief(topic, job_format(job)))
 
 
 def caption(job: Path) -> str:

@@ -149,6 +149,7 @@ def test_suggest_caches_for_the_day_and_never_caches_errors():
         assert analytics.suggest(vids, "US cryptids") == first and len(asked) == 1  # second load: from the cache
         assert first["topics"] == ["Bell Witch: a voice that cursed a Tennessee farm"]  # lines without a name dropped
         assert "Mothman: omen | 900 views" in asked[0] and "format: 3 facts" in asked[0] and "US cryptids" in asked[0]
+        assert "then a subscribe" in asked[0] and "3 facts, Story, POV, Theories" in asked[0]  # Shorts end on Subscribe
         analytics.suggest([], "US cryptids")  # other videos: a new key, so Gemini is asked again
         assert len(asked) == 2 and "no data yet" in asked[1]
     finally:
