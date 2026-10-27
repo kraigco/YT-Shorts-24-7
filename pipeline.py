@@ -791,9 +791,10 @@ def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -
         prompt = f"{style} {scenes[n - 1]['image_prompt']}"
         if creature and scenes[n - 1].get("shows_creature"):
             prompt += f" The creature, drawn exactly like this: {creature}"
-        for attempt in range(3):  # the safety filter flags some monster scenes: a new seed, then a gentler prompt
-            try:
-                data = source(prompt + (GENTLER if attempt == 2 else ""))
+        for attempt in range(3):  # the safety filter flags some monster scenes: a new seed, then this PC's model (no
+            try:                  # filter, the prompt as written), or on Cloudflare only a gentler prompt
+                data = (local_image(prompt) if attempt == 2 and mode != "cloud"
+                        else source(prompt + (GENTLER if attempt == 2 else "")))
                 break
             except Flagged as e:
                 if attempt == 2:

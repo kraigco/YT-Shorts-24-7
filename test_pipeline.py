@@ -855,9 +855,23 @@ def test_draw_uses_this_pc_when_the_user_is_here():
 
 def test_flagged_image_retries_then_softens():
     # A flagged image gets a new seed, then a gentler prompt; the job fails only if all three are flagged.
+    # With this PC allowed to draw, the third try is its model instead, with the prompt as written.
     import tempfile, pipeline as g
     d = Path(tempfile.mkdtemp())
     (d / "scenes.json").write_text(json.dumps({**GOOD, "scenes": GOOD["scenes"][:1]}))
+    mode, local, cf, drawn = os.environ.get("LOCAL_IMAGES"), g.local_image, g.cf_image, []
+    g.local_image = lambda prompt: drawn.append(prompt) or bytes([0x89]) + b"PNG local"
+    os.environ["LOCAL_IMAGES"] = "both"
+    try:
+        g.cf_image = lambda prompt, ref: (_ for _ in ()).throw(g.Flagged("flagged"))
+        g._cloud_out_until = 0.0
+        g.gen_images(d / "scenes.json", only={1})
+        assert len(drawn) == 1 and g.GENTLER not in drawn[0]
+    finally:
+        g.local_image, g.cf_image = local, cf
+        os.environ["LOCAL_IMAGES"] = "cloud"
+    for f in (d / "scenes").iterdir():
+        f.unlink()
     prompts, orig = [], g.cf_image
     def flag_twice(prompt, ref):
         prompts.append(prompt)
@@ -877,6 +891,8 @@ def test_flagged_image_retries_then_softens():
             assert "scene 1's image 3 times" in str(e) and len(prompts) == 3
     finally:
         g.cf_image = orig
+        if mode is None: os.environ.pop("LOCAL_IMAGES", None)
+        else: os.environ["LOCAL_IMAGES"] = mode
 
 
 def test_cancel_stops_drawing_on_this_pc_at_once():
