@@ -105,19 +105,27 @@ def test_viral_check_hook_and_end():
             return viral_checks(job)[i]
         assert check(FITS, 0) == (True, "Hook: 6 words, 2.7 s, straight to the point")
         timed = [{"word": w, "start": 0.4 * i, "end": 0.4 * i + 0.3} for i, w in enumerate(FITS.split())]
-        timed[5]["end"] = 3.4  # the hook's last word, as Whisper heard it
+        timed[5].update(start=2.1, end=3.1)  # Whisper stretches a sentence's last word into the pause after it
+        (job / "words.json").write_text(json.dumps(timed), encoding="utf-8")
+        assert check(FITS, 0) == (True, "Hook: 6 words, 2.6 s, straight to the point")  # its start + 0.5 s
+        timed[5].update(start=3.0, end=3.4)  # the hook's last word, as Whisper heard it
         (job / "words.json").write_text(json.dumps(timed), encoding="utf-8")
         ok, msg = check(FITS, 0)
-        assert not ok and msg.startswith("Hook: 6 words, 3.4 s; aim for 8 words or fewer, heard by 3 s"), msg
+        assert not ok and msg.startswith("Hook: 6 words, 3.4 s; aim for 7 words or fewer, heard by 3 s"), msg
         (job / "words.json").write_text(json.dumps(timed[:-1]), encoding="utf-8")  # stale: from other words
         assert check(FITS, 0)[0]
         for hook in ("What is the Flannan Isles mystery?", "In 1900, three keepers vanished.",
-                     "Watch out on the Flannan Isles.", "Three lighthouse keepers vanished in one night without a trace."):
+                     "Watch out on the Flannan Isles.", "Three lighthouse keepers vanished in one night without a trace.",
+                     "Three keepers vanished from Flannan Isles one night.",  # 8 words: past 3 s
+                     "Mt. St. Helens miners fought off nine-foot ape-men one July night."):  # 11, not "Mt."
             assert not check(FITS.replace("Three keepers vanished in one night.", hook), 0)[0], hook
+        assert check(FITS.replace("On the Flannan Isles, the lamp went cold.", "Flannan's lamp went cold."), 1)[0]
         assert not check(FITS.replace("the lamp went cold", "the lamp went cold. The Flannan Isles Lighthouse is "
                                       "a remote light"), 0)[0]  # a definition answers the hook at once
         assert not check(FITS.replace("word word word word", "Momo is a legendary beast", 1), 0)[0]
         assert check(FITS, 4) == (True, "Ends with a subscribe ask")
+        for end in ("Subscribe for more U.S. lighthouse mysteries.", "Subscribe to hear what followed them."):
+            assert check(FITS.replace("Subscribe for more lighthouse mysteries.", end), 4)[0], end
         for end in ("Follow for more lighthouse mysteries.", "Subscribe for part 2 tomorrow.",
                     "Subscribe and follow for more lighthouse mysteries.",
                     "Subscribe for more lighthouse mysteries from the cold and stormy North Atlantic sea."):
@@ -144,10 +152,14 @@ def test_rework_fixes_only_what_failed():
             assert rework_title(job) == "Mothman: The Red Eyes" == post_title(job)  # saved in place
             assert "Hype words read as clickbait: insane" in prompts[0] and "under 40 characters" in prompts[0]
             pipeline.gemini = lambda prompt, json_mode=False: prompts.append(prompt) or f" {FITS} "
-            assert rework_script(job) == FITS and len(prompts) == 2  # it fits: no retry
+            assert rework_script(job) == FITS and len(prompts) == 3  # it fits: no retry; then the fact check
+            assert (job / "source.txt").read_text(encoding="utf-8") == "Mothman article."  # kept for the remake
+            assert "Fact-check" in prompts[2] and "Mothman article." in prompts[2] and FITS in prompts[2]
+            (job / "source.txt").write_text("", encoding="utf-8")  # looked, none: no article, no fact check
+            assert rework_script(job) == FITS and len(prompts) == 4 and "Mothman article." not in prompts[3]
         finally:
             pipeline.gemini, pipeline.source_text = orig
-        for note in ("8 words or fewer", "Say “Mothman” in the first two sentences", "60-75 word", script,
+        for note in ("7 words or fewer", "Say “Mothman” in the first two sentences", "60-75 word", script,
                      "Mothman article."):  # the rewrite is grounded in the article too
             assert note in prompts[1], note
         assert "checks pass" not in prompts[1] and "description" not in prompts[1]  # only the script's own notes
@@ -1197,8 +1209,20 @@ def test_script_is_three_facts_and_a_subscribe_ask():
     # to subscribe (YouTube's button), never to follow, never promising a part 2.
     script = SCRIPT_PROMPT.format(topic="x", hook="a warning", format=FORMATS["facts"])
     assert "exactly three facts" in script and "asks viewers to subscribe" in script and "loops" not in script
-    assert "Follow for" not in script and "part 2" in script and "8 words or fewer" in script
+    assert "Follow for" not in script and "part 2" in script and "7 words or fewer" in script
     assert all("reveal" in f["shape"] for f in FORMATS.values())  # every format says where the reveal lands
+    assert "a story with no creature: its strangest sight" in script  # frame 1 shows the creature whole
+    assert "legends like this one." not in script  # a generic ending gets copied onto every video
+
+
+def test_reveals_reward_staying():
+    # Theories: the three explanations are clues, none an answer, so the hook's question stays open to the end.
+    # POV and Story: frame 1 already shows the creature, so the reveal is what it did or how it ended.
+    theories = FORMATS["theories"]["shape"]
+    assert "Skeptics say:" in theories and "likeliest answer" not in theories and "never as the answer" in theories
+    assert "leans toward" in theories and "likeliest-explanation fallback" in theories
+    for f in ("story", "pov"):
+        assert "action or outcome" in FORMATS[f]["shape"] and "never just its appearance" in FORMATS[f]["shape"]
 
 
 def test_script_hooks_vary():
@@ -1215,19 +1239,30 @@ def test_script_hooks_vary():
     assert {h for h in pipeline.HOOKS for s in seen if f"shaped as {h}." in s} == set(pipeline.HOOKS)
     for h in pipeline.HOOKS:  # no shape leads Gemini to a banned opener
         assert not re.search(r"\b(warning|search|what is|imagine)\b", h, re.IGNORECASE), h
+    assert "a common belief about it, contradicted by one documented fact" in pipeline.HOOKS  # never "it's real"
 
 
 def test_script_fits_and_retries():
-    # Gemini can't count words: a script past 75 words, a hook past 8 words or a weak opener, or a bad last line is
+    # Gemini can't count words: a script past 75 words, a hook past 7 words or a weak opener, or a bad last line is
     # asked for again, at most 3 times in all; the last try is kept when none fits.
     import pipeline
     assert script_fits(FITS)
     hook, end = "Three keepers vanished in one night.", "Subscribe for more lighthouse mysteries."
     for bad in (FITS + " word" * 12, FITS.replace("word word ", "", 3),
                 FITS.replace(hook, "Three lighthouse keepers vanished in one night without trace."),
+                FITS.replace(hook, "Three keepers vanished from Flannan Isles one night."),
+                FITS.replace(hook, "Mt. St. Helens miners fought off nine-foot ape-men one July night."),
                 FITS.replace(hook, "What is the Flannan Isles mystery?"), FITS.replace(hook, "In 1900, keepers vanished."),
+                FITS.replace(hook, "On Sept. 12 three keepers vanished."),
                 FITS.replace(end, "Follow for more lighthouse mysteries."), FITS.replace(end, "Subscribe for part 2.")):
         assert not script_fits(bad), bad
+    for good in (FITS.replace(hook, "Maybe 7 feet tall, it hissed."),  # "Maybe 7", "Marked 3": no dates
+                 FITS.replace(hook, "Marked 3 times, it returned."),
+                 FITS.replace(end, "Subscribe for more U.S. lighthouse mysteries."),
+                 FITS.replace(end, "Subscribe to hear what followed them.")):
+        assert script_fits(good), good
+    assert split_sentences(" The U.S. Navy saw it.  Dr. Lee and John F. Kennedy agreed! Why? ") == [
+        "The U.S. Navy saw it.", "Dr. Lee and John F. Kennedy agreed!", "Why?"]
     replies, orig = ["Too short. Subscribe.", FITS, "never asked"], pipeline.gemini
     pipeline.gemini = lambda prompt, json_mode=False: replies.pop(0)
     try:
@@ -1254,9 +1289,14 @@ def test_script_is_grounded_in_its_article():
         assert text.startswith("Bill Bartlett saw it.") and len(text) == 6000
         url = seen[0].full_url
         assert "titles=Dover+Demon&" in url + "&" and "prop=extracts" in url and "explaintext=1" in url
+        assert "ppprop=disambiguation" in url and "pageprops" in url
         assert seen[0].get_header("User-agent")
-        assert pipeline.write_script("Dover Demon: eyes on a stone wall") == FITS
-        assert "Wikipedia article: state as fact only what it gives" in seen[-1] and "Bill Bartlett saw it." in seen[-1]
+        assert pipeline.write_script("Dover Demon: eyes on a stone wall") == FITS  # the fact check's bad JSON: kept
+        assert "Wikipedia article: state as fact only what it gives" in seen[-2] and "Bill Bartlett saw it." in seen[-2]
+        assert "Fact-check" in seen[-1]
+        reply["query"]["pages"] = {"5": {"title": "Champ", "extract": "Champ or The Champ may refer to: a mascot",
+                                         "pageprops": {"disambiguation": ""}}}
+        assert pipeline.source_text("Champ: the Lake Champlain monster") == ""  # a list of other pages, no story
         reply["query"]["pages"] = {"-1": {"title": "Made Up", "missing": ""}}
         assert pipeline.source_text("Made Up: a hook") == ""
         pipeline.urllib.request.urlopen = lambda req, timeout=None: (_ for _ in ()).throw(OSError("offline"))
@@ -1264,6 +1304,55 @@ def test_script_is_grounded_in_its_article():
         assert pipeline.write_script("Dover Demon") == FITS and "Wikipedia" not in seen[-1]
     finally:
         pipeline.urllib.request.urlopen, pipeline.gemini = orig
+
+
+def test_script_is_fact_checked():
+    # A real remake: with the article in the brief, Gemini still wrote "Ten people" (the article names seven) and
+    # "investigators concluded" (one investigator suggested it may have been). A second pass checks every claim
+    # against the article; an error in that optional pass keeps the script as written.
+    import pipeline
+    article = ("On September 12, 1952, Edward and Fred May, Tommy Hyer, Kathleen May, Neil Nunley, Ronnie Shaver and "
+               "Eugene Lemon saw it. In 2000 the investigator Joe Nickell suggested it may have been a barn owl.")
+    made = ("Ten people fled a giant in Flatwoods. First, witnesses in West Virginia reported a bright light crossing "
+            "the sky in 1952. Second, a search party found a man-like figure with a red face and a pointed hood. And "
+            "third, investigators concluded the terrifying giant was actually a startled barn owl perched in a tree. "
+            "An ordinary bird caused extraordinary panic. Subscribe for more West Virginia legends.")
+    checked = made.replace("Ten people", "Seven people").replace("investigators concluded the terrifying giant was "
+                                                                 "actually", "one investigator suggested the giant may be")
+    long = checked.replace("a giant", "a ten-foot giant")  # an 8-word hook
+    problems = [{"claim": "Ten people", "fix": "The article names seven"}]
+    found = lambda script: json.dumps({"problems": problems, "script": script})  # noqa: E731
+    seen, orig = [], pipeline.gemini
+
+    def stub(*replies):
+        it = iter(replies)
+        seen.clear()
+
+        def gemini(prompt, json_mode=False):
+            seen.append(prompt)
+            r = next(it)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        pipeline.gemini = gemini
+    try:
+        assert script_fits(made) and script_fits(checked) and not script_fits(long)
+        stub(made, found(checked))
+        assert pipeline.write_script("Flatwoods Monster: a giant", "facts", article) == checked and len(seen) == 2
+        assert "Fact-check" in seen[1] and article in seen[1] and made in seen[1]
+        for broken in (QuotaError("quota"), RuntimeError("down"), "not json", '{"problems": [], "script": ""}'):
+            stub(made, broken)
+            assert pipeline.write_script("Flatwoods Monster", "facts", article) == made, broken  # never blocks
+        stub(made, found(long), checked)  # the fix broke the hook: one more try, with the problems as notes
+        assert pipeline.write_script("Flatwoods Monster", "facts", article) == checked and len(seen) == 3
+        assert '"Ten people"' in seen[2] and long in seen[2]
+        for refit in (made, RuntimeError("down"), long + " word" * 12):  # brings "Ten people" back, fails, breaks
+            stub(made, found(long), refit)
+            assert pipeline.write_script("Flatwoods Monster", "facts", article) == long, refit  # facts over fit
+        stub(made)
+        assert pipeline.write_script("Flatwoods Monster", "facts", "") == made and len(seen) == 1  # no article
+    finally:
+        pipeline.gemini = orig
 
 
 def test_script_follows_its_format():
