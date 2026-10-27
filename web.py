@@ -835,7 +835,7 @@ def fingerprint(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-RENDER_SECONDS = 30  # the zoom clips and the join, before the whooshes: about half a minute on this PC
+RENDER_SECONDS = 40  # Whisper, the zoom clips and the join, before the whooshes: about 40 s on this PC
 
 
 def progress(job: Path) -> int | None:
@@ -854,7 +854,7 @@ def progress(job: Path) -> int | None:
         return 15 + 45 * min(len(p.scene_images(job)), total) // total
     if status == "images_ok":
         step = current_step(job)
-        for words, pct in (("Burning", 95), ("Whisper", 90), ("whoosh", 87)):
+        for words, pct in (("Burning", 95), ("whoosh", 87)):  # Whisper now runs first, inside the timed part
             if words in step:
                 return pct
         elapsed = time.time() - (job / "status").stat().st_mtime  # status turned images_ok as the render began
