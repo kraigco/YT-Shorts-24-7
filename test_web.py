@@ -264,6 +264,8 @@ def test_analytics_page():
             page = call("GET", "/analytics")[1].decode()
             assert 'href="/analytics"' in page and "9,500" in page and "Name the creature first" in page
             assert page.index("New one") < page.index("Old &lt;hit&gt;")  # best views a day first, escaped
+            assert ">1.1x</span>" in page and "41.7 VPH" in page and "outlier" not in page  # vs the median, 950
+            assert "3.0x outlier" in web.outlier(3.0) and "hot" in web.outlier(2.0)
             resp, _ = call("POST", "/analytics/topics", {"topic0": ideas["topics"][0], "topic1": ideas["topics"][1]})
             assert resp.status == 303
             assert runner.TOPICS.read_text(encoding="utf-8") == "Bigfoot: already queued\nWendigo: hunger\n"

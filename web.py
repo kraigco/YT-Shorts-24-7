@@ -14,6 +14,7 @@ import mimetypes
 import os
 import re
 import secrets
+import statistics
 import sys
 import threading
 import time
@@ -313,6 +314,9 @@ h2 + .hint { margin-top: 4px; }
 .bar i { display: block; height: 100%; border-radius: 5px; background: var(--green); transform-origin: left;
          animation: grow 0.9s cubic-bezier(0.16, 1, 0.3, 1) both; animation-delay: calc(var(--n, 0) * 80ms); }
 .nums { font-size: 13px; color: var(--muted); }
+.title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.x { padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line-strong); font: 500 12px var(--mono); color: var(--muted); white-space: nowrap; }
+.x.hot { border-color: var(--green); color: var(--green); }
 .nums b { font: 500 14px var(--mono); color: var(--text); }
 @keyframes grow { from { transform: scaleX(0.02); } }
 @keyframes walk { from { left: 0; } }
@@ -541,6 +545,14 @@ def short_count(n: int) -> str:
     return f"{n // 1_000_000}M" if n >= 1_000_000 else f"{n // 1_000}K" if n >= 1_000 else str(n)
 
 
+def outlier(x: float) -> str:
+    """The outlier score: views a day against the channel's usual (median) Short. 2x and up is an outlier: the
+    topic, title or hook to repeat."""
+    hot = x >= 2
+    return (f'<span class="x{" hot" if hot else ""}" title="{x:.1f} times your usual Short\'s views a day">'
+            f'{x:.1f}x{" outlier" if hot else ""}</span>')
+
+
 def analytics_page() -> str:
     """The channel in one sentence, its road to 10M Shorts views on a log scale (each step ten times the last, so
     early progress shows), each Short's views a day as a bar, best first, and Gemini's ideas for what to make next,
@@ -563,11 +575,13 @@ def analytics_page() -> str:
                 f'<p class="hint">Next stop: {goal:,} views. Shorts start earning once a channel has 10 million views '
                 'in 90 days and 1,000 subscribers; each mark on this road is ten times the one before.</p></section>')
         top = max(v["per_day"] for v in vids) or 1
+        usual = statistics.median(v["per_day"] for v in vids) or 1  # the outlier score's yardstick, as vidIQ's
         rows = "".join(
-            f'<li style="--n:{n}"><a href="{esc(v["url"])}" target="_blank" rel="noopener">{esc(v["title"])}</a>'
+            f'<li style="--n:{n}"><span class="title-row"><a href="{esc(v["url"])}" target="_blank" rel="noopener">'
+            f'{esc(v["title"])}</a>{outlier(v["per_day"] / usual) if len(vids) > 1 else ""}</span>'
             f'<span class="bar" aria-hidden="true"><i style="width:{max(v["per_day"] / top, 0.02):.0%}"></i></span>'
-            f'<span class="nums"><b>{v["per_day"]:,.0f}</b> a day · {v["views"]:,} views · {v["likes"]:,} likes · '
-            f'{v["published"].astimezone():%b %d}</span></li>'
+            f'<span class="nums"><b>{v["per_day"]:,.0f}</b> a day · {v["per_day"] / 24:,.1f} VPH · {v["views"]:,} views'
+            f' · {v["likes"]:,} likes · {v["published"].astimezone():%b %d}</span></li>'
             for n, v in enumerate(sorted(vids, key=lambda v: -v["per_day"])))
         stats = (f'<p class="lead">{lead}</p>{road}<section class="panel"><h2>Each Short, by views a day</h2>'
                  f'<ol class="bars">{rows}</ol><p class="hint">Views a day is views since posting, per day, so new and '
