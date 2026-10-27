@@ -196,8 +196,9 @@ in the dark, seen from behind a person, or just the place. A story with no creat
 sight the same way (still within the rules above).
 Image models don't know legends by name: whenever the creature appears, describe its body as the eyewitness accounts
 do, in plain physical words (height, build, head or no head, eyes, wings, skin or fur, color, how it stands), the
-same way in every scene it appears in. It must never look like a cat, dog, owl or other ordinary animal, or cute,
-unless the accounts say so.
+same way in every scene it appears in. Give its head the shape the accounts give (a wolf's head with pointed ears and
+a long snout for a dogman or werewolf), never a human face unless they say so. It must never look like a cat, dog,
+owl or other ordinary animal, or cute, cartoonish or comic, unless the accounts say so.
 Also write, all in American English for """ + AUDIENCE + """:
 - """ + TITLE_RULES + """;
 - a caption: the post's description. """ + DESCRIPTION_RULES + """;
