@@ -13,6 +13,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
+import analytics
 import clips
 import pipeline as p
 from pipeline import gen_images
@@ -148,6 +149,18 @@ def _promote(job: Path, old: str, new: str) -> bool:
     return True
 
 
+def _pick_format() -> str:
+    """A new script's format, by the channel's views (analytics.pick_format). Pending are this PC's jobs not yet
+    posted, which on GitHub includes the weekly batch's earlier jobs this run, so its 7 don't all try one format.
+    Analytics never stops a script: any failure is "facts"."""
+    try:
+        pending = [p.job_format(j) for j in jobs()
+                   if (j / "format.txt").exists() and p.get_status(j) not in ("done", "rejected")]
+        return analytics.pick_format(analytics.videos(), pending=pending)
+    except Exception:
+        return "facts"
+
+
 def advance(job: Path) -> None:
     """Run steps until the job is finished or needs a human; script and images approve themselves.
     Blocks; use start() from request handlers."""
@@ -165,7 +178,9 @@ def advance(job: Path) -> None:
             if action == "await_script":
                 if not (job / "script.txt").exists():
                     say("Writing script with Gemini…")
-                    script = p.write_script((job / "topic.txt").read_text(encoding="utf-8"))
+                    if not (job / "format.txt").exists():
+                        (job / "format.txt").write_text(_pick_format(), encoding="utf-8")
+                    script = p.write_script((job / "topic.txt").read_text(encoding="utf-8"), p.job_format(job))
                     (job / "script.txt").write_text(script, encoding="utf-8")
                 log(job, "Script ready")
                 if not _promote(job, "drafted", "script_ok"):

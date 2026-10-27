@@ -5,11 +5,13 @@ The feed lists the latest 15 uploads. A channel with no public video yet answers
 """
 import json
 import os
+import random
 import re
+import statistics
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pipeline as p
 
@@ -39,8 +41,9 @@ def _fetch(channel: str) -> bytes | None:
 
 
 def videos(channel_id: str | None = None, now: datetime | None = None) -> list[dict]:
-    """The channel's latest Shorts, newest first: id, title, url, published (UTC), views, likes and per_day (views a
-    day since posting, the fair way to compare old and new). [] when the feed is unavailable or no channel is set."""
+    """The channel's latest Shorts, newest first: id, title, url, published (UTC), views, likes, per_day (views a
+    day since posting, the fair way to compare old and new) and format (a pipeline.FORMATS name, from the
+    description's last line). [] when the feed is unavailable or no channel is set."""
     channel = channel_id or configured_channel()
     body = _fetch(channel) if channel else None
     try:
@@ -50,6 +53,7 @@ def videos(channel_id: str | None = None, now: datetime | None = None) -> list[d
     if root is None:
         return []
     now = now or datetime.now(timezone.utc)
+    labels = {f"Format: {f['label']}": name for name, f in p.FORMATS.items()}
     out = []
     for entry in root.findall("a:entry", NS):
         try:
@@ -59,9 +63,11 @@ def videos(channel_id: str | None = None, now: datetime | None = None) -> list[d
             rating = entry.find("media:group/media:community/media:starRating", NS)
             views = int(stats.get("views", 0)) if stats is not None else 0
             days = max((now - published).total_seconds() / 86400, 1 / 24)
+            last = (entry.findtext("media:group/media:description", "", NS).strip().splitlines() or [""])[-1].strip()
             out.append({"id": vid, "title": entry.findtext("a:title", "", NS), "url": f"https://youtube.com/shorts/{vid}",
                         "published": published, "views": views,
-                        "likes": int(rating.get("count", 0)) if rating is not None else 0, "per_day": views / days})
+                        "likes": int(rating.get("count", 0)) if rating is not None else 0, "per_day": views / days,
+                        "format": labels.get(last, "facts")})  # every Short before formats was 3 facts
         except (TypeError, ValueError):  # a malformed entry is skipped, not the whole feed
             continue
     return sorted(out, key=lambda v: v["published"], reverse=True)
@@ -74,12 +80,42 @@ def summary(vids: list[dict]) -> dict:
             "best": max(vids, key=lambda v: v["per_day"], default=None)}
 
 
+def format_scores(vids: list[dict], now: datetime | None = None) -> list[dict]:
+    """Each format in FORMATS order: format, label, count of scored Shorts and their median views a day (None with
+    none). Only Shorts at least 3 days old are scored: younger ones are still in their first push."""
+    # ponytail: per_day favours younger Shorts (views slow down with age); the upgrade is each Short's views at a
+    # fixed age, from history()/at()
+    now = now or datetime.now(timezone.utc)
+    old = [v for v in vids if now - v["published"] >= timedelta(days=3)]
+    out = []
+    for name, f in p.FORMATS.items():
+        days = [v["per_day"] for v in old if v.get("format", "facts") == name]
+        out.append({"format": name, "label": f["label"], "count": len(days),
+                    "median": statistics.median(days) if days else None})
+    return out
+
+
+def pick_format(vids: list[dict], pending: list[str] | tuple = (), rng=random) -> str:
+    """The format for the next script. Each gets 3 Shorts first (scored plus pending: made, not yet scored), fewest
+    first; then the best median, but 1 time in 4 a random other one, so a flat channel keeps testing."""
+    scores = format_scores(vids)
+    tried = {s["format"]: s["count"] + pending.count(s["format"]) for s in scores}
+    fewest = min(tried, key=tried.get)  # ties: the first in FORMATS order
+    if tried[fewest] < 3:
+        return fewest
+    best = max((s for s in scores if s["median"] is not None), key=lambda s: s["median"], default={"format": fewest})
+    if rng.random() < 0.25:
+        return rng.choice([f for f in p.FORMATS if f != best["format"]])
+    return best["format"]
+
+
 SUGGEST_PROMPT = """You coach a YouTube Shorts channel for """ + p.AUDIENCE + """, in this niche: {niche}.
-Its Shorts are short "3 facts" stories: a hook, three documented facts, the narrator's own take, then a follow ask.
+Its Shorts are short stories in one of these formats: """ + ", ".join(f["label"] for f in p.FORMATS.values()) + """.
+Each has a hook, the narrator's own take, then a follow ask. The channel tests the formats against each other.
 Its latest Shorts, newest first (views a day compares old and new fairly):
 {table}
 Write, in plain American English:
-- "tips": 3 to 5 tips on what is working and what to change in the next Shorts (hooks, titles, topics, length),
+- "tips": 3 to 5 tips on what is working and what to change in the next Shorts (hooks, titles, topics, formats, length),
   each under 25 words, grounded in the numbers above{no_data};
 - "topics": 5 new stories in the niche that fit what is working, each one line shaped exactly like
   "Name: one-line hook", where the name is what people search (the creature, place, person or event), under 90
@@ -103,7 +139,8 @@ def suggest(vids: list[dict], niche: str) -> dict:
         pass
     now = datetime.now(timezone.utc)
     table = "\n".join(f"- {v['title']} | {v['views']} views | {v['likes']} likes | {v['per_day']:.0f} views a day | "
-                      f"{(now - v['published']).days} days old" for v in vids) or "- (none yet: no public Short)"
+                      f"{(now - v['published']).days} days old | format: {p.FORMATS[v.get('format', 'facts')]['label']}"
+                      for v in vids) or "- (none yet: no public Short)"
     no_data = "; with no data yet, say so in the first tip and give general advice for the niche" if not vids else ""
     try:
         raw = p.gemini(SUGGEST_PROMPT.format(niche=niche.strip().rstrip(".") or p.DEFAULT_NICHE, table=table,

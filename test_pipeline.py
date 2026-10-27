@@ -308,9 +308,9 @@ def test_music_credit_in_caption():
         os.environ["MPT_HOME"] = d
         try:
             assert music_credit(job) == line  # CC BY: the license asks for this line wherever it is posted
-            assert caption(job) == f"Cap.\n\n#a #b\n\n{CREDIT}\n{line}"
+            assert caption(job) == f"Cap.\n\n#a #b\n\n{CREDIT}\n{line}\nFormat: 3 facts"
             (bgm / "credits.json").unlink()
-            assert music_credit(job) == "" and caption(job).endswith(CREDIT)  # our own music needs no credit
+            assert music_credit(job) == "" and caption(job).endswith(f"{CREDIT}\nFormat: 3 facts")  # own music: no credit
         finally:
             os.environ.pop("MPT_HOME") if orig is None else os.environ.__setitem__("MPT_HOME", orig)
 
@@ -322,10 +322,17 @@ def test_caption():
         os.environ["MPT_HOME"] = home  # no music, so no music credit
         (Path(d) / "scenes.json").write_text(json.dumps(GOOD))
         c = caption(Path(d))  # older jobs have no caption line: the title stands in
-        assert c.startswith("T\n\n#a #b") and c.endswith("Voice: Kyutai Pocket TTS (CC-BY-4.0)")
+        assert c.startswith("T\n\n#a #b") and c.endswith("Voice: Kyutai Pocket TTS (CC-BY-4.0)\nFormat: 3 facts")
         (Path(d) / "scenes.json").write_text(json.dumps({**GOOD, "caption": "Three men vanished. Nobody knows why."}))
-        assert caption(Path(d)) == f"Three men vanished. Nobody knows why.\n\n#a #b\n\n{CREDIT}"
+        assert caption(Path(d)) == f"Three men vanished. Nobody knows why.\n\n#a #b\n\n{CREDIT}\nFormat: 3 facts"
         assert post_title(Path(d)) == "T"
+        # The format is always the last line, so analytics reads it back from YouTube's feed; a typed one is kept.
+        (Path(d) / "format.txt").write_text("pov", encoding="utf-8")
+        assert caption(Path(d)).endswith(f"{CREDIT}\nFormat: POV")
+        (Path(d) / "scenes.json").write_text(json.dumps({**GOOD, "description": "Typed.\n\n#a"}))
+        assert caption(Path(d)) == "Typed.\n\n#a\nFormat: POV"
+        (Path(d) / "scenes.json").write_text(json.dumps({**GOOD, "description": "Typed.\nFormat: Story"}))
+        assert caption(Path(d)) == "Typed.\nFormat: Story"
         os.environ.pop("MPT_HOME") if orig is None else os.environ.__setitem__("MPT_HOME", orig)
     assert parse_scenes(json.dumps({**GOOD, "caption": " Hook. "}))["caption"] == "Hook."
     assert parse_scenes(json.dumps({**GOOD, "caption": 5}))["caption"] == ""
@@ -905,14 +912,14 @@ def test_title_checks():
 
 def test_prompts_target_tier1_viewers():
     # US/tier-1 viewers earn the highest ad rates: every prompt that writes viewer-facing text aims at them.
-    script = SCRIPT_PROMPT.format(topic="x", hook="h")
+    script = SCRIPT_PROMPT.format(topic="x", hook="h", format=FORMATS["facts"])
     assert "American English" in script and "United States" in script
     assert "United States" in TOPICS_PROMPT and "United States" in SCENES_PROMPT
 
 
 def test_prompts_keep_ads_on():
     # Graphic detail, profanity and the like cost a video its ads (advertiser-friendly guidelines).
-    script = SCRIPT_PROMPT.format(topic="x", hook="a warning")
+    script = SCRIPT_PROMPT.format(topic="x", hook="a warning", format=FORMATS["facts"])
     assert "graphic detail" in script and "profanity" in script and "shaped as a warning" in script
     assert "gore" in SCENES_PROMPT and "logos" in SCENES_PROMPT and "suicide" in TOPICS_PROMPT
 
@@ -941,14 +948,14 @@ def test_scenes_carry_thumbnail_words():
 
 def test_prompts_add_commentary_and_an_opening_frame():
     # Commentary has to add value, not just retell (reused/inauthentic content); scene 1 is what viewers see first.
-    script = SCRIPT_PROMPT.format(topic="x", hook="a warning")
+    script = SCRIPT_PROMPT.format(topic="x", hook="a warning", format=FORMATS["facts"])
     assert "own take" in script and "never invent" in script
     assert "Scene 1" in SCENES_PROMPT and "opening frame" in SCENES_PROMPT
 
 
 def test_script_is_three_facts_and_a_follow_ask():
     # The list format: hook, three countable facts, the narrator's take, then one line asking to follow.
-    script = SCRIPT_PROMPT.format(topic="x", hook="a warning")
+    script = SCRIPT_PROMPT.format(topic="x", hook="a warning", format=FORMATS["facts"])
     assert "exactly three facts" in script and "asks viewers to follow" in script and "loops" not in script
 
 
@@ -963,6 +970,22 @@ def test_script_hooks_vary():
     finally:
         pipeline.gemini = orig
     assert {h for h in pipeline.HOOKS for s in seen if f"shaped as {h}." in s} == set(pipeline.HOOKS)
+
+
+def test_script_follows_its_format():
+    # Each format swaps in its own shape; every other rule (length, hook, take, follow ask) stays.
+    import pipeline
+    seen, orig = [], pipeline.gemini
+    pipeline.gemini = lambda prompt, json_mode=False: seen.append(prompt) or "Story."
+    try:
+        for name in pipeline.FORMATS:
+            pipeline.write_script("x", name)
+    finally:
+        pipeline.gemini = orig
+    for prompt, f in zip(seen, pipeline.FORMATS.values()):
+        assert f["shape"] in prompt and f'"{f["label"]}" script' in prompt and "60-75 word" in prompt
+        assert "own take" in prompt and "asks viewers to follow" in prompt
+    assert "exactly three facts" in seen[0] and "exactly three facts" not in seen[2] and "second person" in seen[2]
 
 
 def test_ad_flags():

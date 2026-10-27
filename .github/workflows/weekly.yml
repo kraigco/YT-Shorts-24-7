@@ -25,6 +25,7 @@ jobs:
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
       NICHE: ${{ vars.NICHE }}
+      YOUTUBE_CHANNEL_ID: ${{ vars.YOUTUBE_CHANNEL_ID }}  # public; picks each Short's format by the channel's views
       LOCAL_IMAGES: cloud  # no graphics card here
       VOICE_FILE: bill_boerst
       KIT_DIR: "off"

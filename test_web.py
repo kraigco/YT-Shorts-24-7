@@ -899,7 +899,7 @@ def test_review_and_revise_at_the_end():
                                                     "description": "New words.\r\n\r\n#one #two_three\r\n\r\nVoice: x"})
         assert (scenes()["title"], scenes()["description"], scenes()["hashtags"]) == (
             "New title", "New words.\n\n#one #two_three\n\nVoice: x", ["one", "two_three"])
-        assert pipeline.caption(job) == "New words.\n\n#one #two_three\n\nVoice: x"
+        assert pipeline.caption(job) == "New words.\n\n#one #two_three\n\nVoice: x\nFormat: 3 facts"
         assert (Path(os.environ["KIT_DIR"]) / job.name / "post.txt").read_text(encoding="utf-8").startswith(
             "New title")  # the phone copy follows the edit
         call("POST", f"/job/{job.name}/save_post", {"title": "  ", "description": ""})

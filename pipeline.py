@@ -105,16 +105,50 @@ def set_status(job: Path, status: str) -> None:
     (job / "status").write_text(status, encoding="utf-8")
 
 
-SCRIPT_PROMPT = """Write a 60-75 word spoken "3 facts" script about: {topic}
+# The story formats the channel tries against each other; analytics.pick_format keeps the one with the most views.
+# Each job's is in format.txt (none = "facts", like every Short before formats) and on its description's last line.
+FORMATS = {
+    "facts": {"label": "3 facts", "shape": """\
+Shape: a hook, then exactly three facts, then the narrator's take, then a one-line ask to follow.
+- Each fact is one short spoken sentence, introduced plainly so viewers can count them ("First,", "Second,",
+  "And third,"). Each one adds something new; save the strangest fact for last. No filler: every word earns its place."""},
+    "story": {"label": "Story", "shape": """\
+Shape: a hook, then one documented encounter told in order as a single tense scene, then the narrator's take, then a
+one-line ask to follow.
+- Tell the encounter in short spoken sentences, in the order it happened: who, where, and what they saw or heard.
+  Halfway through, the scene turns: the moment it stops being ordinary. No filler: every word earns its place."""},
+    "pov": {"label": "POV", "shape": """\
+Shape: a hook, then the viewer lives one documented sighting as its witness, then the narrator steps out of the
+scene for the take, then a one-line ask to follow.
+- Tell the sighting in second person, present tense, as the witness reported it ("You're driving Route 62 at
+  midnight when..."); the real names and places still come in the first two sentences. No filler: every word
+  earns its place."""},
+    "theories": {"label": "Theories", "shape": """\
+Shape: a hook, then three explanations ranked from likeliest to wildest, then the narrator's take, then a one-line
+ask to follow.
+- Each explanation is one short spoken sentence, introduced plainly so viewers can count them ("The likeliest
+  answer:", "Stranger still:", "And the wildest:"). The take says which one the narrator believes. No filler:
+  every word earns its place."""},
+}
+
+
+def job_format(job: Path) -> str:
+    """The job's story format, a FORMATS name: format.txt, else "facts"."""
+    try:
+        fmt = (job / "format.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        return "facts"
+    return fmt if fmt in FORMATS else "facts"
+
+
+SCRIPT_PROMPT = """Write a 60-75 word spoken "{format[label]}" script about: {topic}
 It is the narration for a vertical short video for """ + AUDIENCE + """, about 25 seconds spoken: count the
 words, never more than 75.
-Shape: a hook, then exactly three facts, then the narrator's take, then a one-line ask to follow.
+{format[shape]}
 - American English spelling and phrasing; US units (miles, feet, pounds, degrees Fahrenheit).
 - The first sentence is the hook: under 15 words, shaped as {hook}.
   Never open with a date, "Have you ever" or "Imagine".
 - Name the place, person, ship or event in the first two sentences: viewers search for it by that name.
-- Each fact is one short spoken sentence, introduced plainly so viewers can count them ("First,", "Second,",
-  "And third,"). Each one adds something new; save the strangest fact for last. No filler: every word earns its place.
 - Stick to documented facts; say "legend says" or "some claim" for anything unproven. The topic's hook is only
   a teaser: where it conflicts with the documented story, follow the documented story.
 - Plain narration only: no headings, emojis, scene directions or speaker labels.
@@ -122,7 +156,7 @@ Shape: a hook, then exactly three facts, then the narrator's take, then a one-li
 - Advertiser-friendly, so it earns full ads: state deaths and injuries plainly and briefly, never in graphic detail
   (no blood, bodies, wounds or how someone suffered); no profanity, sexual content, drugs, self-harm or cruelty;
   nothing that mocks a group of people.
-- After the third fact, one short line is the narrator's own take: what most people miss, or the likeliest
+- Before the follow ask, one short line is the narrator's own take: what most people miss, or the likeliest
   explanation, said plainly as opinion ("My guess?", "What gets me is"). It adds a point of view; never invent facts for it.
 - The last sentence asks viewers to follow, under 12 words, tied to the topic and worded fresh each time
   (like "Follow for more American legends.").
@@ -326,8 +360,8 @@ HOOKS = ("an impossible-sounding true fact", "a precise number with its conseque
          "the question viewers would search", "a warning", 'a line that speaks to "you"')
 
 
-def write_script(topic: str) -> str:
-    return gemini(SCRIPT_PROMPT.format(topic=topic, hook=random.choice(HOOKS))).strip()
+def write_script(topic: str, fmt: str = "facts") -> str:
+    return gemini(SCRIPT_PROMPT.format(topic=topic, hook=random.choice(HOOKS), format=FORMATS[fmt])).strip()
 
 
 def parse_scenes(raw: str) -> dict:
@@ -958,18 +992,22 @@ def rework_script(job: Path) -> str:
                       if not ok and part == "script")
     return gemini(f"Rewrite this script, keeping its story and facts, to fix these review notes:\n{fixes}\n\n"
                   f"Script:\n{script}\n\nThe rewrite follows every rule of the original brief:\n"
-                  + SCRIPT_PROMPT.format(topic=topic, hook=random.choice(HOOKS))).strip()
+                  + SCRIPT_PROMPT.format(topic=topic, hook=random.choice(HOOKS),
+                                         format=FORMATS[job_format(job)])).strip()
 
 
 def caption(job: Path) -> str:
     """The post's whole description: text, hashtags and credits, in one block to paste. One typed on the video page
-    is used exactly as typed. Jobs from before captions existed use the title."""
+    is used exactly as typed. Jobs from before captions existed use the title. The last line is always
+    "Format: <label>", so analytics can read each Short's format back from YouTube's public feed."""
     data = _scenes(job)
     if data.get("description"):
         text = data["description"]
     else:
         text = f"{(data.get('caption') or data['title']).strip()}\n\n{hashtags(data['hashtags'])}\n\n{CREDIT}"
         text += f"\n{music}" if (music := music_credit(job)) else ""
+    if not text.rstrip().rsplit("\n", 1)[-1].startswith("Format: "):
+        text = f"{text.rstrip()}\nFormat: {FORMATS[job_format(job)]['label']}"
     (job / "caption.txt").write_text(text, encoding="utf-8")
     return text
 
