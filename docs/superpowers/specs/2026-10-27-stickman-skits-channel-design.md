@@ -104,6 +104,15 @@ All four are editable in `channels/skits/cast.json`. Voices are given once the e
 - **Upload:** it uses the job's channel token. A skit uploads as a normal video: category Comedy, not made for kids, no
   #Shorts tag, and a code-drawn thumbnail.
 - **The Sunday GitHub batch** stays Shorts-only. Skits are made on this PC.
+- **Links to the Shorts story formats** (from the other session's formats work):
+  - Skit jobs skip the format pick. Today `runner.advance` calls `analytics.pick_format(analytics.videos())` and writes
+    `format.txt`.
+  - Skit captions get no "Format: <label>" line. `analytics._parse` reads that line from the feed, and a missing line
+    counts as "facts".
+  - Analytics needs a channel id for each channel: `YOUTUBE_CHANNEL_ID` for Lantern Tales and a new
+    `SKITS_CHANNEL_ID`. Today `analytics.configured_channel()` reads only the first. The views log `jobs/.views.jsonl` is
+    keyed by video id, so the two channels can share it. `.suggestions.json` is shared too, so it gets one file per
+    channel.
 
 ## Files
 
