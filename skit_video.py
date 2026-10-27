@@ -30,6 +30,9 @@ CLOSE_FEET, CLOSE_TALL, FACE_Y = 1.12 * H, 0.85 * H, 0.4 * H
 TWO_FEET, TWO_TALL, FALL_TALL = 0.86 * H, 0.42 * H, 0.36 * H
 RATE = 44100
 BGM_VOLUME = 0.3  # as the Lantern Shorts: the music sits well under the voices
+# Shouted lines and stings peak far above the talk; squeezing them first lets add_whooshes' limiter reach -14 LUFS
+# instead of stopping near -16, and evens the voices on phone speakers.
+COMPRESS = "acompressor=threshold=0.08:ratio=4:attack=5:release=150:makeup=2"
 
 
 def spans(seconds: list[float], freeze_after: int | None = None) -> list[tuple[float, float]]:
@@ -43,6 +46,17 @@ def spans(seconds: list[float], freeze_after: int | None = None) -> list[tuple[f
 
 def line_seconds(wav: Path) -> float:
     return max(MIN_LINE, pipeline.wav_seconds(wav))
+
+
+VOICE_RMS = 0.12  # every line at the same level: TTS voices differ by 10 dB (Pocket's marius against michael)
+
+
+def level(x: np.ndarray) -> np.ndarray:
+    """One line's voice scaled to VOICE_RMS, peaks held under 0.95; silence stays silent."""
+    rms = float(np.sqrt(np.mean(x ** 2))) if len(x) else 0.0
+    if rms < 1e-4:
+        return x
+    return x * min(VOICE_RMS / rms, 0.95 / float(np.abs(x).max()))
 
 
 def _mono(wav: Path) -> tuple[int, np.ndarray]:
@@ -250,7 +264,7 @@ def _mix(skit: dict, wavs: list[Path], times: list[tuple[float, float]], seed: s
     for n, (ln, w, (a, b)) in enumerate(zip(skit["lines"], wavs, times)):
         rate, x = _mono(w)
         g = math.gcd(RATE, rate)
-        put(resample_poly(x, RATE // g, rate // g).astype(np.float32), a)
+        put(level(resample_poly(x, RATE // g, rate // g)).astype(np.float32), a)
         put(sfx.sound(ln.get("sfx") or ("sting" if n == 0 else "")), a)
         if ln.get("reveal"):
             put(sfx.sound("sting"), b)
@@ -270,7 +284,8 @@ def render_skit(job: Path, skit: dict, cast: dict, wavs: list[Path], say=None,
     say("Drawing the frames…")
     ff = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr0", "-s", f"{W}x{H}",
                            "-r", str(FPS), "-i", "-", "-i", str(mix), "-c:v", "libx264", "-preset", "veryfast",
-                           "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-shortest", str(raw)],
+                           "-crf", "20", "-pix_fmt", "yuv420p", "-af", COMPRESS, "-c:a", "aac", "-b:a", "192k",
+                           "-shortest", str(raw)],
                           stdin=subprocess.PIPE)
     try:
         for frame in _frames(skit, cast, images, times, [mouth_track(w) for w in wavs]):

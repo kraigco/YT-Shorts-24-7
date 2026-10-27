@@ -44,6 +44,15 @@ def test_mouth_track_opens_on_loud():
     assert len(track) == 24 and track[:12] == [0] * 12 and track[12:] == [2] * 12, track
 
 
+def test_every_voice_equally_loud():
+    # Pocket's marius peaks near 0.14 while michael nears 0.5: each line is leveled, so no character is drowned out.
+    t = np.arange(24000) / 24000
+    quiet, loud = sv.level(0.1 * np.sin(2 * np.pi * 220 * t)), sv.level(0.6 * np.sin(2 * np.pi * 220 * t))
+    rms = lambda x: float(np.sqrt(np.mean(x ** 2)))
+    assert abs(rms(quiet) - rms(loud)) < 0.01 * rms(loud) and np.abs(quiet).max() <= 0.95
+    assert not sv.level(np.zeros(100)).any()  # silence stays silent, no division by zero
+
+
 def test_shot_plan():
     skit = {"lines": [line("Ben", "Why is it screaming?", "shocked", "shake"), line("Jake", "Whoa!", do="fall"),
                       line("Mia", "It was me.", "smug", reveal=True)]}
@@ -77,7 +86,8 @@ def test_render_small_skit():
     skit = {"lines": [line("Ben", "Why is the fridge screaming?", "shocked", "shake", sfx="sting"),
                       line("Jake", "It was me all along.", "laughing", "fall", reveal=True),
                       line("Mia", "Subscribe!", "smug", "point")]}
-    wavs = [wav(d / f"{n}.wav", (s, 0.4)) for n, s in enumerate((0.9, 1.0, 0.6))]
+    wavs = [wav(d / "0.wav", (0.3, 0.9), (0.6, 0.15)),  # a shout, then talk: peaks far above the average, as real lines
+            wav(d / "1.wav", (1.0, 0.4)), wav(d / "2.wav", (0.6, 0.4))]
     video = sv.render_skit(d, skit, CAST, wavs, images={})
     probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
                                        "stream=width,height,r_frame_rate:format=duration", "-of", "json", str(video)],
@@ -86,7 +96,7 @@ def test_render_small_skit():
     assert (v["width"], v["height"], v["r_frame_rate"]) == (1080, 1920, "24/1"), v
     end = sv.spans([sv.line_seconds(w) for w in wavs], freeze_after=1)[-1][1]
     assert abs(float(probe["format"]["duration"]) - end) < 0.1, (probe["format"], end)
-    assert abs(pipeline.loudness(video) + 14) < 1
+    assert abs(pipeline.loudness(video) + 14) < 0.6, pipeline.loudness(video)
     frame = np.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(video), "-frames:v", "1", "-f",
                                           "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout,
                           np.uint8).reshape(1920, 1080, 3).astype(int)
