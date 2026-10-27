@@ -5,6 +5,7 @@ The feed lists the latest 15 uploads. A channel with no public video yet answers
 """
 import json
 import os
+import threading
 import re
 import time
 import urllib.request
@@ -20,7 +21,7 @@ FEEDS = ("https://www.youtube.com/feeds/videos.xml?channel_id={}",
 NS = {"a": "http://www.w3.org/2005/Atom", "media": "http://search.yahoo.com/mrss/",
       "yt": "http://www.youtube.com/xml/schemas/2015"}
 CACHE_SECONDS = 1800  # the feed is fetched at most every 30 minutes
-TRIES = 4  # attempts per feed
+TRIES = 6  # attempts per feed: at 1 in 3, six misses in a row is under 1 in 10
 _feed: dict[str, tuple[float, bytes | None]] = {}  # channel id -> (fetched at, feed body or None)
 
 
@@ -29,10 +30,19 @@ def configured_channel() -> str:
     return os.environ.get("YOUTUBE_CHANNEL_ID", "").strip()
 
 
-def _fetch(channel: str) -> bytes | None:
+_refreshing: set[str] = set()  # channels being fetched in the background for the home page
+
+
+def _fetch(channel: str, cached_only: bool = False) -> bytes | None:
+    """cached_only (the home page): never wait on YouTube; return what is cached and refresh it in the background."""
     hit = _feed.get(channel)
     if hit and time.time() - hit[0] < CACHE_SECONDS:
         return hit[1]
+    if cached_only:
+        if channel not in _refreshing:
+            _refreshing.add(channel)
+            threading.Thread(target=lambda: (_fetch(channel), _refreshing.discard(channel)), daemon=True).start()
+        return hit[1] if hit else None
     body = None
     for feed in FEEDS:
         for _ in range(TRIES):  # YouTube's feeds answer 404 to about two requests in three, at random
@@ -52,11 +62,11 @@ def _fetch(channel: str) -> bytes | None:
     return body
 
 
-def videos(channel_id: str | None = None, now: datetime | None = None) -> list[dict]:
+def videos(channel_id: str | None = None, now: datetime | None = None, cached_only: bool = False) -> list[dict]:
     """The channel's latest Shorts, newest first: id, title, url, published (UTC), views, likes and per_day (views a
     day since posting, the fair way to compare old and new). [] when the feed is unavailable or no channel is set."""
     channel = channel_id or configured_channel()
-    body = _fetch(channel) if channel else None
+    body = _fetch(channel, cached_only) if channel else None
     try:
         root = ET.fromstring(body) if body else None
     except ET.ParseError:

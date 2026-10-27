@@ -322,6 +322,35 @@ h2 + .hint { margin-top: 4px; }
 @keyframes walk { from { left: 0; } }
 .ideas li { margin: 6px 0; }
 .report { display: grid; gap: 16px; }
+.strip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px 28px;
+         margin-bottom: 16px; padding: 12px 18px; background: var(--surface); border: 1px solid var(--line);
+         border-radius: 12px; }
+.strip h2 { font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.strip-head { display: grid; gap: 3px; min-width: 160px; }
+.strip-head p { margin: 0; font-size: 14px; color: var(--muted); }
+.strip-head b { font: 500 16px var(--mono); color: var(--text); }
+.mini-road { position: relative; height: 5px; margin: 6px 6px 0 0; border-radius: 3px; background: var(--line); }
+.mini-road > i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--green); }
+.mini-road .road-lamp { width: 12px; height: 12px; margin: -6px 0 0 -6px; border-width: 3px; box-shadow: none;
+                        animation: none; }
+.strip-shorts { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
+.strip-shorts li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(60px, 160px) 72px;
+                   align-items: center; gap: 12px; font-size: 14px; }
+.strip-shorts a { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600;
+                  text-decoration: none; }
+.strip-shorts a:hover { text-decoration: underline; }
+.strip-shorts .bar { height: 6px; }
+.strip-shorts .nums { text-align: right; white-space: nowrap; }
+.strip > .nav { font-size: 14px; font-weight: 600; color: var(--muted); text-underline-offset: 3px; }
+.strip > .nav:hover { color: var(--amber-hi); }
+@media (max-width: 900px) {
+  .strip { grid-template-columns: minmax(0, 1fr); }
+  .strip > .nav { justify-self: start; }
+}
+@media (max-width: 640px) {
+  .strip-shorts li { grid-template-columns: minmax(0, 1fr) auto 64px; }
+  .strip-shorts .bar { display: none; }
+}
 .report .lead { margin-bottom: 4px; }
 .bars + .hint { margin-top: 16px; }
 .pct { font-family: var(--mono); font-weight: 500; margin-right: 6px; }
@@ -551,6 +580,33 @@ def outlier(x: float) -> str:
     hot = x >= 2
     return (f'<span class="x{" hot" if hot else ""}" title="{x:.1f} times your usual Short\'s views a day">'
             f'{x:.1f}x{" outlier" if hot else ""}</span>')
+
+
+def channel_strip() -> str:
+    """Home's top strip: the channel at a glance (views, the road to 10M, the top 3 Shorts with their outlier
+    scores) from the cached feed, so home never waits on YouTube; the full page is one click away."""
+    if not analytics.configured_channel():
+        return ""
+    vids = analytics.videos(cached_only=True)
+    if not vids:
+        return ('<section class="strip" aria-label="Channel"><h2>Channel</h2><p class="hint">Your Shorts’ views show '
+                'here once one is public.</p><a class="nav" href="/analytics">Analytics</a></section>')
+    s = analytics.summary(vids)
+    reach = min(1.0, math.log10(max(s["views"], 1)) / 7)
+    usual = statistics.median(v["per_day"] for v in vids) or 1
+    top = sorted(vids, key=lambda v: -v["per_day"])[:3]
+    peak = top[0]["per_day"] or 1
+    shorts = "".join(
+        f'<li><a href="{esc(v["url"])}" target="_blank" rel="noopener" title="{esc(v["title"])}">{esc(v["title"])}</a>'
+        f'{outlier(v["per_day"] / usual) if len(vids) > 1 else "<span></span>"}'
+        f'<span class="bar" aria-hidden="true"><i style="width:{max(v["per_day"] / peak, 0.02):.0%}"></i></span>'
+        f'<span class="nums"><b>{v["per_day"]:,.0f}</b>/day</span></li>' for v in top)
+    return (f'<section class="strip" aria-label="Channel"><div class="strip-head"><h2>Channel</h2>'
+            f'<p><b>{s["views"]:,}</b> views · <b>{s["count"]}</b> Short{"" if s["count"] == 1 else "s"}</p>'
+            f'<div class="mini-road" role="img" aria-label="{s["views"]:,} of 10,000,000 views"><i style="width:'
+            f'{reach:.1%}"></i><span class="road-lamp" style="left:{reach:.1%}"></span></div>'
+            f'<span class="meta">of 10M to earn</span></div><ol class="strip-shorts">{shorts}</ol>'
+            '<a class="nav" href="/analytics">Analytics</a></section>')
 
 
 def analytics_page() -> str:
@@ -936,7 +992,7 @@ def home(clip_error: str = "", picked: bool = False) -> str:
     board = f'<div class="board">{board}</div>' if rows else first_run()
     rail = niche_panel() + topics_panel(nudge=bool(rows)) + clip_panel(clip_error)
     # No auto-refresh on home, since it would wipe half-typed input; the exception is the few seconds Gemini suggests topics.
-    return page(f'<h1 class="sr">Jobs</h1><div class="studio"><div>{start_form()}{board}</div>'
+    return page(f'<h1 class="sr">Jobs</h1><div class="studio"><div>{channel_strip()}{start_form()}{board}</div>'
                 f'<aside class="rail" aria-label="Plan">{rail}</aside></div>',
                 refresh=3 if runner.SUGGESTING.is_set() else 0)
 
