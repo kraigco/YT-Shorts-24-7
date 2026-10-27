@@ -731,6 +731,135 @@ def test_reject_during_script_or_images_wins():
         assert get_status(j) == "rejected" and runner.read_note(j) == "" and not runner.is_busy(j)
 
 
+SKIT = {"title": "The fridge prank", "description": "Mia did it.", "tags": ["prank"], "thumb": "Why",
+        "locations": {"kitchen": "a kitchen"}, "reveal_key": "ringtone",
+        "lines": [{"who": "Ben", "say": "Why is it screaming?", "face": "shocked", "do": "shake", "sfx": "sting",
+                   "where": "kitchen", "reveal": False, "tone": "shout"},
+                  {"who": "Mia", "say": "I swapped your ringtone.", "face": "smug", "do": "point", "sfx": "",
+                   "where": "kitchen", "reveal": True, "tone": "sarcastic"}]}
+
+
+@contextlib.contextmanager
+def skit_stubs(fail_render: list | None = None):
+    """Gemini, backgrounds, voices and the renderer stubbed; records what was called."""
+    import analytics, skit, skit_video, voices
+    calls = []
+    orig = (pipeline.JOBS, skit.write_skit, skit_video.backgrounds, voices.speak, skit_video.render_skit,
+            skit_video.skit_thumbnail, analytics.pick_format)
+    pipeline.JOBS = Path(tempfile.mkdtemp())
+    skit.write_skit = lambda topic, cast, niche: calls.append(("write", topic)) or json.loads(json.dumps(SKIT))
+    skit_video.backgrounds = lambda job, data: calls.append(("draw",)) or {}
+    def speak(text, voice, face, out, tone="normal"):
+        calls.append(("speak", text, tone))
+        out.write_bytes(b"wav")
+        return out
+    voices.speak = speak
+    def render(job, data, cast, wavs, say=None, images=None):
+        if fail_render:
+            raise RuntimeError(fail_render.pop())
+        calls.append(("render", [w.name for w in wavs]))
+        (job / "video.mp4").write_bytes(b"video")
+        return job / "video.mp4"
+    skit_video.render_skit = render
+    skit_video.skit_thumbnail = lambda job, data, cast, images=None: (job / "thumbnail.jpg").write_bytes(b"jpg")
+    analytics.pick_format = lambda *a, **k: calls.append(("format",)) or "facts"
+    try:
+        yield calls
+    finally:
+        (pipeline.JOBS, skit.write_skit, skit_video.backgrounds, voices.speak, skit_video.render_skit,
+         skit_video.skit_thumbnail, analytics.pick_format) = orig
+
+
+def test_skit_job_runs_to_rendered():
+    with skit_stubs() as calls:
+        job = new_job("The fridge prank", channel="skits")
+        runner.advance(job)
+        assert get_status(job) == "rendered", runner.read_note(job)
+        assert ("format",) not in calls  # skits are not in Lantern's story-format test
+        assert calls[0] == ("write", "The fridge prank") and ("draw",) in calls
+        assert [c[1:] for c in calls if c[0] == "speak"] == [("Why is it screaming?", "shout"),
+                                                             ("I swapped your ringtone.", "sarcastic")]
+        assert ("render", ["01.wav", "02.wav"]) in calls
+        assert json.loads((job / "skit.json").read_text(encoding="utf-8"))["title"] == "The fridge prank"
+        assert (job / "thumbnail.jpg").exists() and "Format:" not in (job / "caption.txt").read_text(encoding="utf-8")
+        assert runner.unfinished(job) is False
+
+
+def test_skit_error_noted_and_retry_resumes():
+    with skit_stubs(fail_render=["ffmpeg broke"]) as calls:
+        job = new_job("The fridge prank", channel="skits")
+        runner.advance(job)
+        assert get_status(job) == "images_ok" and "ffmpeg broke" in runner.read_note(job)
+        assert runner.unfinished(job)  # resume_all picks it up again
+        spoken = sum(c[0] == "speak" for c in calls)
+        runner.advance(job)  # Retry: the voices made before are kept, only the render runs again
+        assert get_status(job) == "rendered" and runner.read_note(job) == ""
+        assert sum(c[0] == "speak" for c in calls) == spoken and sum(c[0] == "write" for c in calls) == 1
+
+
+def test_skit_rework_remakes_the_short():
+    import skit
+    with skit_stubs() as calls:
+        job = new_job("The fridge prank", channel="skits")
+        runner.advance(job)
+        orig = skit.rework_skit
+        better = json.loads(json.dumps(SKIT))
+        better["lines"][0]["say"] = "Why is the fridge yelling?"
+        skit.rework_skit = lambda data, topic, cast, niche: better
+        try:
+            assert runner.allowed("rework_skit", get_status(job))
+            runner.rework_skit(job)
+        finally:
+            skit.rework_skit = orig
+        assert get_status(job) == "rendered" and runner.read_note(job) == ""
+        assert ("speak", "Why is the fridge yelling?", "shout") in calls  # voiced again from the new skit
+        assert json.loads((job / "skit.json").read_text(encoding="utf-8"))["lines"][0]["say"] == "Why is the fridge yelling?"
+
+
+def test_topics_per_channel():
+    import channels
+    orig = (runner.TOPICS, runner.NICHE, channels.CHANNELS)
+    folder = Path(tempfile.mkdtemp())
+    runner.TOPICS, runner.NICHE = folder / "lantern.txt", folder / "lantern-niche.txt"
+    channels.CHANNELS = {**channels.CHANNELS, "skits": channels.Channel("skits", "Roommate Wars", "skit", folder / "s",
+                                                                       "SKITS_CHANNEL_ID")}
+    try:
+        assert runner.topics_path() == runner.TOPICS and runner.niche_path("lantern") == runner.NICHE  # patchable
+        assert runner.topics_path("skits") == folder / "s" / "topics.txt"
+        (folder / "s").mkdir()
+        runner.topics_path("skits").write_text("The fridge prank\nThe sock thief\n", encoding="utf-8")
+        assert runner.pop_topic(runner.topics_path("skits")) == "The fridge prank"
+        assert runner._lines(runner.topics_path("skits")) == ["The sock thief"]
+    finally:
+        runner.TOPICS, runner.NICHE, channels.CHANNELS = orig
+
+
+def test_skit_suggest_appends_to_its_own_list():
+    import channels, skit
+    orig = (channels.CHANNELS, getattr(skit, "suggest_skit_topics", None), pipeline.JOBS)
+    folder = Path(tempfile.mkdtemp())
+    channels.CHANNELS = {**channels.CHANNELS, "skits": channels.Channel("skits", "Roommate Wars", "skit", folder,
+                                                                       "SKITS_CHANNEL_ID")}
+    pipeline.JOBS = Path(tempfile.mkdtemp())
+    (folder / "topics.txt").write_text("The sock thief: socks vanish\n", encoding="utf-8")
+    asked = []
+    skit.suggest_skit_topics = lambda avoid, n=5, niche="": asked.append(avoid) or [
+        "The sock thief: again", "The fake spider: under the pillow"]
+    try:
+        assert runner.suggest(channel="skits")
+        while runner.SUGGESTING.is_set():
+            time.sleep(0.05)
+        assert runner._lines(folder / "topics.txt") == ["The sock thief: socks vanish",
+                                                        "The fake spider: under the pillow"]  # no repeats
+        assert "The sock thief: socks vanish" in asked[0]
+    finally:
+        channels.CHANNELS, pipeline.JOBS = orig[0], orig[2]
+        if orig[1]:
+            skit.suggest_skit_topics = orig[1]
+        else:
+            del skit.suggest_skit_topics
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:

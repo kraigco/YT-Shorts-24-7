@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 import analytics
+import channels
 import clips
 import pipeline as p
 from pipeline import gen_images
@@ -24,7 +25,7 @@ ALLOWED: dict[str, set[str]] = {
     "regen": {"script_ok", "rendered"}, "approve_images": {"script_ok"},
     "rerender": {"rendered"}, "revise_script": {"rendered"}, "save_post": {"rendered"}, "thumbnail": {"rendered", "done"},
     "restyle": {"rendered"}, "youtube": {"rendered"}, "describe": {"rendered"},
-    "rework": {"rendered"},
+    "rework": {"rendered"}, "rework_skit": {"rendered"},
     "drop": {"clips_ready"}, "repick": {"clips_ready"},
     "posted": {"rendered", "clips_ready"},
     "reject": {"drafted", "script_ok", "images_ok", "rendered", "clipping", "clips_ready"},
@@ -174,6 +175,8 @@ def advance(job: Path) -> None:
 
     try:
         note(job, "")
+        if channels.job_channel(job).kind == "skit":  # Roommate Wars: its own steps, no story-format pick
+            return _advance_skit(job, say)
         while True:
             action = p.next_action(job)
             if action == "await_script":
@@ -257,6 +260,79 @@ def advance(job: Path) -> None:
         _release(job)
 
 
+def _skit_cast() -> dict:
+    import skit
+    return skit.load_cast(channels.get("skits").folder / "cast.json")
+
+
+def _voice_lines(job: Path, data: dict, cast: dict) -> list[Path]:
+    """One wav per line in job/lines, NN.wav; lines voiced before (a retry) are kept."""
+    import voices
+    (job / "lines").mkdir(exist_ok=True)
+    wavs = []
+    for n, ln in enumerate(data["lines"], 1):
+        out = job / "lines" / f"{n:02d}.wav"
+        if not out.exists():
+            _check(job)
+            voices.speak(ln["say"], cast[ln["who"]][1], ln["face"], out, tone=ln.get("tone", "normal"))
+        wavs.append(out)
+    return wavs
+
+
+def _advance_skit(job: Path, say) -> None:
+    """A Roommate Wars skit (skit.py, skit_video.py): Gemini writes it; the backgrounds are drawn while the voices are
+    made; then the Short and its thumbnail. Each step's work is kept, so a retry resumes where it stopped."""
+    import skit
+    import skit_video
+    cast = _skit_cast()
+    if p.get_status(job) == "drafted":
+        if not (job / "skit.json").exists():
+            say("Writing the skit with Gemini…")
+            niche = " ".join(_lines(niche_path("skits"))) or skit.DEFAULT_NICHE
+            data = skit.write_skit((job / "topic.txt").read_text(encoding="utf-8"), cast, niche)
+            (job / "skit.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        log(job, "Skit ready")
+        if not _promote(job, "drafted", "script_ok"):
+            return
+    data = skit.load(job)
+    if p.get_status(job) == "script_ok":
+        voiced: list = []
+        worker = threading.Thread(target=lambda: voiced.append(_try(_voice_lines, job, data, cast)), daemon=True)
+        say("Making the voices while the backgrounds are drawn…")
+        worker.start()
+        _wait_to_draw(job, say)
+        try:
+            skit_video.backgrounds(job, data)
+        finally:
+            _drawing.release()
+        worker.join()
+        if isinstance(voiced[0], BaseException):
+            raise voiced[0]
+        log(job, "Backgrounds and voices ready")
+        if not _promote(job, "script_ok", "images_ok"):
+            return
+    if p.get_status(job) == "images_ok":
+        wavs = _voice_lines(job, data, cast)
+        skit_video.render_skit(job, data, cast, wavs, say)
+        if not _promote(job, "images_ok", "rendered"):  # rejected while rendering
+            return
+        try:  # a thumbnail that fails never undoes the video
+            skit_video.skit_thumbnail(job, data, cast)
+        except Exception as e:
+            log(job, f"Thumbnail failed: {e}")
+        p.caption(job)
+        _phone_copy(job)
+        log(job, "Video ready")
+
+
+def _try(fn, *args):
+    """fn's result, or the exception it raised: for work in a thread whose error the caller re-raises."""
+    try:
+        return fn(*args)
+    except BaseException as e:
+        return e
+
+
 def _narrate_early(job: Path) -> None:
     """Background narration; the render waits for it, or narrates itself if this failed."""
     try:
@@ -309,6 +385,17 @@ def start(fn, *args) -> None:
     threading.Thread(target=fn, args=args, daemon=True).start()
 
 
+def topics_path(key: str = "lantern") -> Path:
+    """The channel's Up next list; Lantern's is TOPICS, so tests can still point it elsewhere."""
+    ch = channels.get(key)
+    return TOPICS if ch.key == channels.DEFAULT else channels.topics_file(ch)
+
+
+def niche_path(key: str = "lantern") -> Path:
+    ch = channels.get(key)
+    return NICHE if ch.key == channels.DEFAULT else channels.niche_file(ch)
+
+
 def pop_topic(path: Path | None = None) -> str | None:
     path = path or TOPICS
     lines = _lines(path)
@@ -322,7 +409,7 @@ def _lines(path: Path) -> list[str]:
     return [l.strip() for l in path.read_text(encoding="utf-8").splitlines() if l.strip()] if path.exists() else []
 
 
-def suggest(theme: str = "") -> bool:
+def suggest(theme: str = "", channel: str = "lantern") -> bool:
     """Ask Gemini for fresh topics in the background, since it takes seconds; with a theme (Find best) the best
     one in it starts at once. False if a request is already running, e.g. after a double click."""
     with _lock:
@@ -332,17 +419,23 @@ def suggest(theme: str = "") -> bool:
         FINDING[:] = [theme] if theme else []
     SUGGEST_ERROR.clear()
     FIND_ERROR.clear()
-    start(_suggest, theme)
+    start(_suggest, theme, *([] if channel == channels.DEFAULT else [channel]))  # Lantern's call as it always was
     return True
 
 
-def _suggest(theme: str = "") -> None:
+def _suggest(theme: str = "", channel: str = "lantern") -> None:
     errors = FIND_ERROR if theme else SUGGEST_ERROR
+    ch, topics = channels.get(channel), topics_path(channel)
     try:
-        new = p.suggest_topics(_lines(TOPICS) + [t for j in jobs() for t in _lines(j / "topic.txt")[:1]], theme=theme,
-                               niche=" ".join(_lines(NICHE)))
+        avoid = _lines(topics) + [t for j in jobs() if channels.job_channel(j) == ch for t in _lines(j / "topic.txt")[:1]]
+        niche = " ".join(_lines(niche_path(channel)))
+        if ch.kind == "skit":
+            import skit
+            new = skit.suggest_skit_topics(avoid, niche=niche)
+        else:
+            new = p.suggest_topics(avoid, theme=theme, niche=niche)
         # appended to the file as it is now: the daily run may have taken a topic while Gemini worked
-        current = _lines(TOPICS)
+        current = _lines(topics)
         have = {l.split(":", 1)[0].strip().casefold() for l in current}  # each line starts "Article title:"
         new = [l for l in new if l.split(":", 1)[0].strip().casefold() not in have]
         if theme:
@@ -350,8 +443,9 @@ def _suggest(theme: str = "") -> None:
                 errors[:] = [f"No story for “{theme}” had its own Wikipedia article. Try other words, like a "
                              "place, a person or a creature's name."]
                 return
-            start(advance, p.new_job(new.pop(0)))  # the runners-up join Up next
-        TOPICS.write_text("".join(l + "\n" for l in current + new), encoding="utf-8")
+            start(advance, p.new_job(new.pop(0), channel=ch.key))  # the runners-up join Up next
+        topics.parent.mkdir(parents=True, exist_ok=True)
+        topics.write_text("".join(l + "\n" for l in current + new), encoding="utf-8")
     except Exception as e:  # quota, network or a bad reply
         errors[:] = [f"Couldn't find a story for “{theme}”: {e}" if theme else f"Couldn't get suggestions: {e}"]
     finally:
@@ -388,8 +482,12 @@ def kit(job: Path) -> tuple[list[Path], str]:
         return files, post
     if not (job / "video.mp4").exists():
         return [], ""
-    return ([f for f in (job / "video.mp4", job / "thumbnail.jpg") if f.exists()],
-            f"{p.post_title(job)}\n\n{p.caption(job)}\n\n")
+    if channels.job_channel(job).kind == "skit":
+        import skit
+        title = skit.load(job)["title"]
+    else:
+        title = p.post_title(job)
+    return [f for f in (job / "video.mp4", job / "thumbnail.jpg") if f.exists()], f"{title}\n\n{p.caption(job)}\n\n"
 
 
 def export_kit(job: Path) -> None:
@@ -484,6 +582,35 @@ def rework(job: Path, part: str) -> None:
         _release(job)
     if remake:
         advance(job)  # scenes, images, voice and video from the new script
+
+
+def rework_skit(job: Path) -> None:
+    """A skit's Rework script button, in the background: Gemini rewrites the skit to pass its failing checks, then the
+    voices and the Short are made again (backgrounds of unchanged locations are kept). The old Short stays until
+    Gemini has answered."""
+    import skit
+    if not _claim(job):
+        return
+    remake = False
+    try:
+        note(job, "")
+        log(job, "Reworking the skit with Gemini…")
+        niche = " ".join(_lines(niche_path("skits"))) or skit.DEFAULT_NICHE
+        data = skit.rework_skit(skit.load(job), (job / "topic.txt").read_text(encoding="utf-8"), _skit_cast(), niche)
+        (job / "skit.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        for name in ("lines", "video.mp4", "thumbnail.jpg", "caption.txt"):
+            path = job / name
+            shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
+        p.set_status(job, "script_ok")
+        remake = True
+        log(job, "Reworked the skit")
+    except Exception as e:  # quota, network: everything stays as it was
+        note(job, f"Couldn't rework the skit: {e}")
+        log(job, f"Couldn't rework the skit: {e}")
+    finally:
+        _release(job)
+    if remake:
+        advance(job)
 
 
 def upload_youtube(job: Path) -> None:
