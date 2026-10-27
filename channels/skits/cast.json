@@ -1,0 +1,4 @@
+[{"name": "Jake", "role": "the prankster", "accessory": "cap", "color": "#D9473B", "voice": "michael"},
+ {"name": "Ben", "role": "his roommate, who always falls for it", "accessory": "glasses", "color": "#3B7DD9", "voice": "marius"},
+ {"name": "Mia", "role": "the smart one, who pranks back", "accessory": "ponytail", "color": "#3BB273", "voice": "eve"},
+ {"name": "Mr. Grumble", "role": "the landlord", "accessory": "mustache", "color": "#9B59B6", "voice": "javert"}]
