@@ -111,7 +111,9 @@ words, never more than 75.
 Shape: a hook, then exactly three facts, then the narrator's take, then a one-line ask to follow.
 - American English spelling and phrasing; US units (miles, feet, pounds, degrees Fahrenheit).
 - The first sentence is the hook: under 15 words, shaped as {hook}.
-  Never open with a date, "Have you ever" or "Imagine".
+  It names something concrete (a place, a number, an odd detail), never a vague tease, and leaves its question for
+  the facts to answer: the three facts must pay off what it promises.
+  Never open with a date, "Have you ever", "Imagine", "Stop scrolling" or "You won't believe".
 - Name the place, person, ship or event in the first two sentences: viewers search for it by that name.
 - Each fact is one short spoken sentence, introduced plainly so viewers can count them ("First,", "Second,",
   "And third,"). Each one adds something new; save the strangest fact for last. No filler: every word earns its place.
@@ -323,7 +325,10 @@ def suggest_topics(avoid: list[str], n: int = 5, theme: str = "", niche: str = "
 # One picked at random per script: the same opening on every video reads as mass-produced, which YouTube's
 # inauthentic content policy demonetizes.
 HOOKS = ("an impossible-sounding true fact", "a precise number with its consequence",
-         "the question viewers would search", "a warning", 'a line that speaks to "you"')
+         "the question viewers would search", "a warning", 'a line that speaks to "you"',
+         "the story's most unsettling moment, told mid-action as if it is happening now",
+         "what most people believe about it, then that the record says otherwise",
+         "one strange, concrete detail from a real report, before saying what it belongs to")
 
 
 def write_script(topic: str) -> str:
