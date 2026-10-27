@@ -275,8 +275,9 @@ def test_analytics_page():
             home = call("GET", "/")[1].decode()
             strip = home.split('class="strip"')[1].split("</section>")[0]  # home's top strip, from the cache
             assert "9,500" in strip and strip.index("New one") < strip.index("Old &lt;hit&gt;") and ">1.1x<" in strip
+            assert 'href="/analytics"' in strip and ">Analytics<" not in home  # the full page: the strip's heading
             page = call("GET", "/analytics")[1].decode()
-            assert 'href="/analytics"' in page and "9,500" in page and "Name the creature first" in page
+            assert "9,500" in page and "Name the creature first" in page
             assert page.index("New one") < page.index("Old &lt;hit&gt;")  # best views a day first, escaped
             assert ">1.1x</span>" in page and "41.7 VPH" in page and "outlier" not in page  # vs the median, 950
             assert "3.0x outlier" in web.outlier(3.0) and "hot" in web.outlier(2.0)

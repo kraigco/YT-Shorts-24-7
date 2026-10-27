@@ -353,7 +353,7 @@ h2 + .hint { margin-top: 4px; }
 @keyframes walk { from { left: 0; } }
 .ideas li { margin: 6px 0; }
 .report { display: grid; gap: 16px; }
-.strip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px 28px;
+.strip { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px 28px;
          margin-bottom: 16px; padding: 12px 18px; background: var(--surface); border: 1px solid var(--line);
          border-radius: 12px; }
 .strip h2 { font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
@@ -372,11 +372,10 @@ h2 + .hint { margin-top: 4px; }
 .strip-shorts a:hover { text-decoration: underline; }
 .strip-shorts .bar { height: 6px; }
 .strip-shorts .nums { text-align: right; white-space: nowrap; }
-.strip > .nav { font-size: 14px; font-weight: 600; color: var(--muted); text-underline-offset: 3px; }
-.strip > .nav:hover { color: var(--amber-hi); }
+.strip h2 a { color: inherit; text-decoration: none; }
+.strip h2 a:hover { color: var(--amber-hi); }
 @media (max-width: 900px) {
   .strip { grid-template-columns: minmax(0, 1fr); }
-  .strip > .nav { justify-self: start; }
 }
 @media (max-width: 640px) {
   .strip-shorts li { grid-template-columns: minmax(0, 1fr) auto 64px; }
@@ -680,8 +679,8 @@ def channel_strip() -> str:
         return ""
     vids = analytics.videos(cached_only=True)
     if not vids:
-        return ('<section class="strip" aria-label="Channel"><h2>Channel</h2><p class="hint">Your Shorts’ views show '
-                'here once one is public.</p><a class="nav" href="/analytics">Analytics</a></section>')
+        return ('<section class="strip" aria-label="Channel"><h2><a href="/analytics">Channel</a></h2><p class="hint">'
+                'Your Shorts’ views show here once one is public.</p></section>')
     s = analytics.summary(vids)
     reach = min(1.0, math.log10(max(s["views"], 1)) / 7)
     usual = statistics.median(v["per_day"] for v in vids) or 1
@@ -692,12 +691,12 @@ def channel_strip() -> str:
         f'{outlier(v["per_day"] / usual) if len(vids) > 1 else "<span></span>"}'
         f'<span class="bar" aria-hidden="true"><i style="width:{max(v["per_day"] / peak, 0.02):.0%}"></i></span>'
         f'<span class="nums"><b>{v["per_day"]:,.0f}</b>/day</span></li>' for v in top)
-    return (f'<section class="strip" aria-label="Channel"><div class="strip-head"><h2>Channel</h2>'
+    return (f'<section class="strip" aria-label="Channel"><div class="strip-head"><h2><a href="/analytics" '
+            f'title="Full analytics: formats, tips and each Short\'s scorecard">Channel</a></h2>'
             f'<p><b>{s["views"]:,}</b> views · <b>{s["count"]}</b> Short{"" if s["count"] == 1 else "s"}</p>'
             f'<div class="mini-road" role="img" aria-label="{s["views"]:,} of 10,000,000 views"><i style="width:'
             f'{reach:.1%}"></i><span class="road-lamp" style="left:{reach:.1%}"></span></div>'
-            f'<span class="meta">of 10M to earn</span></div><ol class="strip-shorts">{shorts}</ol>'
-            '<a class="nav" href="/analytics">Analytics</a></section>')
+            f'<span class="meta">of 10M to earn</span></div><ol class="strip-shorts">{shorts}</ol></section>')
 
 
 def analytics_page() -> str:
@@ -803,7 +802,7 @@ def page(body: str, refresh: int = 0, title: str = "", nav: bool = True) -> str:
     name = f"{esc(title)} · Shorts Studio" if title else "Shorts Studio"
     kits = ('<a class="nav" href="https://onedrive.live.com/" target="_blank" rel="noopener" title="Shorts Studio '
             'folder: each finished video, thumbnail and post text">OneDrive</a>' if nav and runner.kit_dir() else "")
-    links = '<a class="nav" href="/analytics">Analytics</a><a class="nav" href="/settings">Settings</a>'
+    links = '<a class="nav" href="/settings">Settings</a>'
     access = ('<span class="local">Local · only this PC can open it</span>' + kits + (
                   links if nav else "") if not os.environ.get("DASHBOARD_PASSWORD")
               else '<span class="local">Private · password protected</span>' + kits + (
