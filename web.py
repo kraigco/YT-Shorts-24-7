@@ -317,6 +317,15 @@ h2 + .hint { margin-top: 4px; }
 .title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .x { padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line-strong); font: 500 12px var(--mono); color: var(--muted); white-space: nowrap; }
 .x.hot { border-color: var(--green); color: var(--green); }
+.fmt { justify-self: start; padding: 1px 8px; border-radius: 99px; background: var(--raised); font-size: 12px;
+       font-weight: 600; color: var(--muted); white-space: nowrap; }
+/* Story formats: one row each, the bar its median views a day against the best median, then testing or best. */
+.formats { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
+.formats li { display: grid; grid-template-columns: 6.5em minmax(48px, 1fr) 12.5em 4em; align-items: center; gap: 12px;
+              font-size: 14px; }
+.formats .bar { height: 6px; }
+.formats .nums { text-align: right; white-space: nowrap; }
+.formats li > :last-child { font-size: 13px; font-weight: 600; }
 .nums b { font: 500 14px var(--mono); color: var(--text); }
 .sc summary { width: fit-content; min-height: 32px; display: flex; align-items: center; font-size: 13px;
               font-weight: 600; color: var(--muted); cursor: pointer; }
@@ -372,6 +381,8 @@ h2 + .hint { margin-top: 4px; }
 @media (max-width: 640px) {
   .strip-shorts li { grid-template-columns: minmax(0, 1fr) auto 64px; }
   .strip-shorts .bar { display: none; }
+  .formats li { grid-template-columns: minmax(0, 1fr) auto 4em; gap: 6px 12px; }
+  .formats .bar { grid-column: 1 / -1; grid-row: 2; }  /* the bar drops under its row on a phone */
 }
 .report .lead { margin-bottom: 4px; }
 .bars + .hint { margin-top: 16px; }
@@ -643,6 +654,25 @@ def scorecard(v: dict, others: list[dict], log: dict) -> str:
             f'{rows}</table>{eng}</details>')
 
 
+def formats_panel(scores: list[dict]) -> str:
+    """The story formats side by side, as the pipeline picks them: each one's scored Shorts (3 days old or more),
+    their median views a day as a bar against the best median, and testing until it has 3, or best for the top
+    median among the formats past testing."""
+    done = [s for s in scores if s["count"] >= 3]
+    best = max(done, key=lambda s: s["median"])["format"] if done else None
+    top = max((s["median"] for s in scores if s["median"] is not None), default=0) or 1
+    rows = "".join(
+        f'<li style="--n:{n}"><span class="fmt">{esc(s["label"])}</span><span class="bar" aria-hidden="true">'
+        + ("" if s["median"] is None else f'<i style="width:{max(s["median"] / top, 0.02):.0%}"></i>')
+        + f'</span><span class="nums"><b>{views_text(s["median"])}</b> a day · {s["count"]} scored</span>'
+        + ('<span class="off">testing</span>' if s["count"] < 3 else
+           '<span class="ok">best</span>' if s["format"] == best else "<span></span>") + "</li>"
+        for n, s in enumerate(scores))
+    return ('<section class="panel"><h2>Formats</h2><p class="hint">Each new Short uses a format. Each format gets 3 '
+            'tries, then the best gets most new Shorts. A Short counts once it’s 3 days old.</p>'
+            f'<ul class="formats">{rows}</ul></section>')
+
+
 def channel_strip() -> str:
     """Home's top strip: the channel at a glance (views, the road to 10M, the top 3 Shorts with their outlier
     scores) from the cached feed, so home never waits on YouTube; the full page is one click away."""
@@ -693,16 +723,19 @@ def analytics_page() -> str:
                 'in 90 days and 1,000 subscribers; each mark on this road is ten times the one before.</p></section>')
         top = max(v["per_day"] for v in vids) or 1
         usual = statistics.median(v["per_day"] for v in vids) or 1  # the outlier score's yardstick, as vidIQ's
-        log = analytics.history()
+        log, scores = analytics.history(), analytics.format_scores(vids)
+        chips = {s["format"]: f'<span class="fmt">{esc(s["label"])}</span>' for s in scores}
         rows = "".join(
             f'<li style="--n:{n}"><span class="title-row"><a href="{esc(v["url"])}" target="_blank" rel="noopener">'
-            f'{esc(v["title"])}</a>{outlier(v["per_day"] / usual) if len(vids) > 1 else ""}</span>'
+            f'{esc(v["title"])}</a>{chips.get(v.get("format"), "")}'
+            f'{outlier(v["per_day"] / usual) if len(vids) > 1 else ""}</span>'
             f'<span class="bar" aria-hidden="true"><i style="width:{max(v["per_day"] / top, 0.02):.0%}"></i></span>'
             f'<span class="nums"><b>{v["per_day"]:,.0f}</b> a day · {v["per_day"] / 24:,.1f} VPH · {v["views"]:,} views'
             f' · {v["likes"]:,} likes · {v["published"].astimezone():%b %d}</span>'
             f'{scorecard(v, [o for o in vids if o is not v], log)}</li>'
             for n, v in enumerate(sorted(vids, key=lambda v: -v["per_day"])))
-        stats = (f'<p class="lead">{lead}</p>{road}<section class="panel"><h2>Each Short, by views a day</h2>'
+        stats = (f'<p class="lead">{lead}</p>{road}{formats_panel(scores)}'
+                 '<section class="panel"><h2>Each Short, by views a day</h2>'
                  f'<ol class="bars">{rows}</ol><p class="hint">Views a day is views since posting, per day, so new and '
                  'old Shorts compare fairly. Public counts run a little behind YouTube Studio.</p></section>')
     else:

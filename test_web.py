@@ -252,15 +252,21 @@ def test_analytics_page():
     # The channel's numbers, best views a day first, and Gemini's next topics, which one button adds to Up next.
     from datetime import datetime, timezone
     vids = [{"id": "a", "title": "Old <hit>", "url": "https://youtube.com/shorts/a", "views": 9000, "likes": 300,
-             "per_day": 900.0, "published": datetime(2026, 10, 1, tzinfo=timezone.utc)},
+             "per_day": 900.0, "published": datetime(2026, 10, 1, tzinfo=timezone.utc), "format": "pov"},
             {"id": "b", "title": "New one", "url": "https://youtube.com/shorts/b", "views": 500, "likes": 20,
-             "per_day": 1000.0, "published": datetime(2026, 10, 26, tzinfo=timezone.utc)}]
+             "per_day": 1000.0, "published": datetime(2026, 10, 26, tzinfo=timezone.utc), "format": "story"}]
     ideas = {"tips": ["Name the creature first"], "topics": ["Bigfoot: tracks in the snow", "Wendigo: hunger"]}
     hour, a0, b0 = 3600, vids[0]["published"].timestamp(), vids[1]["published"].timestamp()
     log = {"a": [(a0 + 24 * hour, 1000), (a0 + 7 * 24 * hour, 5000)], "b": [(b0 + 24 * hour, 400)]}
-    orig = (web.analytics.videos, web.analytics.suggest, web.analytics.configured_channel, web.analytics.history)
+    # theories has the top median but only 2 scored Shorts, so it is still testing; pov is best of those past 3
+    scores = [{"format": "facts", "label": "3 facts", "count": 1, "median": None},
+              {"format": "story", "label": "Story", "count": 4, "median": 300.0},
+              {"format": "pov", "label": "POV", "count": 3, "median": 500.0},
+              {"format": "theories", "label": "Theories", "count": 2, "median": 1000.0}]
+    orig = (web.analytics.videos, web.analytics.suggest, web.analytics.configured_channel, web.analytics.history,
+            getattr(web.analytics, "format_scores", None))
     web.analytics.videos, web.analytics.suggest = lambda **kw: vids, lambda v, niche: ideas
-    web.analytics.history = lambda: log
+    web.analytics.history, web.analytics.format_scores = lambda: log, lambda v: scores
     try:
         with dashboard() as (call, started, port):
             runner.TOPICS.write_text("Bigfoot: already queued\n", encoding="utf-8")
@@ -279,6 +285,18 @@ def test_analytics_page():
             assert '<polyline class="me"' in old and '<polyline class="typ"' in old and "3.3%" in old  # 300/9000
             assert "<td>1,000</td><td>400</td>" in old and "<td>5,000</td><td>—</td>" in old  # b never logged 7 days
             assert "<td>400</td><td>1,000</td>" in new
+            # each Short's format chip by its title, and the Formats panel before the list of Shorts
+            assert 'New one</a><span class="fmt">Story</span>' in page
+            assert 'Old &lt;hit&gt;</a><span class="fmt">POV</span>' in page
+            panel = page.split('<ul class="formats">')[1].split("</ul>")[0]
+            assert page.index('class="formats"') < page.index("Each Short, by views a day")
+            facts, story, pov, theories = panel.split("</li>")[:4]
+            assert "3 facts" in facts and "<b>—</b> a day · 1 scored" in facts and ">testing<" in facts
+            assert "<b>300</b> a day · 4 scored" in story and "testing" not in story and "best" not in story
+            assert ">best<" in pov and "width:50%" in pov and "best" not in theories
+            assert ">testing<" in theories and "width:100%" in theories and "<i " not in facts
+            web.analytics.format_scores = lambda v: [dict(s, count=1, median=None) for s in scores]
+            assert "best</span>" not in call("GET", "/analytics")[1].decode()  # all testing: no best yet
             web.analytics.history = lambda: {}
             assert "once this dashboard has logged" in call("GET", "/analytics")[1].decode()
             resp, _ = call("POST", "/analytics/topics", {"topic0": ideas["topics"][0], "topic1": ideas["topics"][1]})
@@ -288,7 +306,8 @@ def test_analytics_page():
             assert "No public Shorts yet" in call("GET", "/analytics")[1].decode()
             assert "once one is public" in call("GET", "/")[1].decode()
     finally:
-        web.analytics.videos, web.analytics.suggest, web.analytics.configured_channel, web.analytics.history = orig
+        (web.analytics.videos, web.analytics.suggest, web.analytics.configured_channel, web.analytics.history,
+         web.analytics.format_scores) = orig
 
 
 def test_second_server_cannot_share_port():
