@@ -256,8 +256,11 @@ def test_analytics_page():
             {"id": "b", "title": "New one", "url": "https://youtube.com/shorts/b", "views": 500, "likes": 20,
              "per_day": 1000.0, "published": datetime(2026, 10, 26, tzinfo=timezone.utc)}]
     ideas = {"tips": ["Name the creature first"], "topics": ["Bigfoot: tracks in the snow", "Wendigo: hunger"]}
-    orig = (web.analytics.videos, web.analytics.suggest, web.analytics.configured_channel)
+    hour, a0, b0 = 3600, vids[0]["published"].timestamp(), vids[1]["published"].timestamp()
+    log = {"a": [(a0 + 24 * hour, 1000), (a0 + 7 * 24 * hour, 5000)], "b": [(b0 + 24 * hour, 400)]}
+    orig = (web.analytics.videos, web.analytics.suggest, web.analytics.configured_channel, web.analytics.history)
     web.analytics.videos, web.analytics.suggest = lambda **kw: vids, lambda v, niche: ideas
+    web.analytics.history = lambda: log
     try:
         with dashboard() as (call, started, port):
             runner.TOPICS.write_text("Bigfoot: already queued\n", encoding="utf-8")
@@ -271,6 +274,13 @@ def test_analytics_page():
             assert page.index("New one") < page.index("Old &lt;hit&gt;")  # best views a day first, escaped
             assert ">1.1x</span>" in page and "41.7 VPH" in page and "outlier" not in page  # vs the median, 950
             assert "3.0x outlier" in web.outlier(3.0) and "hot" in web.outlier(2.0)
+            # each Short's scorecard: its views by age against the other Short's, from the views log
+            new, old = page.split('<details class="sc">')[1:]
+            assert '<polyline class="me"' in old and '<polyline class="typ"' in old and "3.3%" in old  # 300/9000
+            assert "<td>1,000</td><td>400</td>" in old and "<td>5,000</td><td>—</td>" in old  # b never logged 7 days
+            assert "<td>400</td><td>1,000</td>" in new
+            web.analytics.history = lambda: {}
+            assert "once this dashboard has logged" in call("GET", "/analytics")[1].decode()
             resp, _ = call("POST", "/analytics/topics", {"topic0": ideas["topics"][0], "topic1": ideas["topics"][1]})
             assert resp.status == 303
             assert runner.TOPICS.read_text(encoding="utf-8") == "Bigfoot: already queued\nWendigo: hunger\n"
@@ -278,7 +288,7 @@ def test_analytics_page():
             assert "No public Shorts yet" in call("GET", "/analytics")[1].decode()
             assert "once one is public" in call("GET", "/")[1].decode()
     finally:
-        web.analytics.videos, web.analytics.suggest, web.analytics.configured_channel = orig
+        web.analytics.videos, web.analytics.suggest, web.analytics.configured_channel, web.analytics.history = orig
 
 
 def test_second_server_cannot_share_port():

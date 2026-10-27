@@ -21,7 +21,8 @@ FEED = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def stub_feed(result):
-    """urlopen stand-in: returns the feed bytes, or raises the given error; counts calls."""
+    """urlopen stand-in: returns the feed bytes, or raises the given error; counts calls. JOBS goes to a temp folder,
+    so the views log is never the real one."""
     calls = []
     def urlopen(url, timeout=None):
         calls.append(url)
@@ -29,8 +30,11 @@ def stub_feed(result):
             raise result
         return io.BytesIO(result.encode())
     analytics._feed.clear()
-    orig, analytics.urllib.request.urlopen = analytics.urllib.request.urlopen, urlopen
-    return calls, lambda: setattr(analytics.urllib.request, "urlopen", orig)
+    orig = (analytics.urllib.request.urlopen, pipeline.JOBS)
+    analytics.urllib.request.urlopen, pipeline.JOBS = urlopen, Path(tempfile.mkdtemp())
+    def restore():
+        analytics.urllib.request.urlopen, pipeline.JOBS = orig
+    return calls, restore
 
 
 def test_videos_from_feed():
@@ -64,6 +68,30 @@ def test_no_feed_means_no_videos():
     finally:
         restore()
         if orig is not None: os.environ["YOUTUBE_CHANNEL_ID"] = orig
+
+
+def test_each_fetch_logs_views_and_curves_read_them():
+    calls, restore = stub_feed(FEED)
+    try:
+        analytics.videos("UCx", now=NOW)
+        analytics.videos("UCx", now=NOW)  # from the cache: not logged again
+        with open(pipeline.JOBS / ".views.jsonl", "a", encoding="utf-8") as f:
+            f.write('{"id": "old1", "t": 1')  # a torn last line is skipped
+        log = analytics.history()
+    finally:
+        restore()
+    assert sorted(log) == ["new1", "old1"] and [n for _, n in log["old1"]] == [2000] and log["new1"][0][1] == 90
+    t0 = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    hour = 3600
+    a = {"id": "a", "published": t0}
+    log = {"a": [(t0.timestamp() + 24 * hour, 100), (t0.timestamp() + 48 * hour, 300)],
+           "b": [(t0.timestamp() + 24 * hour, 500)]}
+    c = analytics.curve(a, log)
+    assert c == [(0.0, 0), (24.0, 100), (48.0, 300)]  # starts at 0 views when posted
+    assert analytics.at(c, 12) == 50 and analytics.at(c, 36) == 200 and analytics.at(c, 49) is None
+    b = analytics.curve({"id": "b", "published": t0}, log)
+    assert analytics.typical([c, b], 24) == 300 and analytics.typical([c, b], 36) == 200  # b stops at 24 h
+    assert analytics.typical([c, b], 99) is None and analytics.curve({"id": "z", "published": t0}, log) == [(0.0, 0)]
 
 
 def test_summary():

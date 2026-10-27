@@ -318,6 +318,28 @@ h2 + .hint { margin-top: 4px; }
 .x { padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line-strong); font: 500 12px var(--mono); color: var(--muted); white-space: nowrap; }
 .x.hot { border-color: var(--green); color: var(--green); }
 .nums b { font: 500 14px var(--mono); color: var(--text); }
+.sc summary { width: fit-content; min-height: 32px; display: flex; align-items: center; font-size: 13px;
+              font-weight: 600; color: var(--muted); cursor: pointer; }
+.sc summary:hover { color: var(--amber-hi); }
+.sc[open] { padding: 4px 14px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+.sc .key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 6px 0 10px; font-size: 13px;
+           color: var(--muted); }
+.sc .key span { width: 16px; height: 2px; background: var(--green); }
+.sc .key span.typ { margin-left: 10px; background: repeating-linear-gradient(90deg, var(--faint) 0 4px, transparent 4px 7px); }
+.sc .key em { margin-left: auto; font: 500 12px var(--mono); font-style: normal; color: var(--faint); }
+.spark { display: block; width: 100%; height: 120px; overflow: visible; }
+.spark polyline { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round;
+                  vector-effect: non-scaling-stroke; }
+.spark .me { stroke: var(--green); }
+.spark .typ { stroke: var(--faint); stroke-dasharray: 4 3; }
+.spark line { stroke: var(--line-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.spark-axis { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font: 500 12px var(--mono);
+              color: var(--faint); }
+.sc-table { width: 100%; margin: 12px 0 8px; border-collapse: collapse; font-size: 13px; }
+.sc-table th { text-align: left; font-weight: 600; color: var(--muted); }
+.sc-table td { font: 500 13px var(--mono); text-align: right; }
+.sc-table :is(th, td) { padding: 6px 0; border-top: 1px solid var(--line); }
+.sc-table tr:first-child :is(th, td) { border-top: 0; text-align: right; }
 @keyframes grow { from { transform: scaleX(0.02); } }
 @keyframes walk { from { left: 0; } }
 .ideas li { margin: 6px 0; }
@@ -582,6 +604,45 @@ def outlier(x: float) -> str:
             f'{x:.1f}x{" outlier" if hot else ""}</span>')
 
 
+PERIODS = (("First 24 hours", 24), ("First 7 days", 7 * 24), ("First 28 days", 28 * 24))
+
+
+def views_text(n: float | None) -> str:
+    return "—" if n is None else f"{n:,.0f}"
+
+
+def scorecard(v: dict, others: list[dict], log: dict) -> str:
+    """One Short's scorecard, folded under its bar, like vidIQ's: its views by hours since posting against the
+    typical (median) Short's at the same age, from the views log, then its first 24 hours, 7 and 28 days against
+    typical, and engagement (likes per view; the feed has no comment counts)."""
+    mine, theirs = analytics.curve(v, log), [analytics.curve(o, log) for o in others]
+    eng = f'<p class="nums"><b>{v["likes"] / v["views"]:.1%}</b> engagement (likes per view)</p>' if v["views"] else ""
+    if len(mine) < 2:
+        return (f'<details class="sc"><summary>Scorecard</summary><p class="hint">Its curve starts once this dashboard '
+                f'has logged its views; that happens each time Analytics or home checks YouTube.</p>{eng}</details>')
+    span, typ = mine[-1][0], []
+    for i in range(31):
+        t = analytics.typical(theirs, span * i / 30)
+        if t is not None:  # a Short dropping out of the median can't make the typical count fall: views only grow
+            typ.append((span * i / 30, max(t, typ[-1][1] if typ else 0)))
+    top = max([n for _, n in mine] + [t for _, t in typ]) or 1
+    def line(points, cls, name):  # y runs 98 (no views) up to 6 (the most), so the line never touches the edge
+        return (f'<polyline class="{cls}" points="' + " ".join(f"{h / span * 300:.1f},{98 - n / top * 92:.1f}"
+                                                            for h, n in points) + f'"><title>{name}</title></polyline>')
+    rows = "".join(f'<tr><th scope="row">{label}</th><td>{views_text(analytics.at(mine, h))}</td>'
+                   f'<td>{views_text(analytics.typical(theirs, h))}</td></tr>' for label, h in PERIODS)
+    age = f"{span / 24:.0f} days" if span >= 48 else f"{span:.0f} hours"
+    return (f'<details class="sc"><summary>Scorecard</summary><p class="key"><span class="me"></span>This Short '
+            f'<span class="typ"></span>Typical Short at the same age<em>{top:,.0f} views at the top</em></p>'
+            f'<svg class="spark" viewBox="0 0 300 100" preserveAspectRatio="none" role="img" aria-label="Views by hours'
+            f' since posting, this Short against the typical one; the table below has the numbers">'
+            f'<line x1="0" y1="98" x2="300" y2="98"/>{line(typ, "typ", "Typical") if len(typ) > 1 else ""}'
+            f'{line(mine, "me", "This Short")}</svg>'
+            f'<p class="spark-axis"><span>Posted</span><span>{age}</span></p>'
+            f'<table class="sc-table"><tr><th></th><th scope="col">This Short</th><th scope="col">Typical</th></tr>'
+            f'{rows}</table>{eng}</details>')
+
+
 def channel_strip() -> str:
     """Home's top strip: the channel at a glance (views, the road to 10M, the top 3 Shorts with their outlier
     scores) from the cached feed, so home never waits on YouTube; the full page is one click away."""
@@ -632,12 +693,14 @@ def analytics_page() -> str:
                 'in 90 days and 1,000 subscribers; each mark on this road is ten times the one before.</p></section>')
         top = max(v["per_day"] for v in vids) or 1
         usual = statistics.median(v["per_day"] for v in vids) or 1  # the outlier score's yardstick, as vidIQ's
+        log = analytics.history()
         rows = "".join(
             f'<li style="--n:{n}"><span class="title-row"><a href="{esc(v["url"])}" target="_blank" rel="noopener">'
             f'{esc(v["title"])}</a>{outlier(v["per_day"] / usual) if len(vids) > 1 else ""}</span>'
             f'<span class="bar" aria-hidden="true"><i style="width:{max(v["per_day"] / top, 0.02):.0%}"></i></span>'
             f'<span class="nums"><b>{v["per_day"]:,.0f}</b> a day · {v["per_day"] / 24:,.1f} VPH · {v["views"]:,} views'
-            f' · {v["likes"]:,} likes · {v["published"].astimezone():%b %d}</span></li>'
+            f' · {v["likes"]:,} likes · {v["published"].astimezone():%b %d}</span>'
+            f'{scorecard(v, [o for o in vids if o is not v], log)}</li>'
             for n, v in enumerate(sorted(vids, key=lambda v: -v["per_day"])))
         stats = (f'<p class="lead">{lead}</p>{road}<section class="panel"><h2>Each Short, by views a day</h2>'
                  f'<ol class="bars">{rows}</ol><p class="hint">Views a day is views since posting, per day, so new and '

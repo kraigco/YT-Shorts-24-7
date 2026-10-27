@@ -7,6 +7,7 @@ import json
 import os
 import threading
 import re
+import statistics
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -59,7 +60,60 @@ def _fetch(channel: str, cached_only: bool = False) -> bytes | None:
         _feed[channel] = (time.time() - CACHE_SECONDS + 60, hit[1])
         return hit[1]
     _feed[channel] = (time.time(), body)
+    if body:
+        _record(body)
     return body
+
+
+def _record(body: bytes) -> None:
+    """Log each Short's public views at this moment to JOBS/.views.jsonl, so the scorecard can draw how each one
+    grew. The feed only tells today's count; this log is the history.
+    ponytail: one line per Short per fetch (about 50 KB a day while the dashboard is open); thin it if it gets big."""
+    now = time.time()
+    lines = "".join(json.dumps({"id": v["id"], "t": round(now), "views": v["views"], "likes": v["likes"]}) + "\n"
+                    for v in _parse(body, datetime.now(timezone.utc)))
+    try:
+        p.JOBS.mkdir(parents=True, exist_ok=True)
+        with open(p.JOBS / ".views.jsonl", "a", encoding="utf-8") as f:
+            f.write(lines)
+    except OSError:  # a full or locked disk costs one point on the curve, never the page
+        pass
+
+
+def history() -> dict[str, list[tuple[float, int]]]:
+    """Each Short's logged (unix time, views), oldest first."""
+    out: dict[str, list[tuple[float, int]]] = {}
+    try:
+        with open(p.JOBS / ".views.jsonl", encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                    out.setdefault(r["id"], []).append((float(r["t"]), int(r["views"])))
+                except (ValueError, KeyError, TypeError):  # a torn last line: skipped
+                    continue
+    except OSError:
+        pass
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def curve(video: dict, log: dict[str, list[tuple[float, int]]]) -> list[tuple[float, int]]:
+    """One Short's (hours since posting, views): 0 at posting, then each logged count."""
+    t0 = video["published"].timestamp()
+    return [(0.0, 0)] + [((t - t0) / 3600, n) for t, n in log.get(video["id"], []) if t > t0]
+
+
+def at(points: list[tuple[float, int]], hours: float) -> float | None:
+    """Views at this age, read off the curve with straight lines between counts; None past the last count."""
+    for (h0, v0), (h1, v1) in zip(points, points[1:]):
+        if h0 <= hours <= h1:
+            return v0 + (v1 - v0) * (hours - h0) / (h1 - h0) if h1 > h0 else v1
+    return None
+
+
+def typical(curves: list[list[tuple[float, int]]], hours: float) -> float | None:
+    """The median Short's views at this age, among the curves that reach it."""
+    known = [v for v in (at(c, hours) for c in curves) if v is not None]
+    return statistics.median(known) if known else None
 
 
 def videos(channel_id: str | None = None, now: datetime | None = None, cached_only: bool = False) -> list[dict]:
@@ -67,13 +121,16 @@ def videos(channel_id: str | None = None, now: datetime | None = None, cached_on
     day since posting, the fair way to compare old and new). [] when the feed is unavailable or no channel is set."""
     channel = channel_id or configured_channel()
     body = _fetch(channel, cached_only) if channel else None
+    return sorted(_parse(body, now or datetime.now(timezone.utc)), key=lambda v: v["published"], reverse=True)
+
+
+def _parse(body: bytes | None, now: datetime) -> list[dict]:
     try:
         root = ET.fromstring(body) if body else None
     except ET.ParseError:
         root = None
     if root is None:
         return []
-    now = now or datetime.now(timezone.utc)
     out = []
     for entry in root.findall("a:entry", NS):
         try:
@@ -88,7 +145,7 @@ def videos(channel_id: str | None = None, now: datetime | None = None, cached_on
                         "likes": int(rating.get("count", 0)) if rating is not None else 0, "per_day": views / days})
         except (TypeError, ValueError):  # a malformed entry is skipped, not the whole feed
             continue
-    return sorted(out, key=lambda v: v["published"], reverse=True)
+    return out
 
 
 def summary(vids: list[dict]) -> dict:
