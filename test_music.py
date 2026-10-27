@@ -44,6 +44,17 @@ def test_unknown_mood_raises():
         pass
 
 
+def test_comedy_is_appended_last():
+    assert MOODS == ("eerie", "mystery", "tense", "sad", "wonder", "comedy")  # older moods keep their seeds
+    assert np.sqrt(np.mean(render("comedy", 1, 10) ** 2)) > 0.03
+
+
+def test_cli_mood_option_makes_only_that_mood():
+    with tempfile.TemporaryDirectory() as d:
+        assert main(["--mood", "comedy", "--count", "2", "--seconds", "3", "--out", d]) == 0
+        assert sorted(p.name for p in Path(d).iterdir()) == ["comedy_01.mp3", "comedy_02.mp3"]
+
+
 def test_cli_writes_mp3_per_mood():
     with tempfile.TemporaryDirectory() as d:
         assert main(["--count", "1", "--seconds", "4", "--out", d]) == 0
