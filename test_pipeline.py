@@ -116,6 +116,10 @@ def test_viral_check_hook_and_end():
         (job / "words.json").write_text(json.dumps(timed), encoding="utf-8")
         ok, msg = check(FITS, 0)
         assert not ok and msg.startswith("Hook: 6 words, 3.4 s; aim for 7 words or fewer, heard by 3 s"), msg
+        long = FITS.replace("Three keepers vanished in one night.", "Three keepers vanished from Flannan Isles one night.")
+        quick = [{"word": w, "start": 0.3 * i, "end": 0.3 * i + 0.25} for i, w in enumerate(long.split())]
+        (job / "words.json").write_text(json.dumps(quick), encoding="utf-8")
+        assert check(long, 0) == (True, "Hook: 8 words, 2.4 s, straight to the point")  # heard in time: words don't matter
         (job / "words.json").write_text(json.dumps(timed[:-1]), encoding="utf-8")  # stale: from other words
         assert check(FITS, 0)[0]
         for hook in ("What is the Flannan Isles mystery?", "In 1900, three keepers vanished.",

@@ -1232,18 +1232,19 @@ def viral_checks(job: Path) -> list[tuple[bool, str]]:
     except (OSError, EOFError, wave.Error):
         seconds = n / 2.5  # narration runs about 150 words a minute
     hook_s = seconds * len(sentences[0]) / max(1, len(text))  # its share of the characters, unless Whisper timed it
+    heard = False  # timed by Whisper: then the 3 s is the rule and 7 words only the estimate before the voice exists
     try:  # render's words.json: one entry per narration word (a stale one, from other words, doesn't line up)
         timed = json.loads((job / "words.json").read_text(encoding="utf-8"))
         if len(timed) == n:  # Whisper stretches a sentence's last word into the pause after it: cap it at 0.5 s
             last = timed[len(hook) - 1]
-            hook_s = min(float(last["end"]), float(last["start"]) + 0.5)
+            hook_s, heard = min(float(last["end"]), float(last["start"]) + 0.5), True
     except (OSError, ValueError, TypeError, KeyError, IndexError):
         pass
     nm = re.sub(r"\s*\(.*\)", "", name).strip()
     defines = re.compile(r"\b(?:is|was) an? (?:[\w-]+ ){0,2}?(?:legendary|mythical|folkloric|cryptid)\b"
                          + (rf"|^(?:the )?{re.escape(nm)} (?:is|was) an?\b" if nm else ""), re.IGNORECASE)
     first_half = [s for i, s in enumerate(sentences) if len(" ".join(sentences[:i]).split()) < n / 2]
-    quick = (len(hook) <= 7 and hook_s <= 3 and not WEAK_HOOK.match(sentences[0])
+    quick = ((heard or len(hook) <= 7) and hook_s <= 3 and not WEAK_HOOK.match(sentences[0])
              and not any(defines.search(s) for s in first_half))  # a definition answers the hook's question at once
     asks = asks_to_subscribe(text)
     titles = title_checks(data["title"])
