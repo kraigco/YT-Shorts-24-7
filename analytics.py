@@ -191,7 +191,8 @@ def pick_format(vids: list[dict], pending: list[str] | tuple = (), rng=random) -
 
 SUGGEST_PROMPT = """You coach a YouTube Shorts channel for """ + p.AUDIENCE + """, in this niche: {niche}.
 Its Shorts are short stories in one of these formats: """ + ", ".join(f["label"] for f in p.FORMATS.values()) + """.
-Each has a hook, the narrator's own take, then a follow ask. The channel tests the formats against each other.
+Each has a hook that opens a question, a reveal at the end that answers it, the narrator's own take, then a subscribe
+ask (never a follow ask). The channel tests the formats against each other.
 Its latest Shorts, newest first (views a day compares old and new fairly):
 {table}
 Write, in plain American English:

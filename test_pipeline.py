@@ -51,14 +51,18 @@ def test_description_prompt_is_for_search():
     assert SCENES_PROMPT.format(script="s").count("{") == SCENES_PROMPT.count("{{")  # still formats cleanly
 
 
+# A script that keeps every script rule: 64 words, a 6-word hook, a subscribe line.
+FITS = ("Three keepers vanished in one night. On the Flannan Isles, the lamp went cold. " + "word " * 44
+        + "word. Subscribe for more lighthouse mysteries.")
+
+
 def test_viral_check():
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         job = Path(d)
         (job / "topic.txt").write_text("Flannan Isles Lighthouse: three keepers vanished", encoding="utf-8")
         (job / "viral.txt").write_text("70", encoding="utf-8")
-        story = ("Three lighthouse keepers vanished in one night. On the Flannan Isles, the lamp went cold. "
-                 + "word " * 45 + "Follow for more lighthouse mysteries.")
+        story = FITS
         scenes = lambda narration, title, caption="Flannan Isles, 1900.": json.dumps(  # noqa: E731
             {**GOOD, "title": title, "caption": caption, "scenes": [{"narration": narration, "image_prompt": "p"}]})
         (job / "scenes.json").write_text(scenes(story, "Flannan Isles: three keepers vanished in 1900"))
@@ -74,6 +78,42 @@ def test_viral_check():
         assert viral_score(job) == 0  # no topic score: the checks alone
 
 
+def test_viral_check_hook_and_end():
+    # The hook is heard within 3 s (render's Whisper times when there, else its share of the characters), opens on
+    # no date, "What is" or definition; the end asks to subscribe in under 12 words, promising nothing.
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        job = Path(d)
+        (job / "topic.txt").write_text("Flannan Isles Lighthouse: three keepers vanished", encoding="utf-8")
+
+        def check(text, i):
+            (job / "scenes.json").write_text(json.dumps({**GOOD, "title": "Flannan Isles: gone",
+                                                         "scenes": [{"narration": text, "image_prompt": "p"}]}))
+            return viral_checks(job)[i]
+        assert check(FITS, 0) == (True, "Hook: 6 words, 2.7 s, straight to the point")
+        timed = [{"word": w, "start": 0.4 * i, "end": 0.4 * i + 0.3} for i, w in enumerate(FITS.split())]
+        timed[5]["end"] = 3.4  # the hook's last word, as Whisper heard it
+        (job / "words.json").write_text(json.dumps(timed), encoding="utf-8")
+        ok, msg = check(FITS, 0)
+        assert not ok and msg.startswith("Hook: 6 words, 3.4 s; aim for 8 words or fewer, heard by 3 s"), msg
+        (job / "words.json").write_text(json.dumps(timed[:-1]), encoding="utf-8")  # stale: from other words
+        assert check(FITS, 0)[0]
+        for hook in ("What is the Flannan Isles mystery?", "In 1900, three keepers vanished.",
+                     "Watch out on the Flannan Isles.", "Three lighthouse keepers vanished in one night without a trace."):
+            assert not check(FITS.replace("Three keepers vanished in one night.", hook), 0)[0], hook
+        assert not check(FITS.replace("the lamp went cold", "the lamp went cold. The Flannan Isles Lighthouse is "
+                                      "a remote light"), 0)[0]  # a definition answers the hook at once
+        assert not check(FITS.replace("word word word word", "Momo is a legendary beast", 1), 0)[0]
+        assert check(FITS, 4) == (True, "Ends with a subscribe ask")
+        for end in ("Follow for more lighthouse mysteries.", "Subscribe for part 2 tomorrow.",
+                    "Subscribe and follow for more lighthouse mysteries.",
+                    "Subscribe for more lighthouse mysteries from the cold and stormy North Atlantic sea."):
+            ok, msg = check(FITS.replace("Subscribe for more lighthouse mysteries.", end), 4)
+            assert not ok and "says Subscribe (not Follow)" in msg, end
+        assert check(FITS + " word" * 12, 3) == (False, "Length: 76 words, 30 s; aim for 60 to 75 words (24 to 30 s), "
+                                                       "like the cryptid Shorts that reach a million views")
+
+
 def test_rework_fixes_only_what_failed():
     # Rework hands Gemini the failing checks' notes for that part, with the rules the part was first written to.
     import tempfile, pipeline
@@ -84,16 +124,18 @@ def test_rework_fixes_only_what_failed():
         (job / "script.txt").write_text(script, encoding="utf-8")
         (job / "scenes.json").write_text(json.dumps({**GOOD, "title": "THIS IS INSANE", "caption": "Mothman, 1966.",
                                                      "scenes": [{"narration": script, "image_prompt": "p"}]}))
-        prompts, orig = [], pipeline.gemini
+        prompts, orig = [], (pipeline.gemini, pipeline.source_text)
         pipeline.gemini = lambda prompt, json_mode=False: prompts.append(prompt) or ' "Mothman: The Red Eyes" \n'
+        pipeline.source_text = lambda topic: "Mothman article."
         try:
             assert rework_title(job) == "Mothman: The Red Eyes" == post_title(job)  # saved in place
             assert "Hype words read as clickbait: insane" in prompts[0] and "under 40 characters" in prompts[0]
-            pipeline.gemini = lambda prompt, json_mode=False: prompts.append(prompt) or " Mothman watched. Follow. "
-            assert rework_script(job) == "Mothman watched. Follow."
+            pipeline.gemini = lambda prompt, json_mode=False: prompts.append(prompt) or f" {FITS} "
+            assert rework_script(job) == FITS and len(prompts) == 2  # it fits: no retry
         finally:
-            pipeline.gemini = orig
-        for note in ("aim under 15", "Say “Mothman” in the first two sentences", "60-75 word", script):
+            pipeline.gemini, pipeline.source_text = orig
+        for note in ("8 words or fewer", "Say “Mothman” in the first two sentences", "60-75 word", script,
+                     "Mothman article."):  # the rewrite is grounded in the article too
             assert note in prompts[1], note
         assert "checks pass" not in prompts[1] and "description" not in prompts[1]  # only the script's own notes
 
@@ -1058,38 +1100,95 @@ def test_prompts_add_commentary_and_an_opening_frame():
     assert "Scene 1" in SCENES_PROMPT and "opening frame" in SCENES_PROMPT
 
 
-def test_script_is_three_facts_and_a_follow_ask():
-    # The list format: hook, three countable facts, the narrator's take, then one line asking to follow.
+def test_script_is_three_facts_and_a_subscribe_ask():
+    # The list format: hook, three countable facts (the third the reveal), the narrator's take, then one line asking
+    # to subscribe (YouTube's button), never to follow, never promising a part 2.
     script = SCRIPT_PROMPT.format(topic="x", hook="a warning", format=FORMATS["facts"])
-    assert "exactly three facts" in script and "asks viewers to follow" in script and "loops" not in script
+    assert "exactly three facts" in script and "asks viewers to subscribe" in script and "loops" not in script
+    assert "Follow for" not in script and "part 2" in script and "8 words or fewer" in script
+    assert all("reveal" in f["shape"] for f in FORMATS.values())  # every format says where the reveal lands
 
 
 def test_script_hooks_vary():
     # The same opening on every video reads as mass-produced (YouTube's inauthentic content policy).
-    import pipeline, random
-    seen, orig = [], pipeline.gemini
+    import pipeline, random, re
+    seen, orig = [], (pipeline.gemini, pipeline.source_text)
     pipeline.gemini = lambda prompt, json_mode=False: seen.append(prompt) or " Story. "
+    pipeline.source_text = lambda topic: ""
     random.seed(1)
     try:
         assert all(pipeline.write_script("x") == "Story." for _ in range(60))
     finally:
-        pipeline.gemini = orig
+        pipeline.gemini, pipeline.source_text = orig
     assert {h for h in pipeline.HOOKS for s in seen if f"shaped as {h}." in s} == set(pipeline.HOOKS)
+    for h in pipeline.HOOKS:  # no shape leads Gemini to a banned opener
+        assert not re.search(r"\b(warning|search|what is|imagine)\b", h, re.IGNORECASE), h
+
+
+def test_script_fits_and_retries():
+    # Gemini can't count words: a script past 75 words, a hook past 8 words or a weak opener, or a bad last line is
+    # asked for again, at most 3 times in all; the last try is kept when none fits.
+    import pipeline
+    assert script_fits(FITS)
+    hook, end = "Three keepers vanished in one night.", "Subscribe for more lighthouse mysteries."
+    for bad in (FITS + " word" * 12, FITS.replace("word word ", "", 3),
+                FITS.replace(hook, "Three lighthouse keepers vanished in one night without trace."),
+                FITS.replace(hook, "What is the Flannan Isles mystery?"), FITS.replace(hook, "In 1900, keepers vanished."),
+                FITS.replace(end, "Follow for more lighthouse mysteries."), FITS.replace(end, "Subscribe for part 2.")):
+        assert not script_fits(bad), bad
+    replies, orig = ["Too short. Subscribe.", FITS, "never asked"], pipeline.gemini
+    pipeline.gemini = lambda prompt, json_mode=False: replies.pop(0)
+    try:
+        assert fitting_script("p") == FITS and replies == ["never asked"]
+        replies[:] = ["One.", "Two.", "Three.", "never asked"]
+        assert fitting_script("p") == "Three." and replies == ["never asked"]
+    finally:
+        pipeline.gemini = orig
+
+
+def test_script_is_grounded_in_its_article():
+    # The script states only what the story's Wikipedia article says; no article, and the brief's documented-facts
+    # rule still holds.
+    import pipeline
+    class Resp(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+    reply = {"query": {"pages": {"1": {"title": "Dover Demon", "extract": " Bill Bartlett saw it. " + "x" * 7000}}}}
+    seen, orig = [], (pipeline.urllib.request.urlopen, pipeline.gemini)
+    pipeline.urllib.request.urlopen = lambda req, timeout=None: (seen.append(req), Resp(json.dumps(reply).encode()))[1]
+    pipeline.gemini = lambda prompt, json_mode=False: seen.append(prompt) or FITS
+    try:
+        text = pipeline.source_text("Dover Demon: eyes on a stone wall [80% viral]")
+        assert text.startswith("Bill Bartlett saw it.") and len(text) == 6000
+        url = seen[0].full_url
+        assert "titles=Dover+Demon&" in url + "&" and "prop=extracts" in url and "explaintext=1" in url
+        assert seen[0].get_header("User-agent")
+        assert pipeline.write_script("Dover Demon: eyes on a stone wall") == FITS
+        assert "Wikipedia article: state as fact only what it gives" in seen[-1] and "Bill Bartlett saw it." in seen[-1]
+        reply["query"]["pages"] = {"-1": {"title": "Made Up", "missing": ""}}
+        assert pipeline.source_text("Made Up: a hook") == ""
+        pipeline.urllib.request.urlopen = lambda req, timeout=None: (_ for _ in ()).throw(OSError("offline"))
+        assert pipeline.source_text("Dover Demon") == ""
+        assert pipeline.write_script("Dover Demon") == FITS and "Wikipedia" not in seen[-1]
+    finally:
+        pipeline.urllib.request.urlopen, pipeline.gemini = orig
 
 
 def test_script_follows_its_format():
-    # Each format swaps in its own shape; every other rule (length, hook, take, follow ask) stays.
+    # Each format swaps in its own shape; every other rule (length, hook, take, subscribe ask) stays.
     import pipeline
-    seen, orig = [], pipeline.gemini
-    pipeline.gemini = lambda prompt, json_mode=False: seen.append(prompt) or "Story."
+    seen, orig = [], (pipeline.gemini, pipeline.source_text)
+    pipeline.gemini = lambda prompt, json_mode=False: seen.append(prompt) or FITS
+    pipeline.source_text = lambda topic: ""
     try:
         for name in pipeline.FORMATS:
             pipeline.write_script("x", name)
     finally:
-        pipeline.gemini = orig
+        pipeline.gemini, pipeline.source_text = orig
+    assert len(seen) == len(pipeline.FORMATS)  # each fits at once
     for prompt, f in zip(seen, pipeline.FORMATS.values()):
         assert f["shape"] in prompt and f'"{f["label"]}" script' in prompt and "60-75 word" in prompt
-        assert "own take" in prompt and "asks viewers to follow" in prompt
+        assert "own take" in prompt and "asks viewers to subscribe" in prompt
     assert "exactly three facts" in seen[0] and "exactly three facts" not in seen[2] and "second person" in seen[2]
 
 
