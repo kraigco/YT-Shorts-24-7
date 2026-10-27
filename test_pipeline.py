@@ -895,6 +895,16 @@ def test_narrate_one_at_a_time_through_temp_file():
     for j in jobs:
         assert abs(wav_seconds(j / "narration.wav") - 0.1) < 1e-9 and sorted(f.name for f in j.iterdir()) == [
             "narration.wav", "scenes.json"]
+    # the voice's lead-in is cut to 0.05 s, so the hook is heard at once
+    Audio.numpy = lambda self: numpy.concatenate([numpy.zeros(7200, numpy.int16), numpy.full(2400, 5000, numpy.int16)])
+    j = Path(tempfile.mkdtemp())
+    (j / "scenes.json").write_text(json.dumps(GOOD))
+    orig, pipeline._tts = pipeline._tts, (Model(), "voice")
+    try:
+        pipeline.narrate(j)
+    finally:
+        pipeline._tts = orig
+    assert abs(wav_seconds(j / "narration.wav") - 0.15) < 1e-9  # 0.3 s silence + 0.1 s voice -> 0.05 + 0.1
 
 
 def test_render_zoom_clips_in_parallel():

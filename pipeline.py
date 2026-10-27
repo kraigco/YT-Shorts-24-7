@@ -189,8 +189,11 @@ For each scene write an image_prompt describing one vertical illustration of tha
 Keep every image advertiser-friendly: no blood, gore, wounds, corpses, weapons aimed at anyone, nudity or
 frightening close-ups of faces; no logos, brands or famous characters; no lifelike portraits of real people
 (show them small, from a distance or from behind).
-Scene 1's image is the opening frame viewers decide on in a second: the story's most striking image, the creature,
-place or object itself, clearly visible, bold and high-contrast, readable at phone size (still within the rules above).
+Scene 1's image is the opening frame viewers decide on in a second (most swipe away there), whatever the hook says:
+the creature itself, its whole body large and centered, filling most of the frame's height, sharply lit against a
+darker background, bold and high-contrast, readable at phone size. Never far away, tiny, hidden, only eyes or lights
+in the dark, seen from behind a person, or just the place. A story with no creature shows its strangest object or
+sight the same way (still within the rules above).
 Image models don't know legends by name: whenever the creature appears, describe its body as the eyewitness accounts
 do, in plain physical words (height, build, head or no head, eyes, wings, skin or fur, color, how it stands), the
 same way in every scene it appears in. It must never look like a cat, dog, owl or other ordinary animal, or cute,
@@ -677,9 +680,13 @@ def narrate(job: Path) -> Path:
         audio = model.generate_audio(voice, narration_text(job))
         if audio.is_floating_point():
             audio = (audio.clamp(-1, 1) * 32767).short()  # 16-bit PCM so stdlib wave can read it
+        import numpy as np
         import scipy.io.wavfile
+        samples = audio.numpy()
+        loud = np.flatnonzero(np.abs(samples.astype(np.int32)) > 1000)  # the TTS lead-in (~0.3 s) cut to 0.05 s:
+        samples = samples[max(0, loud[0] - model.sample_rate // 20):] if loud.size else samples  # the hook starts at once
         tmp = job / "narration.tmp.wav"
-        scipy.io.wavfile.write(tmp, model.sample_rate, audio.numpy())
+        scipy.io.wavfile.write(tmp, model.sample_rate, samples)
         tmp.replace(out)
     return out
 
