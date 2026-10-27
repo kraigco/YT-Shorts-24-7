@@ -579,8 +579,9 @@ def stub_story(calls, write_script=None, gen_images=None, thumbnail=None):
             (path.parent / "scenes" / f"{n:02d}.png").write_bytes(b"png")
             on_image(n, 6, n)
     orig = (runner.p.write_script, runner.p.split_scenes, runner.gen_images, runner.p.render, runner.start,
-            runner.p.make_thumbnail)
-    runner.p.write_script = write_script or (lambda topic: calls.append("script") or "Once.")
+            runner.p.make_thumbnail, runner.analytics.videos)
+    runner.analytics.videos = lambda: []  # no YouTube feed
+    runner.p.write_script = write_script or (lambda topic, fmt="facts": calls.append("script") or "Once.")
     runner.p.split_scenes = lambda script: calls.append("scenes") or GOOD
     runner.gen_images = gen_images or images
     runner.p.render = lambda j, **kw: calls.append("render")
@@ -588,7 +589,7 @@ def stub_story(calls, write_script=None, gen_images=None, thumbnail=None):
     runner.p.make_thumbnail = thumbnail or (lambda j: calls.append("thumbnail"))
     def restore():
         (runner.p.write_script, runner.p.split_scenes, runner.gen_images, runner.p.render, runner.start,
-         runner.p.make_thumbnail) = orig
+         runner.p.make_thumbnail, runner.analytics.videos) = orig
     return restore
 
 
@@ -634,6 +635,26 @@ def test_advance_runs_to_video():
     assert text.index("Script ready") < text.index("6 scenes ready") < text.index("Images ready")
 
 
+def test_script_format_is_picked_and_saved():
+    # Each new script gets a format, saved in format.txt; jobs not yet posted count as pending, so a run of new jobs
+    # (the weekly batch) tries the untried formats in turn. A job with a format keeps it; analytics never fails one.
+    orig, written = pipeline.JOBS, []
+    pipeline.JOBS = Path(tempfile.mkdtemp())
+    restore = stub_story([], write_script=lambda topic, fmt="facts": written.append(fmt) or "Once.")
+    try:
+        made = [new_job(f"Story {n}") for n in range(3)]
+        for job in made[:2]:
+            runner.advance(job)
+        (made[2] / "format.txt").write_text("theories", encoding="utf-8")
+        runner.analytics.videos = lambda: 1 / 0
+        runner.advance(made[2])
+        assert runner._pick_format() == "facts"  # a broken feed falls back, never fails the script
+    finally:
+        restore()
+        pipeline.JOBS = orig
+    assert [pipeline.job_format(j) for j in made] == written == ["facts", "story", "theories"]
+
+
 def test_failed_thumbnail_keeps_the_video():
     job, calls = tmp_job("images_ok"), []
     (job / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
@@ -653,7 +674,7 @@ def test_reject_during_script_or_images_wins():
     script_job, image_job, calls = tmp_job("drafted"), tmp_job("drafted"), []
     for j in (script_job, image_job):
         (j / "topic.txt").write_text("t", encoding="utf-8")
-    def reject_then_write(topic):  # no Cancel flag: only the status check stops it
+    def reject_then_write(topic, fmt="facts"):  # no Cancel flag: only the status check stops it
         set_status(script_job, "rejected")
         return "Once."
     def reject_mid_images(path, only=None, on_image=None):  # what the Reject button does: status, then Cancel

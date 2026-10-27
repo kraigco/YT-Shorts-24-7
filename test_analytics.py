@@ -1,6 +1,7 @@
 import io, json, os, tempfile, urllib.error
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import analytics
 import pipeline
@@ -11,7 +12,11 @@ FEED = """<?xml version="1.0" encoding="UTF-8"?>
       xmlns="http://www.w3.org/2005/Atom">
  <entry><yt:videoId>old1</yt:videoId><title>Mothman: the bridge omen</title>
   <published>2026-10-23T12:00:00+00:00</published>
-  <media:group><media:community><media:starRating count="40" average="5.00" min="1" max="5"/>
+  <media:group><media:description>Mothman, Point Pleasant.
+
+Voice: x
+Format: POV
+</media:description><media:community><media:starRating count="40" average="5.00" min="1" max="5"/>
    <media:statistics views="2000"/></media:community></media:group></entry>
  <entry><yt:videoId>new1</yt:videoId><title>Jersey Devil: the 13th child</title>
   <published>2026-10-27T11:30:00+00:00</published>
@@ -104,6 +109,29 @@ def test_summary():
     assert analytics.summary([]) == {"count": 0, "views": 0, "avg": 0, "best": None}
 
 
+def test_formats_scored_and_picked():
+    # A Short's format is its description's last line (none: 3 facts, like every Short before formats). Shorts under
+    # 3 days old are still in their first push: not scored. Each format gets 3 Shorts first, fewest first (pending
+    # ones count); then the best median, with 1 pick in 4 trying another format.
+    calls, restore = stub_feed(FEED)
+    try:
+        vids = analytics.videos("UCx", now=NOW)
+    finally:
+        restore()
+    assert [v["format"] for v in vids] == ["facts", "pov"]
+    assert [(s["format"], s["count"], s["median"]) for s in analytics.format_scores(vids, now=NOW)] == [
+        ("facts", 0, None), ("story", 0, None), ("pov", 1, 500), ("theories", 0, None)]
+    aged = datetime.now(timezone.utc) - timedelta(days=5)
+    vids = [{"format": f, "per_day": d, "published": aged}
+            for f, d in [("facts", 100)] * 3 + [("story", 50)] * 3 + [("pov", 400)] * 3 + [("theories", 10)] * 2]
+    keep = SimpleNamespace(random=lambda: 0.9, choice=lambda xs: xs[-1])
+    other = SimpleNamespace(random=lambda: 0.1, choice=lambda xs: xs[-1])
+    assert analytics.pick_format(vids, rng=keep) == "theories"  # under 3 Shorts: tried first
+    assert analytics.pick_format(vids, pending=["theories"], rng=keep) == "pov"  # all tried: the best median
+    assert analytics.pick_format(vids, pending=["theories"], rng=other) == "theories"  # 1 in 4: another format
+    assert analytics.pick_format([], pending=["facts"]) == "story"  # fewest first, ties in FORMATS order
+
+
 def test_suggest_caches_for_the_day_and_never_caches_errors():
     orig = (pipeline.JOBS, pipeline.gemini)
     asked = []
@@ -120,7 +148,7 @@ def test_suggest_caches_for_the_day_and_never_caches_errors():
         first = analytics.suggest(vids, "US cryptids")
         assert analytics.suggest(vids, "US cryptids") == first and len(asked) == 1  # second load: from the cache
         assert first["topics"] == ["Bell Witch: a voice that cursed a Tennessee farm"]  # lines without a name dropped
-        assert "Mothman: omen | 900 views" in asked[0] and "US cryptids" in asked[0]
+        assert "Mothman: omen | 900 views" in asked[0] and "format: 3 facts" in asked[0] and "US cryptids" in asked[0]
         analytics.suggest([], "US cryptids")  # other videos: a new key, so Gemini is asked again
         assert len(asked) == 2 and "no data yet" in asked[1]
     finally:
