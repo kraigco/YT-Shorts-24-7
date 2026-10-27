@@ -183,36 +183,55 @@ MOODS = {"eerie": "horror, ghosts, curses, folklore creatures", "mystery": "vani
          "tense": "danger, a chase, a race against time", "sad": "tragedy and loss",
          "wonder": "marvels, discoveries, strange beauty"}
 
-SCENES_PROMPT = """Split this exact script into 6 to 8 consecutive scenes of similar length.
+SCENES_PROMPT = """Split this exact script into 4 to 8 consecutive scenes. The hook (the first sentence) alone is
+scene 1; then a new scene starts wherever the words move to something new to show. The last sentence, the subscribe
+ask, joins the scene before it, the one with the reveal and the narrator's take: it is never a scene of its own.
 Keep the original wording; every sentence must appear in exactly one scene, in order.
-For each scene write an image_prompt describing one vertical illustration of that moment, with no text or lettering in the image.
+For each scene write an image_prompt for one vertical illustration, with no text or lettering in the image, that
+shows exactly what its narration names at that moment, so a viewer with the sound off could tell which line it
+belongs to: the subject of its main sentence (the creature, witness, place or object) large and clear in the
+foreground, doing what the words say; never a general mood shot. State counts and sizes in words ("exactly three
+long toes", "seven feet tall"). Name ordinary things plainly (a moose calf, a barn owl, a plaster cast); only the
+legend's own name is left out. Comparisons are shapes, not objects: a "pumpkin-like head" is a huge round head,
+never a pumpkin. Never call the creature "a figure", "an entity", "a shape" or "a mammal". An empty road, forest
+or sky only when the line names nothing else.
 Keep every image advertiser-friendly: no blood, gore, wounds, corpses, weapons aimed at anyone, nudity or
 frightening close-ups of faces; no logos, brands or famous characters; no lifelike portraits of real people
-(show them small, from a distance or from behind).
-Scene 1's image is the opening frame viewers decide on in a second (most swipe away there), whatever the hook says:
-the creature itself, its whole body large and centered, filling most of the frame's height, sharply lit against a
-darker background, bold and high-contrast, readable at phone size. Never far away, tiny, hidden, only eyes or lights
-in the dark, seen from behind a person, or just the place. A story with no creature shows its strangest object or
-sight the same way (still within the rules above).
-Image models don't know legends by name: whenever the creature appears, describe its body as the eyewitness accounts
-do, in plain physical words (height, build, head or no head, eyes, wings, skin or fur, color, how it stands), the
-same way in every scene it appears in. Give its head the shape the accounts give (a wolf's head with pointed ears and
-a long snout for a dogman or werewolf), never a human face unless they say so. It must never look like a cat, dog,
-owl or other ordinary animal, or cute, cartoonish or comic, unless the accounts say so.
+(show them from behind, in silhouette or with faces turned away, but large and in the foreground when the line is
+about them).
+Scene 1's image is the opening frame viewers decide on in a second (most swipe away there):
+the creature or sight the hook is about, with every detail the hook names (glowing eyes glow). The creature itself
+is whole, large and centered, its head about 40-50% of the way down, sharply lit against a darker background, with
+darker open space in the top third, where the thumbnail's words go; bold and high-contrast, readable at phone size.
+Never far away, tiny, hidden, only eyes or lights in the dark, seen from behind a person, or just the place. A story
+with no creature shows its strangest object or sight the same way (still within the rules above).
+The last scene's image is the strongest of the video, the reward for staying: the creature again, whole and clear
+like scene 1, or the reveal's strangest sight when the ending is about that. In the scenes between, the creature is
+drawn whole and clearly visible whenever its line is about it, never only as eyes, lights or a distant silhouette.
+Image models don't know legends by name: for the creature, describe its body as the eyewitness accounts do, once,
+in "creature": plain physical words for its height, build, head shape, eyes, skin, fur or feathers, wings, limbs,
+color and how it stands ("" if the story has no creature). Give its head the shape the accounts give (a wolf's head
+with pointed ears and a long snout for a dogman or werewolf), never a human face unless they say so.
+It must never look like a cat, dog, owl or other ordinary animal, or cute, cartoonish or comic, unless the accounts
+say so.
+That description is added to every scene marked "shows_creature": true. Mark each scene whose image shows the
+creature (scene 1 whenever there is one, and the last scene unless it shows the reveal's sight instead); those
+image_prompts call it "the creature" and say what it does and where.
 Also write, all in American English for """ + AUDIENCE + """:
 - """ + TITLE_RULES + """;
 - a caption: the post's description. """ + DESCRIPTION_RULES + """;
 - 3 to 5 hashtags without the # sign: the story's name first, then its place or state, then broad ones these
   viewers follow and search (like cryptids, folklore, mystery);
 - the background music's mood, exactly one of: """ + "; ".join(f"{m} ({fits})" for m, fits in MOODS.items()) + """;
-- thumbnail text: 2 to 4 words in big letters on the thumbnail that make people tap; the creature, place or the
-  story's strangest true detail ("Glowing Red Eyes", "It Followed Them"), never the full title, no hype words or lies.
+- thumbnail text: 2 to 4 words in big letters on the thumbnail that make people tap, taken from what the narration
+  itself says (the creature, the place or the story's strangest true detail, in the script's own words), so the
+  video pays it off; never the full title, a claim the script doesn't make, hype words or lies.
 - a color palette for every image that fits this story's place and mood, near-monochrome or two-tone, under 10
   words (like "sickly green with pale yellow glow" for woods at night, "cold moonlit blue" for a lake, "dusty
   amber" for a desert); no gore words;
 Return only JSON shaped like:
 {{"title": "...", "caption": "...", "hashtags": ["..."], "mood": "...", "thumbnail": "...", "palette": "...",
-  "scenes": [{{"narration": "...", "image_prompt": "..."}}]}}
+  "creature": "...", "scenes": [{{"narration": "...", "image_prompt": "...", "shows_creature": true}}]}}
 
 Script:
 {script}"""
@@ -221,12 +240,14 @@ Script:
 GEMINI_WAITS = (0, 20, 60)  # seconds before each round: several videos at once trip the per-minute limit
 
 
-def gemini(prompt: str, json_mode: bool = False) -> str:
+def gemini(prompt: str, json_mode: bool = False, images=()) -> str:
     """Tries GEMINI_MODEL, then GEMINI_FALLBACK_MODEL when the first is overloaded, slow or out of quota; when both
-    fail, waits and tries the round again (GEMINI_WAITS), since a per-minute limit clears in a minute."""
+    fail, waits and tries the round again (GEMINI_WAITS), since a per-minute limit clears in a minute. images: JPEG
+    bytes sent inline after the prompt (both default models see images on the free tier)."""
     models = dict.fromkeys([os.environ.get("GEMINI_MODEL") or "gemini-flash-latest",
                             os.environ.get("GEMINI_FALLBACK_MODEL") or "gemini-flash-lite-latest"])
-    body = {"contents": [{"parts": [{"text": prompt}]}]}
+    body = {"contents": [{"parts": [{"text": prompt}] + [
+        {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(b).decode()}} for b in images]}]}
     if json_mode:
         body["generationConfig"] = {"responseMimeType": "application/json"}
     for wait in GEMINI_WAITS:
@@ -400,8 +421,13 @@ def parse_scenes(raw: str) -> dict:
     while len(scenes) > 8:  # Gemini sometimes makes a scene per sentence: merge the shortest neighbours, words kept
         i = min(range(len(scenes) - 1), key=lambda k: len(scenes[k]["narration"]) + len(scenes[k + 1]["narration"]))
         scenes[i:i + 2] = [{**scenes[i], "narration": f"{scenes[i]['narration'].strip()} {scenes[i + 1]['narration'].strip()}"}]
-    if len(scenes) < 4:  # asked for 6 to 8; a 25-second 3-facts script can split into 4 or 5
+    if len(scenes) < 4:  # a 25-second script: the hook, a scene or more per fact, then the ending
         raise ValueError("need 4 to 8 scenes")
+    creature = data.get("creature")
+    data["creature"] = " ".join(creature.split()) if isinstance(creature, str) else ""  # older jobs: none
+    for s in scenes:
+        s["shows_creature"] = s.get("shows_creature") is True
+    scenes[0]["shows_creature"] |= bool(data["creature"])  # frame 1 is the hook: the creature, drawn as described
     data["caption"] = data["caption"].strip() if isinstance(data.get("caption"), str) else ""  # optional
     mood = data.get("mood").strip().lower() if isinstance(data.get("mood"), str) else ""
     data["mood"] = mood if mood in MOODS else "mystery"
@@ -547,8 +573,9 @@ _cloud_out_until = 0.0  # when Cloudflare's used-up free quota resets (00:00 UTC
 
 def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -> list[Path]:
     """One 9:16 image per scene; existing images are kept unless named in only. Every prompt starts with style.txt
-    (the channel's look) and the story's own color palette, and ref.png is sent as a character reference when it
-    exists. Drawn by the Settings switch (image_mode): this PC one at a time, Cloudflare four at once, or both
+    (the channel's look) and the story's own color palette; a scene that shows the creature ends with its one
+    description, so it looks the same in every scene; ref.png is sent as a character reference when it exists.
+    Drawn by the Settings switch (image_mode): this PC one at a time, Cloudflare four at once, or both
     together from one list of scenes; once Cloudflare's quota is used up, this PC takes its scenes (not in cloud).
     on_image(done, total, scene_number) is called after each saved image, in the order they finish.
     The first failure, or an error from on_image (Cancel), starts no new image: running ones finish and are saved."""
@@ -560,6 +587,7 @@ def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -
     style = (ROOT / "style.txt").read_text(encoding="utf-8").strip()
     if palette := (data.get("palette") or "").strip():
         style += f" Color palette: {palette}."
+    creature = (data.get("creature") or "").strip()
     ref = ROOT / "ref.png"
     written, numbers, stop = [], todo(len(scenes), existing, only), threading.Event()
 
@@ -577,6 +605,8 @@ def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -
         if stop.is_set():
             return None
         prompt = f"{style} {scenes[n - 1]['image_prompt']}"
+        if creature and scenes[n - 1].get("shows_creature"):
+            prompt += f" The creature, drawn exactly like this: {creature}"
         for attempt in range(3):  # the safety filter flags some monster scenes: a new seed, then a gentler prompt
             try:
                 data = source(prompt + (GENTLER if attempt == 2 else ""))
@@ -651,6 +681,43 @@ def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -
         while alive := [w for w in list(workers) if w.is_alive()]:  # running images finish and are saved
             alive[0].join()
     return sorted(written)
+
+
+CHECK_PROMPT = """You check the pictures of a narrated vertical Short before it is posted. Its scenes' lines are
+below; the images come in the same order, one per scene, each shown while its line is spoken.
+For each image: does a viewer hearing its line see what the line talks about? It fails when its main subject (the
+creature, person, place or object the line names) is missing, hard to make out or not as the line describes it;
+when anything in it contradicts the line; when it has any text or lettering; when it shows animals the line doesn't
+name, or a cute or cartoonish creature; when a person is drawn where the creature should be. Image 1 is the opening
+frame: it also fails unless the creature (or the sight its line is about) is whole, large and centered.
+For each failed image write a new image_prompt that fixes it: one vertical illustration of exactly what its line
+says, its subject large and clear in the foreground, no text or lettering, people from behind or in silhouette; no
+blood, gore, wounds, corpses, weapons aimed at anyone, nudity or frightening close-ups of faces. When the creature is
+in it, describe it in the words below, never as "a figure", "an entity" or "a shape".
+The creature, as the accounts describe it: {creature}
+Return only JSON, one entry per image, with a score from 0 (shows nothing of its line) to 10 (shows it exactly):
+[{{"scene": 1, "match": true, "score": 9, "image_prompt": ""}}]
+
+{lines}"""
+
+
+def check_images(job: Path) -> dict[int, str]:
+    """A second look by Gemini at the drawn scenes: {scene number: new image_prompt} for the images that don't show
+    what their words say, the 3 worst at most. One request with every image shrunk to 384 px wide (the full PNGs
+    would pass the 20 MB inline limit)."""
+    data, images = _scenes(job), scene_images(job)
+    numbers = [int(p.stem) for p in images]
+    small = [subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(p), "-vf", "scale=384:-2", "-frames:v", "1",
+                             "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "-"],
+                            capture_output=True, check=True).stdout for p in images]
+    lines = "\n".join(f"Scene {n}: {data['scenes'][n - 1]['narration'].strip()}" for n in numbers)
+    raw = gemini(CHECK_PROMPT.format(creature=data.get("creature") or "(none: no creature in this story)",
+                                     lines=lines), json_mode=True, images=small)
+    items = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))
+    fails = [e for e in items if isinstance(e, dict) and e.get("scene") in numbers and e.get("match") is False
+             and isinstance(e.get("image_prompt"), str) and e["image_prompt"].strip()] if isinstance(items, list) else []
+    fails.sort(key=lambda e: e["score"] if isinstance(e.get("score"), (int, float)) else 10)
+    return {int(e["scene"]): " ".join(e["image_prompt"].split()) for e in fails[:3]}
 
 
 _tts = None  # (model, voice_state), loaded once: both are slow to build
@@ -1219,8 +1286,13 @@ DIM = "(0.3+0.35*(1-cos(PI*clip((Y-290)/580,0,1))))"  # brightness: x0.3 above 1
 
 
 def thumbnail_text(job: Path) -> str:
-    """scenes.json's "thumbnail" words, else the story's name (topic.txt before the colon); at most 4 words."""
+    """scenes.json's "thumbnail" words, else the story's name (topic.txt before the colon); at most 4 words. Gemini's
+    words are kept only when the narration says most of them: a thumbnail the video never pays off is bait."""
     text = _scenes(job).get("thumbnail") if (job / "scenes.json").exists() else None
+    if isinstance(text, str) and text.strip():
+        said = {w.rstrip("s'") for w in re.findall(r"[a-z0-9']+", narration_text(job).lower())}  # eyes = eye
+        key = [w.rstrip("s'") for w in re.findall(r"[a-z0-9']+", text.lower()) if len(w) > 3]
+        text = text if 2 * sum(w in said for w in key) >= len(key) else None
     if not isinstance(text, str) or not text.strip():
         text = (job / "topic.txt").read_text(encoding="utf-8").split(":")[0]
     return " ".join(text.split()[:4])

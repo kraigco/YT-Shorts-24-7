@@ -570,8 +570,9 @@ def test_log_keeps_recent_lines():
     assert len(lines) == 15 and lines[-1].endswith("step 19") and lines[0].endswith("step 5")
 
 
-def stub_story(calls, write_script=None, gen_images=None, thumbnail=None):
+def stub_story(calls, write_script=None, gen_images=None, thumbnail=None, check=None):
     """Stand-ins for Gemini, Cloudflare, TTS and the render; returns a function that puts the real ones back."""
+    orig_check, runner.p.check_images = runner.p.check_images, check or (lambda j: {})  # every image matches
     def images(path, only=None, on_image=None):
         calls.append("images")
         (path.parent / "scenes").mkdir(exist_ok=True)
@@ -590,6 +591,7 @@ def stub_story(calls, write_script=None, gen_images=None, thumbnail=None):
     def restore():
         (runner.p.write_script, runner.p.split_scenes, runner.gen_images, runner.p.render, runner.start,
          runner.p.make_thumbnail, runner.analytics.videos) = orig
+        runner.p.check_images = orig_check
     return restore
 
 
@@ -633,6 +635,41 @@ def test_advance_runs_to_video():
     for part in ("Writing script", "Script ready", "6 scenes ready", "Image 6/6 done", "Images ready", "Video ready"):
         assert part in text, (part, text)
     assert text.index("Script ready") < text.index("6 scenes ready") < text.index("Images ready")
+
+
+def test_images_that_miss_their_words_are_redrawn_once():
+    # Gemini's look at the drawn images: the ones that don't show their words get new prompts and are redrawn once,
+    # never checked again; a check that fails (quota, no key, bad reply) never stops the video, a Cancel does.
+    def run(check):
+        job, calls, drawn, checked = tmp_job("script_ok"), [], [], []
+        (job / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
+        def images(path, only=None, on_image=None):
+            drawn.append(only)
+            (path.parent / "scenes").mkdir(exist_ok=True)
+            for n in sorted(only or range(1, 7)):
+                (path.parent / "scenes" / f"{n:02d}.png").write_bytes(b"png")
+                on_image(n, 6, n)
+        restore = stub_story(calls, gen_images=images, check=lambda j: checked.append(j) or check(j))
+        try:
+            runner.advance(job)
+        finally:
+            restore()
+        return job, drawn, len(checked), " | ".join(runner.read_log(job))
+    job, drawn, checks, log = run(lambda j: {5: "a barn owl on a branch", 2: "a moose calf"})
+    assert drawn == [None, {2, 5}] and checks == 1 and "Redrawing scenes 2, 5 to match their words" in log, log
+    assert [s["image_prompt"] for s in pipeline._scenes(job)["scenes"]] == [
+        "p0", "a moose calf", "p2", "p3", "a barn owl on a branch", "p5"]  # saved, so a later Regenerate keeps them
+    assert get_status(job) == "rendered" and not runner.read_note(job)
+    def quota(j):
+        raise QuotaError("Gemini free-tier quota hit")
+    for broken in (quota, lambda j: 1 / 0):
+        job, drawn, checks, log = run(broken)
+        assert drawn == [None] and checks == 1 and get_status(job) == "rendered" and not runner.read_note(job)
+        assert "Image check skipped" in log, log
+    def cancel(j):
+        raise pipeline.Cancelled("cancelled")
+    job, drawn, checks, log = run(cancel)
+    assert get_status(job) == "script_ok" and runner.read_note(job) == runner.CANCELLED_NOTE
 
 
 def test_script_format_is_picked_and_saved():
