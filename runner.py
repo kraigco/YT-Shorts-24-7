@@ -184,14 +184,18 @@ def advance(job: Path) -> None:
                     say("Writing script with Gemini…")
                     if not (job / "format.txt").exists():
                         (job / "format.txt").write_text(_pick_format(), encoding="utf-8")
-                    script = p.write_script((job / "topic.txt").read_text(encoding="utf-8"), p.job_format(job))
+                    topic = (job / "topic.txt").read_text(encoding="utf-8")
+                    if not (job / "source.txt").exists():  # the story's article, kept for the scenes and description
+                        (job / "source.txt").write_text(p.source_text(topic), encoding="utf-8")  # empty: none found
+                    source = (job / "source.txt").read_text(encoding="utf-8")
+                    script = p.write_script(topic, p.job_format(job), source=source)
                     (job / "script.txt").write_text(script, encoding="utf-8")
                 log(job, "Script ready")
                 if not _promote(job, "drafted", "script_ok"):
                     return
             elif action == "make_scenes":
                 say("Splitting the script into scenes with Gemini…")
-                _save_scenes(job, p.split_scenes((job / "script.txt").read_text(encoding="utf-8")))
+                _save_scenes(job, p.split_scenes((job / "script.txt").read_text(encoding="utf-8"), p.job_source(job)))
                 start(_narrate_early, job)  # TTS (~45 s CPU) runs while the images generate
                 say(f"{len(p._scenes(job)['scenes'])} scenes ready")
             elif action == "make_images":
@@ -203,10 +207,15 @@ def advance(job: Path) -> None:
                     gen_images(job / "scenes.json", on_image=lambda done, total, n: say(f"Image {done}/{total} done"))
                     try:  # a free second look: images that miss their words are redrawn once; it never stops a video
                         say("Checking that each image shows its words (Gemini)…")
-                        if fixes := p.check_images(job):
+                        fixes = p.check_images(job)
+                        if p.image_mode() == "cloud" and (kept := sorted(set(fixes) - {1})):
+                            log(job, f"Cloudflare only: scenes {str(kept)[1:-1]} kept as drawn (~60 free images a day)")
+                            fixes = {1: fixes[1]} if 1 in fixes else {}  # the opening frame matters most
+                        if fixes:
                             data = p._scenes(job)
                             for n, prompt in fixes.items():
-                                data["scenes"][n - 1]["image_prompt"] = prompt
+                                s = data["scenes"][n - 1]  # the fix describes the creature itself when it is in it
+                                s["image_prompt"], s["shows_creature"] = prompt, "creature" in prompt.lower()
                             _save_scenes(job, data)
                             say(f"Redrawing scene{'s' if len(fixes) > 1 else ''} "
                                 f"{', '.join(map(str, sorted(fixes)))} to match their words…")
@@ -352,7 +361,8 @@ def regen_scene(job: Path, n: int, prompt: str | None = None) -> None:
         note(job, "")
         if prompt and prompt.strip():
             data = p._scenes(job)
-            data["scenes"][n - 1]["image_prompt"] = prompt.strip()
+            s = data["scenes"][n - 1]  # the creature's description is added only while the prompt keeps the creature
+            s["image_prompt"], s["shows_creature"] = prompt.strip(), "creature" in prompt.lower()
             _save_scenes(job, data)
         log(job, f"Regenerating scene {n}…")
         gen_images(job / "scenes.json", {n})

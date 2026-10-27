@@ -310,7 +310,8 @@ def test_narration_runs_while_images_generate():
         threads.append(threading.Thread(target=fn, args=args))
         threads[-1].start()
     orig = (runner.p.split_scenes, runner.p.narrate, runner.gen_images, runner.start, runner.p.render)
-    runner.p.split_scenes, runner.p.narrate, runner.gen_images, runner.start = lambda s: GOOD, narrate, images, start
+    runner.p.split_scenes, runner.p.narrate, runner.gen_images, runner.start = (
+        lambda s, source="": GOOD), narrate, images, start
     runner.p.render = lambda j, **kw: None
     try:
         runner.advance(job)
@@ -420,8 +421,15 @@ def test_regen_new_prompt():
         runner.gen_images = orig
     scenes = pipeline._scenes(job)["scenes"]
     assert scenes[1]["image_prompt"] == "a red lighthouse" and scenes[2]["image_prompt"] == "p2"
+    assert scenes[1]["shows_creature"] is False and "shows_creature" not in scenes[2]  # no creature, no description
     assert calls == [(job / "scenes.json", {2}), (job / "scenes.json", {3})]
     assert runner.read_note(job) == ""
+    runner.gen_images = lambda path, only=None, **kw: calls.append(only)
+    try:
+        runner.regen_scene(job, 2, "The creature on the porch")
+    finally:
+        runner.gen_images = orig
+    assert pipeline._scenes(job)["scenes"][1]["shows_creature"] is True and calls[-1] == {2}
 
 
 def test_note():
@@ -580,17 +588,19 @@ def stub_story(calls, write_script=None, gen_images=None, thumbnail=None, check=
             (path.parent / "scenes" / f"{n:02d}.png").write_bytes(b"png")
             on_image(n, 6, n)
     orig = (runner.p.write_script, runner.p.split_scenes, runner.gen_images, runner.p.render, runner.start,
-            runner.p.make_thumbnail, runner.analytics.videos)
+            runner.p.make_thumbnail, runner.analytics.videos, runner.p.source_text, runner.p.image_mode)
     runner.analytics.videos = lambda: []  # no YouTube feed
-    runner.p.write_script = write_script or (lambda topic, fmt="facts": calls.append("script") or "Once.")
-    runner.p.split_scenes = lambda script: calls.append("scenes") or GOOD
+    runner.p.source_text = lambda topic: f"Article on {topic}."  # no Wikipedia
+    runner.p.image_mode = lambda: "pc"  # this PC draws: every redraw the check asks for is made
+    runner.p.write_script = write_script or (lambda topic, fmt="facts", source=None: calls.append("script") or "Once.")
+    runner.p.split_scenes = lambda script, source="": calls.append("scenes") or GOOD
     runner.gen_images = gen_images or images
     runner.p.render = lambda j, **kw: calls.append("render")
     runner.start = lambda fn, *args: None  # no background narration
     runner.p.make_thumbnail = thumbnail or (lambda j: calls.append("thumbnail"))
     def restore():
         (runner.p.write_script, runner.p.split_scenes, runner.gen_images, runner.p.render, runner.start,
-         runner.p.make_thumbnail, runner.analytics.videos) = orig
+         runner.p.make_thumbnail, runner.analytics.videos, runner.p.source_text, runner.p.image_mode) = orig
         runner.p.check_images = orig_check
     return restore
 
@@ -637,12 +647,42 @@ def test_advance_runs_to_video():
     assert text.index("Script ready") < text.index("6 scenes ready") < text.index("Images ready")
 
 
+def test_article_is_saved_for_the_script_and_scenes():
+    # The story's Wikipedia article is fetched once, kept in source.txt (empty: none found) and given to the script,
+    # the scenes (title, caption, creature, pictures) and later the description; a retry or remake reuses it.
+    got, calls = [], []
+    restore = stub_story(calls, write_script=lambda topic, fmt="facts", source=None: got.append(source) or "Once.")
+    runner.p.split_scenes = lambda script, source="": got.append(source) or GOOD
+    try:
+        job = tmp_job("drafted")
+        (job / "topic.txt").write_text("Flatwoods monster", encoding="utf-8")
+        runner.advance(job)
+        assert got == ["Article on Flatwoods monster."] * 2, got
+        assert (job / "source.txt").read_text(encoding="utf-8") == "Article on Flatwoods monster."
+        assert "source.txt" not in runner.REMADE  # the record, not made from the script: kept across remakes
+        for saved in ("Saved article.", ""):  # saved before, or looked and found none: never fetched again
+            job, got[:] = tmp_job("drafted"), []
+            (job / "topic.txt").write_text("t", encoding="utf-8")
+            (job / "source.txt").write_text(saved, encoding="utf-8")
+            runner.p.source_text = lambda topic: 1 / 0
+            runner.advance(job)
+            assert got == [saved] * 2 and get_status(job) == "rendered", (got, runner.read_note(job))
+        job, got[:] = tmp_job("script_ok"), []  # older jobs: no source.txt, no article
+        (job / "script.txt").write_text("s", encoding="utf-8")
+        runner.advance(job)
+        assert got == [""] and get_status(job) == "rendered", runner.read_note(job)
+    finally:
+        restore()
+
+
 def test_images_that_miss_their_words_are_redrawn_once():
     # Gemini's look at the drawn images: the ones that don't show their words get new prompts and are redrawn once,
     # never checked again; a check that fails (quota, no key, bad reply) never stops the video, a Cancel does.
-    def run(check):
+    def run(check, mode="pc"):
         job, calls, drawn, checked = tmp_job("script_ok"), [], [], []
-        (job / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
+        scenes = [{**s, "shows_creature": True} for s in GOOD["scenes"]]
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "creature": "a ten-foot hooded giant", "scenes": scenes}),
+                                         encoding="utf-8")
         def images(path, only=None, on_image=None):
             drawn.append(only)
             (path.parent / "scenes").mkdir(exist_ok=True)
@@ -650,16 +690,36 @@ def test_images_that_miss_their_words_are_redrawn_once():
                 (path.parent / "scenes" / f"{n:02d}.png").write_bytes(b"png")
                 on_image(n, 6, n)
         restore = stub_story(calls, gen_images=images, check=lambda j: checked.append(j) or check(j))
+        runner.p.image_mode = lambda: mode
         try:
             runner.advance(job)
         finally:
             restore()
         return job, drawn, len(checked), " | ".join(runner.read_log(job))
-    job, drawn, checks, log = run(lambda j: {5: "a barn owl on a branch", 2: "a moose calf"})
+    fixes = {5: "a barn owl on a branch", 2: "the creature, a ten-foot hooded giant, by a moose calf"}
+    job, drawn, checks, log = run(lambda j: dict(fixes))
     assert drawn == [None, {2, 5}] and checks == 1 and "Redrawing scenes 2, 5 to match their words" in log, log
-    assert [s["image_prompt"] for s in pipeline._scenes(job)["scenes"]] == [
-        "p0", "a moose calf", "p2", "p3", "a barn owl on a branch", "p5"]  # saved, so a later Regenerate keeps them
+    scenes = pipeline._scenes(job)["scenes"]
+    assert [s["image_prompt"] for s in scenes] == ["p0", fixes[2], "p2", "p3", fixes[5], "p5"]  # saved for Regenerate
+    assert [s["shows_creature"] for s in scenes] == [True, True, True, True, False, True]
     assert get_status(job) == "rendered" and not runner.read_note(job)
+    # The owl-only fix is drawn without the creature's description, so the redraw can't bring the monster back.
+    prompts, orig = [], (pipeline.cf_image, pipeline.image_mode)
+    pipeline.cf_image = lambda prompt, ref: prompts.append(prompt) or b"\x89PNG fake"
+    pipeline.image_mode = lambda: "cloud"
+    try:
+        pipeline.gen_images(job / "scenes.json", only={2, 5})
+    finally:
+        pipeline.cf_image, pipeline.image_mode = orig
+    tail = " The creature, drawn exactly like this: a ten-foot hooded giant"
+    assert sorted(p.endswith(tail) for p in prompts) == [False, True]
+    assert [p for p in prompts if "barn owl" in p][0].endswith("a barn owl on a branch"), prompts
+    # Cloudflare only (the weekly batch on GitHub): its ~60 free images a day allow redrawing the opening frame only.
+    job, drawn, checks, log = run(lambda j: {1: "the creature, whole", 4: "a lantern"}, mode="cloud")
+    assert drawn == [None, {1}] and "scenes 4 kept as drawn" in log, log
+    assert [s["image_prompt"] for s in pipeline._scenes(job)["scenes"]][:4] == ["the creature, whole", "p1", "p2", "p3"]
+    job, drawn, checks, log = run(lambda j: dict(fixes), mode="cloud")
+    assert drawn == [None] and get_status(job) == "rendered"
     def quota(j):
         raise QuotaError("Gemini free-tier quota hit")
     for broken in (quota, lambda j: 1 / 0):
@@ -677,7 +737,7 @@ def test_script_format_is_picked_and_saved():
     # (the weekly batch) tries the untried formats in turn. A job with a format keeps it; analytics never fails one.
     orig, written = pipeline.JOBS, []
     pipeline.JOBS = Path(tempfile.mkdtemp())
-    restore = stub_story([], write_script=lambda topic, fmt="facts": written.append(fmt) or "Once.")
+    restore = stub_story([], write_script=lambda topic, fmt="facts", source=None: written.append(fmt) or "Once.")
     try:
         made = [new_job(f"Story {n}") for n in range(3)]
         for job in made[:2]:
@@ -711,7 +771,7 @@ def test_reject_during_script_or_images_wins():
     script_job, image_job, calls = tmp_job("drafted"), tmp_job("drafted"), []
     for j in (script_job, image_job):
         (j / "topic.txt").write_text("t", encoding="utf-8")
-    def reject_then_write(topic, fmt="facts"):  # no Cancel flag: only the status check stops it
+    def reject_then_write(topic, fmt="facts", source=None):  # no Cancel flag: only the status check stops it
         set_status(script_job, "rejected")
         return "Once."
     def reject_mid_images(path, only=None, on_image=None):  # what the Reject button does: status, then Cancel

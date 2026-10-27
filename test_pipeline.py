@@ -50,7 +50,11 @@ def test_images_show_what_the_words_say():
     for phrase in ("hook (the first sentence) alone is", "never a scene of its own", "the creature or sight the hook",
                    "exactly three", "never a pumpkin", '"a figure"', "a moose calf", "faces turned away",
                    "top third", "The last scene's image", '"creature"', '"shows_creature"',
-                   "taken from what the narration"):
+                   "taken from what the narration",
+                   # 25 s in 5 to 8 pictures, none up for long; the reveal shows itself; the end calls back to frame 1
+                   "5 to 8 consecutive scenes", "about 5 to 14 words", "The reveal sentence\nis a scene of its own",
+                   "form the last scene together", "creature\nagain, whole and clear like scene 1",
+                   "(scene 1 and the last scene whenever there is one)"):
         assert phrase in SCENES_PROMPT, phrase
     assert "small, from a distance" not in SCENES_PROMPT and "It Followed Them" not in SCENES_PROMPT
     style = (Path(__file__).parent / "style.txt").read_text(encoding="utf-8")
@@ -205,6 +209,12 @@ def test_parse_scenes_keeps_the_creature():
     assert [s["shows_creature"] for s in data["scenes"]] == [True, False, True, False, False, True]
     old = parse_scenes(json.dumps({**GOOD, "creature": 5}))  # older or odd replies: no creature, no flags
     assert old["creature"] == "" and not any(s["shows_creature"] for s in old["scenes"])
+    # The last frame calls back to frame 1: a prompt about the creature gets its description even when left unmarked;
+    # one about something else (an older reply's reveal, a barn owl) doesn't.
+    for last, shows in (("The creature stands in the field", True), ("a barn owl in a tree", False)):
+        scenes = GOOD["scenes"][:5] + [{"narration": "n5", "image_prompt": last, "shows_creature": False}]
+        data = parse_scenes(json.dumps({**GOOD, "creature": "gray", "scenes": scenes}))
+        assert data["scenes"][-1]["shows_creature"] is shows, last
 
 
 def test_image_ext():
@@ -387,11 +397,15 @@ def test_long_seo_description():
             {"description": "  Mothman, West Virginia: a long story.\n\nMore.  "})
         try:
             write_description(job)
+            (job / "source.txt").write_text("Mothman was reported in Point Pleasant.", encoding="utf-8")
+            write_description(job)  # names, dates and places from the article, not from memory
         finally:
             pipeline.gemini = orig
         data = json.loads((job / "scenes.json").read_text(encoding="utf-8"))
         assert data["caption"] == "Mothman, West Virginia: a long story.\n\nMore." and "description" not in data
         assert "Mothman: 1966" in prompts[0] and "seen in 1966" in prompts[0]  # written from the title and script
+        assert "Wikipedia" not in prompts[0] and prompts[1].endswith("\nMothman was reported in Point Pleasant.")
+        assert "state as fact only what it gives" in prompts[1]
         assert caption(job).startswith("Mothman, West Virginia: a long story.\n\nMore.\n\n#a #b")
 
 
@@ -664,11 +678,20 @@ def test_split_scenes_rejects_rewritten_script():
         return json.dumps({"title": "T", "hashtags": ["a"],
                            "scenes": [{"narration": " ".join(p), "image_prompt": "p"} for p in parts]})
 
-    orig = pipeline.gemini
+    orig, prompts = pipeline.gemini, []
     try:
         replies = [reply(" ".join(f"other{i}" for i in range(60))), reply(script)]
-        pipeline.gemini = lambda prompt, json_mode=False: replies.pop(0)
+        pipeline.gemini = lambda prompt, json_mode=False: prompts.append(prompt) or replies.pop(0)
         assert narration_words(split_scenes(script)) == narration_words({"scenes": [{"narration": script}]})
+        assert "Wikipedia" not in prompts[-1]  # no article: as before
+        # With the article, the title, caption, creature and pictures follow it: Flatwoods' creature came out as a
+        # muscular man when the scene step never saw the record's hood, folds and claw-like hands.
+        replies = [reply(script)]
+        split_scenes(script, "Seven people saw it. A red face in a pointed hood, clothing-like folds.")
+        assert prompts[-1].startswith(SCENES_PROMPT.format(script=script))
+        for phrase in ("Wikipedia article", "a pointed hood", "never a human or muscular body", "clothing-like folds",
+                       '"suggested"', "how many"):
+            assert phrase in prompts[-1], phrase
         replies = [reply(" ".join(f"other{i}" for i in range(60)))] * 2
         try: split_scenes(script); assert False
         except ValueError: pass
@@ -961,12 +984,17 @@ def test_check_images_finds_the_worst_mismatches():
     g.gemini = lambda prompt, json_mode=False, images=(): calls.append((prompt, json_mode, images)) or json.dumps(reply)
     try:
         assert g.check_images(job) == {3: "the creature on a wall", 5: "a barn owl", 4: "three toes"}  # the worst 3
+        (job / "source.txt").write_text("A red face inside a pointed hood.", encoding="utf-8")
+        g.check_images(job)  # with the article, the creature is judged against the record
         g.gemini = lambda prompt, json_mode=False, images=(): '{"not": "a list"}'
         assert g.check_images(job) == {}
     finally:
         g.gemini = orig
-    (prompt, json_mode, images), = calls
+    (prompt, json_mode, images), (sourced, _, _) = calls
     assert json_mode and "Scene 1: Line 1.\nScene 2: Line 2." in prompt and "a gray ape" in prompt
+    assert "Wikipedia" not in prompt and sourced.startswith(prompt) and "The creature must look as it describes" in sourced
+    assert sourced.endswith("\nA red face inside a pointed hood.")
+    assert "describe it inline in full" in prompt and "when it doesn't, leave it out" in prompt  # see runner's redraw
     assert len(images) == 6 and all(i.startswith(b"\xff\xd8") and len(i) < 30_000 for i in images)  # small JPEGs
 
 
