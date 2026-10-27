@@ -119,6 +119,14 @@ def engine():
     return ENGINE
 
 
+def release() -> None:
+    """After a skit's lines: stops the voice worker so the graphics card is free for drawing; the next line starts it
+    again."""
+    with _lock:
+        if ENGINE is not None and hasattr(ENGINE, "close"):
+            ENGINE.close()
+
+
 def _tempo(rate: int, samples: np.ndarray, tempo: float) -> np.ndarray:
     if tempo == 1:
         return samples

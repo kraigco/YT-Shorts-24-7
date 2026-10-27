@@ -280,8 +280,9 @@ def _voice_lines(job: Path, data: dict, cast: dict) -> list[Path]:
 
 
 def _advance_skit(job: Path, say) -> None:
-    """A Roommate Wars skit (skit.py, skit_video.py): Gemini writes it; the backgrounds are drawn while the voices are
-    made; then the Short and its thumbnail. Each step's work is kept, so a retry resumes where it stopped."""
+    """A Roommate Wars skit (skit.py, skit_video.py): Gemini writes it; in one turn on the graphics card the
+    backgrounds are drawn, then the voices made; then the Short and its thumbnail. Each step's work is kept, so a
+    retry resumes where it stopped."""
     import skit
     import skit_video
     cast = _skit_cast()
@@ -296,22 +297,14 @@ def _advance_skit(job: Path, say) -> None:
             return
     data = skit.load(job)
     if p.get_status(job) == "script_ok":
-        voiced: list = []
-        worker = threading.Thread(target=lambda: voiced.append(_try(_voice_lines, job, data, cast)), daemon=True)
-        say("Making the voices while the backgrounds are drawn…")
-        worker.start()
-        _wait_to_draw(job, say)
-        try:
-            skit_video.backgrounds(job, data)
-        finally:
-            _drawing.release()
-        worker.join()
-        if isinstance(voiced[0], BaseException):
-            raise voiced[0]
+        _on_card(job, say, lambda: (say("Drawing the backgrounds…"), skit_video.backgrounds(job, data)),
+                 lambda: (say("Making the voices (Chatterbox)…"), _voice_lines(job, data, cast)))
         log(job, "Backgrounds and voices ready")
         if not _promote(job, "script_ok", "images_ok"):
             return
     if p.get_status(job) == "images_ok":
+        if not all((job / "lines" / f"{n:02d}.wav").exists() for n in range(1, len(data["lines"]) + 1)):
+            _on_card(job, say, lambda: _voice_lines(job, data, cast))  # a line lost since: voiced on the card again
         wavs = _voice_lines(job, data, cast)
         skit_video.render_skit(job, data, cast, wavs, say)
         if not _promote(job, "images_ok", "rendered"):  # rejected while rendering
@@ -325,12 +318,17 @@ def _advance_skit(job: Path, say) -> None:
         log(job, "Video ready")
 
 
-def _try(fn, *args):
-    """fn's result, or the exception it raised: for work in a thread whose error the caller re-raises."""
+def _on_card(job: Path, say, *steps) -> None:
+    """Runs the steps in this job's drawing turn: local images and Chatterbox share the 4 GB graphics card, which
+    Chatterbox alone nearly fills, so they take turns and Chatterbox lets go of it afterwards."""
+    import voices
+    _wait_to_draw(job, say)
     try:
-        return fn(*args)
-    except BaseException as e:
-        return e
+        for step in steps:
+            step()
+    finally:
+        voices.release()
+        _drawing.release()
 
 
 def _narrate_early(job: Path) -> None:

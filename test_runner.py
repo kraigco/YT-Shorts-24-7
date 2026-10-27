@@ -745,7 +745,7 @@ def skit_stubs(fail_render: list | None = None):
     import analytics, skit, skit_video, voices
     calls = []
     orig = (pipeline.JOBS, skit.write_skit, skit_video.backgrounds, voices.speak, skit_video.render_skit,
-            skit_video.skit_thumbnail, analytics.pick_format)
+            skit_video.skit_thumbnail, analytics.pick_format, voices.release)
     pipeline.JOBS = Path(tempfile.mkdtemp())
     skit.write_skit = lambda topic, cast, niche: calls.append(("write", topic)) or json.loads(json.dumps(SKIT))
     skit_video.backgrounds = lambda job, data: calls.append(("draw",)) or {}
@@ -754,6 +754,7 @@ def skit_stubs(fail_render: list | None = None):
         out.write_bytes(b"wav")
         return out
     voices.speak = speak
+    voices.release = lambda: calls.append(("release",))
     def render(job, data, cast, wavs, say=None, images=None):
         if fail_render:
             raise RuntimeError(fail_render.pop())
@@ -767,7 +768,7 @@ def skit_stubs(fail_render: list | None = None):
         yield calls
     finally:
         (pipeline.JOBS, skit.write_skit, skit_video.backgrounds, voices.speak, skit_video.render_skit,
-         skit_video.skit_thumbnail, analytics.pick_format) = orig
+         skit_video.skit_thumbnail, analytics.pick_format, voices.release) = orig
 
 
 def test_skit_job_runs_to_rendered():
@@ -780,6 +781,10 @@ def test_skit_job_runs_to_rendered():
         assert [c[1:] for c in calls if c[0] == "speak"] == [("Why is it screaming?", "shout"),
                                                              ("I swapped your ringtone.", "sarcastic")]
         assert ("render", ["01.wav", "02.wav"]) in calls
+        # one graphics card: the backgrounds are drawn, then the voices made, then Chatterbox lets go of the card
+        kinds = [c[0] for c in calls]
+        assert kinds.index("draw") < kinds.index("speak") and kinds.index("release") > max(
+            i for i, k in enumerate(kinds) if k == "speak")
         assert json.loads((job / "skit.json").read_text(encoding="utf-8"))["title"] == "The fridge prank"
         assert (job / "thumbnail.jpg").exists() and "Format:" not in (job / "caption.txt").read_text(encoding="utf-8")
         assert runner.unfinished(job) is False

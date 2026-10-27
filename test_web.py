@@ -1298,7 +1298,8 @@ def test_skit_page_shows_lines_and_checks():
         (job / "thumbnail.jpg").write_bytes(b"jpg")
         set_status(job, "rendered")
         page = call("GET", f"/job/{job.name}")[1].decode()
-        assert "<b>Ben:</b> Jake. Why is the fridge SCREAMING?" in page and "shocked · shake" in page
+        first = data["lines"][0]
+        assert f"<b>{first['who']}:</b> {web.esc(first['say'])}" in page and f"{first['face']} · {first['do']}" in page
         assert "deadpan" in page
         results = skit.skit_checks(data)
         assert len(results) == 5 and not all(ok for ok, _ in results)  # the test scene is too short to pass
