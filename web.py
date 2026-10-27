@@ -25,6 +25,7 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import analytics
 import clips
 import pipeline as p
 import runner
@@ -288,6 +289,18 @@ h2 + .hint { margin-top: 4px; }
 .spin { display: inline-block; width: 0.85em; height: 0.85em; margin-right: 7px; vertical-align: -0.08em;
         border: 2px solid var(--cyan); border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 16px 0; }
+.tile { display: grid; gap: 2px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line);
+        border-radius: 8px; }
+.tile b { font: 500 24px/1.2 var(--mono); }
+.tile span { font-size: 13px; color: var(--muted); }
+.stats { overflow-x: auto; }
+.stats table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.stats th, .stats td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.stats th { font-weight: 600; color: var(--muted); }
+.stats th:first-child, .stats td:first-child { text-align: left; white-space: normal; min-width: 180px; }
+.stats td:not(:first-child) { font-family: var(--mono); }
+.ideas li { margin: 6px 0; }
 .pct { font-family: var(--mono); font-weight: 500; margin-right: 6px; }
 progress.bar { display: block; width: 100%; height: 6px; margin: 2px 0 4px; border: 0; border-radius: 3px;
                background: var(--line); accent-color: var(--cyan); }
@@ -500,6 +513,43 @@ def local_images_ready() -> bool:
     return (p.LOCAL_DIR / "bin" / "sd-cli.exe").exists()
 
 
+def analytics_page() -> str:
+    """The channel at a glance from its public feed (latest 15 Shorts, best views a day first) and Gemini's ideas
+    for what to make next, cached for the day."""
+    vids, ideas = analytics.videos(), None
+    s = analytics.summary(vids)
+    ideas = analytics.suggest(vids, read(runner.NICHE).strip() or p.DEFAULT_NICHE)
+    if vids:
+        tiles = "".join(f'<div class="tile"><b>{value}</b><span>{label}</span></div>' for label, value in (
+            ("Shorts", s["count"]), ("Total views", f'{s["views"]:,}'), ("Average views", f'{s["avg"]:,}'),
+            ("Best views a day", f'{s["best"]["per_day"]:,.0f}')))
+        rows = "".join(f'<tr><td><a href="{esc(v["url"])}" target="_blank" rel="noopener">{esc(v["title"])}</a></td>'
+                       f'<td>{v["views"]:,}</td><td>{v["likes"]:,}</td><td>{v["per_day"]:,.0f}</td>'
+                       f'<td>{v["published"].astimezone():%b %d}</td></tr>'
+                       for v in sorted(vids, key=lambda v: -v["per_day"]))
+        stats = (f'<div class="tiles">{tiles}</div><section class="panel stats" aria-label="Each Short"><table>'
+                 '<thead><tr><th scope="col">Short</th><th scope="col">Views</th><th scope="col">Likes</th>'
+                 f'<th scope="col">Views a day</th><th scope="col">Posted</th></tr></thead><tbody>{rows}</tbody>'
+                 '</table></section>')
+    else:
+        stats = ('<p class="empty">No public Shorts yet. Their views and likes show here once they are public, '
+                 'updated every 30 minutes.</p>')
+    if ideas.get("error"):
+        nxt = f'<p class="alert">Couldn’t get ideas from Gemini: {esc(ideas["error"])}. Reload to try again.</p>'
+    else:
+        tips = "".join(f"<li>{esc(t)}</li>" for t in ideas["tips"])
+        topics = "".join(f'<li>{esc(t)}<input type="hidden" name="topic{n}" value="{esc(t)}"></li>'
+                         for n, t in enumerate(ideas["topics"][:10]))
+        nxt = (f'<h3>What works</h3><ul class="ideas">{tips}</ul>'
+               f'<form method="post" action="/analytics/topics"><h3>Make next</h3><ol class="ideas">{topics}</ol>'
+               '<div class="actions"><button class="primary">Add these to Up next</button></div></form>'
+               if topics else f'<h3>What works</h3><ul class="ideas">{tips}</ul>')
+    return page(f'<h1>Analytics</h1><p class="hint">From your channel’s public feed: the latest 15 Shorts. '
+                f'Views a day is views since posting, per day: it ranks new and old Shorts fairly.</p>{stats}'
+                f'<section class="panel"><h2>What to make next</h2><p class="hint">Gemini reads the numbers above '
+                f'once a day.</p>{nxt}</section>', title="Analytics")
+
+
 def settings_page(error: str = "", saved: bool = False, images_saved: bool = False) -> str:
     """Scene images (who draws them) for everyone; the password form too when one is set."""
     ready, current = local_images_ready(), p.image_mode()
@@ -548,10 +598,11 @@ def page(body: str, refresh: int = 0, title: str = "", nav: bool = True) -> str:
     name = f"{esc(title)} · Shorts Studio" if title else "Shorts Studio"
     kits = ('<a class="nav" href="https://onedrive.live.com/" target="_blank" rel="noopener" title="Shorts Studio '
             'folder: each finished video, thumbnail and post text">OneDrive</a>' if nav and runner.kit_dir() else "")
+    links = '<a class="nav" href="/analytics">Analytics</a><a class="nav" href="/settings">Settings</a>'
     access = ('<span class="local">Local · only this PC can open it</span>' + kits + (
-                  '<a class="nav" href="/settings">Settings</a>' if nav else "") if not os.environ.get("DASHBOARD_PASSWORD")
+                  links if nav else "") if not os.environ.get("DASHBOARD_PASSWORD")
               else '<span class="local">Private · password protected</span>' + kits + (
-                  '<a class="nav" href="/settings">Settings</a>'
+                  links +
                   '<form method="post" action="/logout"><button class="small">Log out</button></form>' if nav else ""))
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<title>{name}</title><meta name="viewport" content="width=device-width, initial-scale=1">{meta}'
@@ -1281,6 +1332,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_html(login_page()) if os.environ.get("DASHBOARD_PASSWORD") else self.redirect("/")
         elif parts in (["about"], ["privacy"]):
             self.send_html(info_page(parts[0]))
+        elif parts == ["analytics"]:
+            self.send_html(analytics_page())
         elif parts == ["archive"]:
             self.send_html(archive_page())
         elif parts == ["settings"]:
@@ -1323,6 +1376,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_html(settings_page(problem), 400)
             set_password(new)  # a new signing key: this device gets a fresh session, every other is signed out
             self.redirect("/settings?saved", self.cookie(session(int(time.time()) + SESSION_SECONDS), SESSION_SECONDS))
+        elif parts == ["analytics", "topics"]:  # Gemini's next topics join Up next, skipping names already there
+            current = runner._lines(runner.TOPICS)
+            have = {l.split(":", 1)[0].strip().casefold() for l in current}
+            new = [" ".join(self.form.get(f"topic{n}", "").split())[:200] for n in range(10)]
+            new = [t for t in dict.fromkeys(new) if t and t.split(":", 1)[0].strip().casefold() not in have]
+            runner.TOPICS.write_text("".join(f"{l}\n" for l in current + new), encoding="utf-8")
+            self.redirect("/#topics")
         elif parts == ["settings", "images"]:  # read by pipeline.draw on every image: no restart
             mode = self.form.get("images", "")
             if mode not in IMAGE_CHOICES or (mode != "cloud" and not local_images_ready()):

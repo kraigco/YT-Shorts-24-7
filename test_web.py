@@ -248,6 +248,31 @@ def test_progress_and_spinner():
         assert web.progress(job) == 100 and "%</span>" not in web.doing(job)
 
 
+def test_analytics_page():
+    # The channel's numbers, best views a day first, and Gemini's next topics, which one button adds to Up next.
+    from datetime import datetime, timezone
+    vids = [{"id": "a", "title": "Old <hit>", "url": "https://youtube.com/shorts/a", "views": 9000, "likes": 300,
+             "per_day": 900.0, "published": datetime(2026, 10, 1, tzinfo=timezone.utc)},
+            {"id": "b", "title": "New one", "url": "https://youtube.com/shorts/b", "views": 500, "likes": 20,
+             "per_day": 1000.0, "published": datetime(2026, 10, 26, tzinfo=timezone.utc)}]
+    ideas = {"tips": ["Name the creature first"], "topics": ["Bigfoot: tracks in the snow", "Wendigo: hunger"]}
+    orig = (web.analytics.videos, web.analytics.suggest)
+    web.analytics.videos, web.analytics.suggest = lambda: vids, lambda v, niche: ideas
+    try:
+        with dashboard() as (call, started, port):
+            runner.TOPICS.write_text("Bigfoot: already queued\n", encoding="utf-8")
+            page = call("GET", "/analytics")[1].decode()
+            assert 'href="/analytics"' in page and "9,500" in page and "Name the creature first" in page
+            assert page.index("New one") < page.index("Old &lt;hit&gt;")  # best views a day first, escaped
+            resp, _ = call("POST", "/analytics/topics", {"topic0": ideas["topics"][0], "topic1": ideas["topics"][1]})
+            assert resp.status == 303
+            assert runner.TOPICS.read_text(encoding="utf-8") == "Bigfoot: already queued\nWendigo: hunger\n"
+            web.analytics.videos = lambda: []
+            assert "No public Shorts yet" in call("GET", "/analytics")[1].decode()
+    finally:
+        web.analytics.videos, web.analytics.suggest = orig
+
+
 def test_second_server_cannot_share_port():
     a = web.make_server(0)
     try:
