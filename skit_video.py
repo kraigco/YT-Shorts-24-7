@@ -49,14 +49,16 @@ def line_seconds(wav: Path) -> float:
 
 
 VOICE_RMS = 0.12  # every line at the same level: TTS voices differ by 10 dB (Pocket's marius against michael)
+TONE_DB = {"shout": 3, "whisper": -6}  # a line's level against VOICE_RMS by its tone (skit.TONES); others 0
 
 
-def level(x: np.ndarray) -> np.ndarray:
-    """One line's voice scaled to VOICE_RMS, peaks held under 0.95; silence stays silent."""
+def level(x: np.ndarray, tone: str = "normal") -> np.ndarray:
+    """One line's voice scaled to VOICE_RMS, moved by its tone's TONE_DB, peaks held under 0.95; silence stays
+    silent."""
     rms = float(np.sqrt(np.mean(x ** 2))) if len(x) else 0.0
     if rms < 1e-4:
         return x
-    return x * min(VOICE_RMS / rms, 0.95 / float(np.abs(x).max()))
+    return x * min(VOICE_RMS * 10 ** (TONE_DB.get(tone, 0) / 20) / rms, 0.95 / float(np.abs(x).max()))
 
 
 def _mono(wav: Path) -> tuple[int, np.ndarray]:
@@ -264,7 +266,7 @@ def _mix(skit: dict, wavs: list[Path], times: list[tuple[float, float]], seed: s
     for n, (ln, w, (a, b)) in enumerate(zip(skit["lines"], wavs, times)):
         rate, x = _mono(w)
         g = math.gcd(RATE, rate)
-        put(level(resample_poly(x, RATE // g, rate // g)).astype(np.float32), a)
+        put(level(resample_poly(x, RATE // g, rate // g), ln.get("tone", "normal")).astype(np.float32), a)
         put(sfx.sound(ln.get("sfx") or ("sting" if n == 0 else "")), a)
         if ln.get("reveal"):
             put(sfx.sound("sting"), b)
@@ -345,8 +347,8 @@ def main(argv: list[str] | None = None) -> int:
         wavs = sorted(args.voices.glob("*.wav"))[:len(skit["lines"])]
     else:
         (args.out / "lines").mkdir(exist_ok=True)
-        wavs = [voices.speak(ln["say"], cast[ln["who"]][1], ln["face"], args.out / "lines" / f"{n:02d}.wav")
-                for n, ln in enumerate(skit["lines"], 1)]
+        wavs = [voices.speak(ln["say"], cast[ln["who"]][1], ln["face"], args.out / "lines" / f"{n:02d}.wav",
+                             ln["tone"]) for n, ln in enumerate(skit["lines"], 1)]
     images = backgrounds(args.out, skit)
     print(render_skit(args.out, skit, cast, wavs, print, images))
     print(skit_thumbnail(args.out, skit, cast, images))

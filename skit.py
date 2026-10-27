@@ -9,6 +9,7 @@ import pipeline
 from sfx import NAMES as SFX
 from stickman import ACTIONS, FACES, Character
 
+TONES = ("normal", "excited", "shout", "whisper", "sarcastic", "nervous", "deadpan")  # how a line is said (voices.py)
 WORDS_PER_SECOND = 2.6
 GAP = 0.15  # seconds between lines, as the renderer spaces them
 SUBSCRIBE = re.compile(r"\bsubscribe\b", re.IGNORECASE)
@@ -70,7 +71,7 @@ The prank:
 
 The story, in this order:
 1. The cold open, line 1: drop viewers into the middle of the prank or its payoff at its strangest moment, never
-   the set-up, a greeting or an introduction. Like: "Jake. Why is the fridge SCREAMING?" It raises one burning
+   the set-up, a greeting or an introduction. Like: "Jake. Why is the fridge screaming?" It raises one burning
    question the rest of the Short answers, and teases the twist without giving it away: line 1 uses no word of
    the reveal. Its speaker is shocked, angry or scared, never neutral, and it has a sound effect.
    First write 3 different candidate opening lines in "openings", then use the strongest as line 1: the one a
@@ -86,7 +87,7 @@ The story, in this order:
    with a strong face and a sound effect, and it is the second- or third-to-last line, never earlier. Mark it
    "reveal": true; it is the only line marked.
 5. The subscribe line, right after the reveal: one in-character line with the word "subscribe" that keeps the joke
-   going, worded fresh for this prank (like "Subscribe, or Mia pranks YOU next!").
+   going, worded fresh for this prank (like "Subscribe, or Mia pranks you next!").
 6. The video then cuts straight from the last line back to line 1 and replays: write the last line so the opening
    could follow it.
 
@@ -95,14 +96,18 @@ Pace (it is checked strictly):
   to 105 words in all, about 30 to 45 seconds.
 - Something changes on every line: a different speaker, a different face, or an action. Never give one speaker the
   same face twice in a row with "do": "none".
-- Spoken American English, how people really talk: contractions, interruptions, short punchy lines. One word in
-  capitals for emphasis is fine ("SCREAMING"). "say" is exactly what is spoken and shown as the caption: no stage
-  directions, emojis, sound words ("*gasp*", "hahaha") or speaker names in front.
+- Spoken American English, how people really talk: contractions, interruptions, short punchy lines. Never write a
+  word in all capitals, not even for emphasis: the voice reads capitals letter by letter. Emphasis comes from the
+  face and the tone. "say" is exactly what is spoken and shown as the caption: no stage directions, emojis, sound
+  words ("*gasp*", "hahaha") or speaker names in front.
 
 Each line gives:
 - "who": exactly one cast name above, spelled the same.
 - "say": the spoken words.
 - "face", exactly one of: {faces}.
+- "tone": how the line is said, fitting the moment and the face: excited for happy energy, shout for yelling in
+  shock or rage, whisper for plotting or a secret, sarcastic for dry mockery, nervous when caught out or scared,
+  deadpan for flat and unimpressed, normal for plain talk. Vary it: the voice acts it. Exactly one of: {tones}.
 - "do": walk_in when someone arrives, walk_out when they leave, point to accuse, facepalm when it clicks, shrug to
   play innocent, hands_up to give up or panic, jump at a fright or a win, fall at the biggest shock, shake with
   panic or rage, none when the face says it all. Exactly one of: {actions}.
@@ -129,7 +134,24 @@ The examples in this prompt show the shape only: never reuse their pranks or wor
 Return only JSON shaped like:
 {{"openings": ["...", "...", "..."], "title": "...", "description": "...", "tags": ["..."], "thumb": "...",
   "locations": {{"office": "..."}}, "reveal_key": "...",
-  "lines": [{{"who": "...", "say": "...", "face": "...", "do": "...", "sfx": "", "where": "...", "reveal": false}}]}}"""
+  "lines": [{{"who": "...", "say": "...", "face": "...", "tone": "...", "do": "...", "sfx": "", "where": "...",
+             "reveal": false}}]}}"""
+
+SKIT_TOPICS_PROMPT = """Suggest {n} premises for funny animated prank skits, vertical YouTube Shorts on the channel
+Roommate Wars, for teen and adult """ + pipeline.AUDIENCE + """: {niche}.
+The cast, who play every skit:
+{cast}
+- Each is one harmless, relatable prank that roommates, coworkers, classmates or siblings really pull, somewhere
+  viewers know (an apartment, an office, a classroom), with room for a twist or a prank back at the end.
+- Never dangerous or cruel: no injuries, fire, electricity, weapons, fake emergencies, fake police or fake deaths,
+  nothing done to food or medicine someone takes, no broken or stolen belongings, no jokes about anyone's body, money
+  or a group of people. Advertiser-friendly: no swearing, sexual content, drugs or alcohol.
+- Each is different from the others and from these, which are already used, in any wording:
+{avoid}
+Each line is a short name for the prank, a colon, then a one-line premise saying who pranks whom, under 90
+characters in all, like "The screaming fridge: Jake hides a speaker in the fridge and Ben blames the fridge".
+Return only JSON shaped like:
+["Short name: one-line premise"]"""
 
 REWORK = """
 
@@ -143,7 +165,8 @@ Draft:
 def _prompt(topic: str, cast: dict, niche: str) -> str:
     who = "\n".join(f"- {name}: {m.role}" if getattr(m, "role", "") else f"- {name}" for name, m in cast.items())
     return SKIT_PROMPT.format(topic=topic, niche=niche.strip().rstrip(".") or DEFAULT_NICHE, cast=who,
-                              faces=", ".join(FACES), actions=", ".join(ACTIONS), sfx=", ".join(SFX))
+                              faces=", ".join(FACES), tones=", ".join(TONES), actions=", ".join(ACTIONS),
+                              sfx=", ".join(SFX))
 
 
 def _pick(value, allowed, default):
@@ -151,9 +174,9 @@ def _pick(value, allowed, default):
 
 
 def parse_skit(raw: str, cast: dict) -> dict:
-    """Gemini's skit JSON, checked and filled in. An unknown face, action, sound effect or place falls back, since a
-    stickman can always be drawn; a missing title, no lines, a line with no words or a speaker who isn't in the cast
-    is a ValueError, since there is no one to voice it."""
+    """Gemini's skit JSON, checked and filled in. An unknown face, tone, action, sound effect or place falls back,
+    since a stickman can always be drawn and voiced; a missing title, no lines, a line with no words or a speaker who
+    isn't in the cast is a ValueError, since there is no one to voice it."""
     data = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))
     if not isinstance(data, dict) or not isinstance(data.get("title"), str) or not data["title"].strip():
         raise ValueError("missing title")
@@ -171,8 +194,8 @@ def parse_skit(raw: str, cast: dict) -> dict:
         if not isinstance(say, str) or not say.strip():
             raise ValueError(f"line {n} has no words")
         lines.append({"who": who, "say": say.strip(), "face": _pick(line.get("face"), FACES, "neutral"),
-                      "do": _pick(line.get("do"), ACTIONS, "none"), "sfx": _pick(line.get("sfx"), SFX, ""),
-                      "where": _pick(line.get("where"), places, first), "reveal": line.get("reveal") is True})
+                      "tone": _pick(line.get("tone"), TONES, "normal"), "do": _pick(line.get("do"), ACTIONS, "none"),
+                      "sfx": _pick(line.get("sfx"), SFX, ""), "where": _pick(line.get("where"), places, first), "reveal": line.get("reveal") is True})
     for k in ("description", "thumb", "reveal_key"):
         data[k] = data[k].strip() if isinstance(data.get(k), str) else ""
     tags = data.get("tags")
@@ -212,7 +235,7 @@ def skit_checks(skit: dict, seconds: list[float] | None = None) -> list[tuple[bo
 
     subscribed = any(SUBSCRIBE.search(l["say"]) for l in lines[(-1 if at is None else at) + 1:])
     subscribe = (subscribed, "Subscribe line after the reveal" if subscribed else
-                 "No subscribe line after the reveal: add one in character, like “Subscribe, or Mia pranks YOU next!”")
+                 "No subscribe line after the reveal: add one in character, like “Subscribe, or Mia pranks you next!”")
 
     changes = [i for i, l in enumerate(lines) if i == 0 or l["do"] != "none" or
                (l["who"], l["face"]) != (lines[i - 1]["who"], lines[i - 1]["face"])]
@@ -237,3 +260,23 @@ def rework_skit(skit: dict, topic: str, cast: dict, niche: str) -> dict:
     draft = json.dumps(skit, ensure_ascii=False)
     return parse_skit(pipeline.gemini(_prompt(topic, cast, niche) + REWORK.format(failed=failed, draft=draft),
                                       json_mode=True), cast)
+
+
+def suggest_skit_topics(avoid: list[str], n: int = 5, niche: str = "") -> list[str]:
+    """Up to n fresh prank premises from Gemini for the cast, each "Short name: one-line premise", none repeating a
+    name in avoid (or each other), case aside. niche is the channel's (empty: DEFAULT_NICHE)."""
+    cast = load_cast(pipeline.ROOT / "channels" / "skits" / "cast.json")
+    who = "\n".join(f"- {name}: {m.role}" for name, m in cast.items())
+    raw = pipeline.gemini(SKIT_TOPICS_PROMPT.format(n=n * 2, niche=niche.strip().rstrip(".") or DEFAULT_NICHE,
+                                                    cast=who, avoid="\n".join(f"- {a}" for a in avoid) or "- (none)"),
+                          json_mode=True)
+    items = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))
+    used, picks = {a.split(":", 1)[0].strip().casefold() for a in avoid}, []
+    for item in items if isinstance(items, list) else []:
+        line = item.strip() if isinstance(item, str) else ""
+        name, colon, premise = line.partition(":")
+        name = name.strip().casefold()
+        if colon and name and premise.strip() and len(line) <= 100 and "\n" not in line and name not in used:
+            used.add(name)
+            picks.append(line)
+    return picks[:n]
