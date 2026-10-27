@@ -1265,7 +1265,7 @@ def viral_checks(job: Path) -> list[tuple[bool, str]]:
     flags = ad_flags(" ".join([data["title"], data.get("caption", ""), text]))
     return [(quick, f"Hook: {len(hook)} words, {hook_s:.1f} s, straight to the point" if quick else
              f"Hook: {len(hook)} words, {hook_s:.1f} s; aim for 7 words or fewer, heard by 3 s, about what the first "
-             "image shows; never a date, a definition, “What is”, “Watch out”, “Have you ever” or “Imagine”"),
+             "image shows; never a date, a definition, the answer, “What is”, “Watch out”, “Have you ever” or “Imagine”"),
             (named, "Names the story early, so it shows up in search" if named else
              f"Say “{name.strip()}” in the first two sentences"),
             (found, "Description opens with the name people search" if found else
