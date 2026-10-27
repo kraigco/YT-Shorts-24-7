@@ -69,7 +69,14 @@ at the top picks the channel. Budget stays $0. Videos are uploaded only with the
 - **Candidates,** tested in build step 1:
   - Kokoro-82M (Apache 2.0): fast on a CPU, clear, and many American voices;
   - Chatterbox (MIT): has an emotion-exaggeration setting that suits comedy, but is slower;
+  - CosyVoice2-0.5B, from the user's VoiceStudio suggestion:
+    - it takes emotion instructions and inline laughter tags;
+    - its weights are tagged Apache 2.0, but the model page says "for academic purposes only";
+    - so it is used only if it clearly beats the other two, and only after that wording is checked;
   - Pocket TTS, as now: the fallback.
+- **Ruled out:** OmniVoice, VoiceStudio's default engine. Its weights are CC-BY-NC (non-commercial), so a monetized
+  channel can't use them. VoiceStudio itself is an AGPL desktop app; the pipeline would call the chosen model from Python
+  directly instead.
 - **How the engine is picked:**
   - the user listens to the test scene;
   - the engine must make a 3-minute skit's voices in 15 minutes or less on this PC;
