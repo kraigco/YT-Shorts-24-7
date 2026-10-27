@@ -25,6 +25,9 @@ STYLE = "Flat simple 2D cartoon background, muted colors, clean thick outlines, 
 BACKDROP = (0x5B / 255, 0x65 / 255, 0x77 / 255)  # when a location has no image
 CAPTION_SIZE, REVEAL_SIZE, CAPTION_Y, CAPTION_FONT = 96, 134, 1190, "Arial Black"
 WHOLE_BODY = {"walk_in", "walk_out", "fall", "jump"}  # actions that need a two-shot
+# Close-up: the head sits above the caption (head 520-1030 px, caption around 1190). Two-shot: whole bodies.
+CLOSE_FEET, CLOSE_TALL, FACE_Y = 1.12 * H, 0.85 * H, 0.4 * H
+TWO_FEET, TWO_TALL, FALL_TALL = 0.86 * H, 0.42 * H, 0.36 * H
 RATE = 44100
 BGM_VOLUME = 0.3  # as the Lantern Shorts: the music sits well under the voices
 
@@ -187,9 +190,9 @@ def _frames(skit: dict, cast: dict, images: dict[str, Path], times: list[tuple[f
         ctx.identity_matrix()
         if shot["zoom"]:  # the reveal: a snap zoom on the speaker's face
             z = 1 + 0.25 * min(lt / 0.2, 1)
-            ctx.translate(W / 2, H * 0.42)
+            ctx.translate(W / 2, FACE_Y)
             ctx.scale(z, z)
-            ctx.translate(-W / 2, -H * 0.42)
+            ctx.translate(-W / 2, -FACE_Y)
         ctx.set_source_surface(covers[where], 0, 0)
         ctx.paint()
         frame = int(lt * FPS)
@@ -197,20 +200,23 @@ def _frames(skit: dict, cast: dict, images: dict[str, Path], times: list[tuple[f
         blink = lambda who: any(0 <= t - s0 < 3 / FPS for s0 in blinks.get(who, ()))
         if shot["kind"] == "two":
             partner = shot["with"]
-            x_me, x_you = (0.3 * W, 0.7 * W) if lines[n]["who"] < partner else (0.7 * W, 0.3 * W)
-            face_me = 1 if x_me < x_you else -1
+            face_me = 1 if ln["who"] < partner else -1  # a stable side for each pair; the speaker faces the partner
+            x_me, x_you, tall = W / 2 - face_me * 0.2 * W, W / 2 + face_me * 0.2 * W, TWO_TALL
             if ln["do"] == "walk_in":
-                x_me += (1 - min(lt / 0.8, 1)) * (-0.6 * W if face_me > 0 else 0.6 * W)
+                x_me -= (1 - min(lt / 0.8, 1)) * 0.6 * W * face_me
             elif ln["do"] == "walk_out":
-                x_me -= min(lt / max(b - a, 0.1), 1) * (0.7 * W * face_me)
+                x_me -= min(lt / max(b - a, 0.1), 1) * 0.7 * W * face_me
                 face_me = -face_me
+            elif ln["do"] == "fall":  # lying down he is a whole height long: centre him, keep the partner clear
+                tall, x_you = FALL_TALL, W / 2 + face_me * 0.38 * W
+                x_me = W / 2 + face_me * FALL_TALL / 2 * min(lt / 0.5, 1) ** 2  # falls backward, centred on the floor
             draw_character(ctx, cast[partner][0], Pose(last_face.get(partner, "neutral"), "none", lt, 0,
-                                                        blink(partner), -face_me), x_you, 0.86 * H, 0.42 * H)
+                                                        blink(partner), -face_me), x_you, TWO_FEET, tall)
             draw_character(ctx, cast[ln["who"]][0], Pose(ln["face"], ln["do"], lt, mouth, blink(ln["who"]), face_me),
-                           x_me, 0.86 * H, 0.42 * H)
+                           x_me, TWO_FEET, tall)
         else:
             draw_character(ctx, cast[ln["who"]][0], Pose(ln["face"], ln["do"], lt, mouth, blink(ln["who"]),
-                                                         -1 if n % 2 else 1), W / 2, 1.25 * H, 0.85 * H)
+                                                         -1 if n % 2 else 1), W / 2, CLOSE_FEET, CLOSE_TALL)
         ctx.identity_matrix()
         _caption(ctx, ln["say"], REVEAL_SIZE if ln.get("reveal") else CAPTION_SIZE, cast[ln["who"]][0].color)
         s.flush()
