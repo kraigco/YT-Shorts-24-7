@@ -1,0 +1,121 @@
+"""Channel analytics for the dashboard, kept simple: each recent Short's views and likes from YouTube's public RSS
+feed (no key, no sign-in), and Gemini's tips and next topics drawn from them.
+
+The feed lists the latest 15 uploads. A channel with no public video yet answers 404 or 500: read as no videos.
+"""
+import json
+import os
+import re
+import time
+import urllib.request
+import xml.etree.ElementTree as ET
+from datetime import date, datetime, timezone
+
+import pipeline as p
+
+FEED = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
+NS = {"a": "http://www.w3.org/2005/Atom", "media": "http://search.yahoo.com/mrss/",
+      "yt": "http://www.youtube.com/xml/schemas/2015"}
+CACHE_SECONDS = 1800  # the feed is fetched at most every 30 minutes
+_feed: dict[str, tuple[float, bytes | None]] = {}  # channel id -> (fetched at, feed body or None)
+
+
+def configured_channel() -> str:
+    """YOUTUBE_CHANNEL_ID from .env, read at call time."""
+    return os.environ.get("YOUTUBE_CHANNEL_ID", "").strip()
+
+
+def _fetch(channel: str) -> bytes | None:
+    hit = _feed.get(channel)
+    if hit and time.time() - hit[0] < CACHE_SECONDS:
+        return hit[1]
+    try:
+        with urllib.request.urlopen(FEED.format(channel), timeout=20) as resp:
+            body = resp.read()
+    except OSError:  # HTTPError included: 404/500 until the channel has a public video
+        body = None
+    _feed[channel] = (time.time(), body)
+    return body
+
+
+def videos(channel_id: str | None = None, now: datetime | None = None) -> list[dict]:
+    """The channel's latest Shorts, newest first: id, title, url, published (UTC), views, likes and per_day (views a
+    day since posting, the fair way to compare old and new). [] when the feed is unavailable or no channel is set."""
+    channel = channel_id or configured_channel()
+    body = _fetch(channel) if channel else None
+    try:
+        root = ET.fromstring(body) if body else None
+    except ET.ParseError:
+        root = None
+    if root is None:
+        return []
+    now = now or datetime.now(timezone.utc)
+    out = []
+    for entry in root.findall("a:entry", NS):
+        try:
+            vid = entry.findtext("yt:videoId", "", NS)
+            published = datetime.fromisoformat(entry.findtext("a:published", "", NS)).astimezone(timezone.utc)
+            stats = entry.find("media:group/media:community/media:statistics", NS)
+            rating = entry.find("media:group/media:community/media:starRating", NS)
+            views = int(stats.get("views", 0)) if stats is not None else 0
+            days = max((now - published).total_seconds() / 86400, 1 / 24)
+            out.append({"id": vid, "title": entry.findtext("a:title", "", NS), "url": f"https://youtube.com/shorts/{vid}",
+                        "published": published, "views": views,
+                        "likes": int(rating.get("count", 0)) if rating is not None else 0, "per_day": views / days})
+        except (TypeError, ValueError):  # a malformed entry is skipped, not the whole feed
+            continue
+    return sorted(out, key=lambda v: v["published"], reverse=True)
+
+
+def summary(vids: list[dict]) -> dict:
+    """count, total views, average views, and the best Short by views a day (None with no Shorts)."""
+    views = sum(v["views"] for v in vids)
+    return {"count": len(vids), "views": views, "avg": views // len(vids) if vids else 0,
+            "best": max(vids, key=lambda v: v["per_day"], default=None)}
+
+
+SUGGEST_PROMPT = """You coach a YouTube Shorts channel for """ + p.AUDIENCE + """, in this niche: {niche}.
+Its Shorts are short "3 facts" stories: a hook, three documented facts, the narrator's own take, then a follow ask.
+Its latest Shorts, newest first (views a day compares old and new fairly):
+{table}
+Write, in plain American English:
+- "tips": 3 to 5 tips on what is working and what to change in the next Shorts (hooks, titles, topics, length),
+  each under 25 words, grounded in the numbers above{no_data};
+- "topics": 5 new stories in the niche that fit what is working, each one line shaped exactly like
+  "Name: one-line hook", where the name is what people search (the creature, place, person or event), under 90
+  characters in all, none of them a story already listed above.
+Advertiser-friendly topics only: no murders, violent crime or gore, no suicide, abuse or deaths of children, no
+recent tragedies, no living private people.
+Return only JSON shaped like:
+{{"tips": ["..."], "topics": ["Name: one-line hook"]}}"""
+
+
+def suggest(vids: list[dict], niche: str) -> dict:
+    """Gemini's tips on what's working and 5 next topics (topics.txt lines), cached for the day in
+    JOBS/.suggestions.json so reloading the page spends no quota. A Gemini error returns it, uncached."""
+    key = f"{date.today():%Y-%m-%d}|" + ",".join(v["id"] for v in vids)
+    cache = p.JOBS / ".suggestions.json"
+    try:
+        saved = json.loads(cache.read_text(encoding="utf-8"))
+        if saved["key"] == key:
+            return saved["result"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    now = datetime.now(timezone.utc)
+    table = "\n".join(f"- {v['title']} | {v['views']} views | {v['likes']} likes | {v['per_day']:.0f} views a day | "
+                      f"{(now - v['published']).days} days old" for v in vids) or "- (none yet: no public Short)"
+    no_data = "; with no data yet, say so in the first tip and give general advice for the niche" if not vids else ""
+    try:
+        raw = p.gemini(SUGGEST_PROMPT.format(niche=niche.strip().rstrip(".") or p.DEFAULT_NICHE, table=table,
+                                             no_data=no_data), json_mode=True)
+        data = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))
+        tips = [t.strip() for t in data["tips"] if isinstance(t, str) and t.strip()][:5]
+        topics = [t.strip() for t in data["topics"] if isinstance(t, str) and ":" in t and "\n" not in t][:5]
+        if not tips and not topics:
+            raise ValueError("Gemini returned no tips or topics")
+    except Exception as e:  # quota, network, a bad reply: shown on the page, tried again next load
+        return {"tips": [], "topics": [], "error": str(e)}
+    result = {"tips": tips, "topics": topics}
+    p.JOBS.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps({"key": key, "result": result}), encoding="utf-8")
+    return result
