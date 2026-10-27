@@ -218,9 +218,27 @@ def test_join_clips():
 
 
 def test_scene_durations():
-    d = scene_durations(["short one", "a much longer scene narration line"], 10.0)
-    assert abs(sum(d) - (10.0 + TAIL_PAD)) < 1e-9  # pad keeps mpt from looping clip 1 at the end
-    assert d[1] > d[0] > 0
+    # Words that don't fit the scenes (none, or another script's): split by characters, as before.
+    for words in ([], [_w(0, 1, "x")] * 3):
+        d = scene_durations(["short one", "a much longer scene narration line"], words, 10.0)
+        assert abs(sum(d) - (10.0 + TAIL_PAD)) < 1e-9  # pad keeps mpt from looping clip 1 at the end
+        assert d[1] > d[0] > 0
+
+
+def test_scenes_cut_on_their_spoken_words():
+    # Scene 2 is spoken from 4.2 s after a pause: its image fades in one fade (5 frames) before. Scene 3's word
+    # comes 0.05 s after the last one ends: the cut waits for that end, rounded up to a whole frame.
+    texts = ["Three keepers vanished.", "The lamp went cold.", "Nobody came back."]
+    words = [_w(0.05, 0.5, "Three"), _w(0.5, 1.0, "keepers"), _w(1.0, 3.6, "vanished."),
+             _w(4.2, 4.4, "The"), _w(4.4, 4.8, "lamp"), _w(4.8, 5.2, "went"), _w(5.2, 9.75, "cold."),
+             _w(9.8, 10.1, "Nobody"), _w(10.1, 10.4, "came"), _w(10.4, 11.9, "back.")]
+    d = scene_durations(texts, words, 12.0)
+    assert [round(x * 30, 6) for x in d] == [121, 172, 67 + TAIL_PAD * 30]  # cuts at frames 121 and 293: 4.03, 9.77 s
+    assert all(abs(x * 30 - round(x * 30)) < 1e-9 for x in d[:-1])  # whole frames: image_clip's rounding can't drift
+    assert d[0] <= 4.2 - FADE / 30 + 1e-9 and d[0] + d[1] >= 9.75  # in before its word, never over the last one
+    # Every word bunched at the start (a Whisper glitch): each scene still keeps room for its two fades.
+    glitch = scene_durations(texts, [_w(0, 0.01, "x")] * 10, 12.0)
+    assert all(x >= 2 * FADE / 30 - 1e-9 for x in glitch) and abs(sum(glitch) - 12.0 - TAIL_PAD) < 1e-9, glitch
 
 
 def test_camera_moves():
@@ -618,7 +636,7 @@ def test_music_fits_the_mood():
     assert parse_scenes(json.dumps(GOOD))["mood"] == "mystery"
     assert all(m in SCENES_PROMPT for m in MOODS) and '"mood"' in SCENES_PROMPT
     from tools.music import MOODS as made
-    assert set(made) == set(MOODS)  # every mood Gemini can pick has tracks made for it
+    assert set(MOODS) <= set(made)  # every mood Gemini can pick has tracks made for it (skits add comedy)
 
 
 def _fake_gemini(behaviors):
@@ -941,12 +959,18 @@ def test_render_zoom_clips_in_parallel():
     def cancel_at_first(text):
         if text.startswith("Zoom clip 1/"):
             raise Cancelled("cancelled")
-    orig = (pipeline.image_clip, pipeline.join_clips)
-    pipeline.join_clips = join
+    heard, spoken = [], [_w(k + 0.2, k + 0.6, f"n{k}") for k in range(6)]  # scene k's one word at k+0.2 s
+    def whisper(wav, cancelled=None):  # the real Whisper model never loads
+        heard.append(wav)
+        return spoken
+    orig = (pipeline.image_clip, pipeline.join_clips, pipeline.heard_words, pipeline.add_whooshes,
+            pipeline.burn_captions)
+    pipeline.join_clips, pipeline.heard_words = join, whisper
     try:
         slow, peak, made = _overlap(lambda image: 0.1)
-        looks = {}
-        pipeline.image_clip = lambda image, seconds, out, *look: looks.update({image.stem: look}) or slow(image.stem)
+        looks, secs = {}, {}
+        pipeline.image_clip = lambda image, seconds, out, *look: (looks.update({image.stem: look})
+                                                                  or secs.update({image.stem: seconds}) or slow(image.stem))
         try: pipeline.render(job, on_step=steps.append); assert False
         except Stop: pass
         assert peak[0] == 3, peak
@@ -955,13 +979,30 @@ def test_render_zoom_clips_in_parallel():
         assert got == [job / "clips" / f"{n:02d}.mp4" for n in range(1, 7)]  # scene order, whatever finished first
         assert "Making 6 zoom clips…" in steps and steps[-1] == "Joining the clips with the voice and music…"
         assert [s for s in steps if s.startswith("Zoom clip")] == [f"Zoom clip {k}/6 done" for k in range(1, 7)]
+        # Each cut one fade (5 frames) before its scene's word, at frame 30k+1; the last scene to the voice's end.
+        assert [round(secs[f"{n:02d}"] * 30, 6) for n in range(1, 7)] == [31, 30, 30, 30, 30, 29 + TAIL_PAD * 30]
+        assert len(heard) == 1 and "Timing the words with Whisper (CPU)…" in steps
+        assert json.loads((job / "words.json").read_text(encoding="utf-8")) == spoken  # for the hook check
         slow, peak, made = _overlap(lambda image: 0.05 if image == "01" else 0.3)
         pipeline.image_clip = lambda image, seconds, out, *look: slow(image.stem)
         try: pipeline.render(job, on_step=cancel_at_first); assert False
         except Cancelled: pass
         assert len(made) <= 4, made  # queued clips never start
+        # A whole render: Whisper once, the captions get its words, the whooshes sit on the cuts.
+        def joined(j, clips, out, *a):
+            out.parent.mkdir(exist_ok=True)
+            out.write_bytes(b"")
+        cuts, burnt = [], []
+        heard.clear()
+        pipeline.image_clip, pipeline.join_clips = lambda *a: None, joined
+        pipeline.add_whooshes = lambda video, at, out: cuts.extend(at)
+        pipeline.burn_captions = lambda *a: burnt.append(a[4])
+        assert pipeline.render(job) == job / "video.mp4"
+        assert len(heard) == 1 and burnt == [spoken], burnt
+        assert [round(c * 30, 6) for c in cuts] == [31, 61, 91, 121, 151], cuts
     finally:
-        pipeline.image_clip, pipeline.join_clips = orig
+        (pipeline.image_clip, pipeline.join_clips, pipeline.heard_words, pipeline.add_whooshes,
+         pipeline.burn_captions) = orig
 
 
 def test_title_checks():
@@ -1104,6 +1145,37 @@ def test_heard_words():
         clips._whisper = orig
 
 
+def test_timed_words():
+    # Whisper's times on the script's words, saved as words.json for the hook check; by length if Whisper fails.
+    import tempfile, wave, pipeline
+    job = Path(tempfile.mkdtemp())
+    (job / "scenes.json").write_text(json.dumps({**GOOD, "scenes": [{"narration": "Hello there,", "image_prompt": "p"},
+                                                                     {"narration": "friend.", "image_prompt": "p"}]}))
+    with wave.open(str(job / "narration.wav"), "wb") as w:  # 2 s
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(b"\0\0" * 16000)
+    def broken(wav, cancelled=None):
+        raise RuntimeError("no model")
+    def stopped(wav, cancelled=None):
+        raise Cancelled("cancelled")
+    orig, steps = pipeline.heard_words, []
+    try:
+        pipeline.heard_words = lambda wav, cancelled=None: [_w(0.1, 0.4, "hello"), _w(0.5, 0.8, "there"),
+                                                            _w(1.0, 1.6, "friend")]
+        got = timed_words(job, steps.append)
+        assert got == [_w(0.1, 0.4, "Hello"), _w(0.5, 0.8, "there,"), _w(1.0, 1.6, "friend.")]  # as the script spells
+        assert json.loads((job / "words.json").read_text(encoding="utf-8")) == got
+        assert steps == ["Timing the words with Whisper (CPU)…"]
+        pipeline.heard_words = broken
+        assert _times(timed_words(job, steps.append)) == [(0.0, 0.556), (0.556, 1.222), (1.222, 2.0)]
+        assert steps[-1] == "Whisper failed (no model); captions timed by word length"
+        assert _times(json.loads((job / "words.json").read_text(encoding="utf-8")))[-1] == (1.222, 2.0)
+        pipeline.heard_words = stopped
+        try: timed_words(job, steps.append); assert False
+        except Cancelled: pass
+    finally:
+        pipeline.heard_words = orig
+
+
 def test_caption_chunks():
     text = "In 1959, nine hikers left camp. Why? The tent was cut open from inside. Nobody knows why"
     chunks = caption_chunks([_w(i, i + 1, t) for i, t in enumerate(text.split())])
@@ -1166,6 +1238,17 @@ def test_burn_captions():
     subs = (job / "captions.ass").read_text(encoding="utf-8")
     assert "HELLO" in subs and "FRIEND." in subs and "0:00:00.00" in subs  # Whisper failed: spread over the 2 s
     assert any("Whisper" in s for s in steps) and not list(job.glob("*.part.mp4"))
+    # The render passes the words it cut on: Whisper doesn't run again.
+    import pipeline
+    orig, calls, steps = pipeline.heard_words, [], []
+    pipeline.heard_words = lambda *a: calls.append(a) or []
+    try:
+        burn_captions(job, src, steps.append,
+                      words=[_w(0.3, 0.6, "Hello"), _w(0.6, 1.0, "there,"), _w(1.2, 1.9, "friend.")])
+    finally:
+        pipeline.heard_words = orig
+    subs = (job / "captions.ass").read_text(encoding="utf-8")
+    assert not calls and not any("Whisper" in s for s in steps) and "0:00:01.20" in subs and "0:00:00.00" not in subs
 
 
 def test_thumbnail_text():

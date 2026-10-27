@@ -700,10 +700,22 @@ def wav_seconds(path: Path) -> float:
 TAIL_PAD = 0.5  # seconds added to the last scene, so whole-frame clips never end before the voice; join_clips cuts it
 
 
-def scene_durations(texts: list[str], total: float) -> list[float]:
-    # ponytail: time split by character count; per-scene TTS timing if sync drifts noticeably
-    chars = [max(1, len(t)) for t in texts]
-    durations = [total * c / sum(chars) for c in chars]
+def scene_durations(texts: list[str], words: list[dict], total: float) -> list[float]:
+    """Seconds per scene, cut on the spoken words (timed_words), so each image shows what is being said: it is in
+    one fade before its scene's first word, never over the end of the word before, and has room for both fades.
+    Whole frames, so image_clip's rounding can't drift. Words that don't fit the scenes: a split by characters."""
+    counts = [len(t.split()) for t in texts]
+    if sum(counts) != len(words) or 0 in counts:
+        chars = [max(1, len(t)) for t in texts]
+        durations = [total * c / sum(chars) for c in chars]
+    else:
+        cuts, k = [0], 0  # in frames
+        for n in counts[:-1]:
+            k += n
+            cuts.append(max(round((words[k]["start"] - FADE / 30) * 30), math.ceil(words[k - 1]["end"] * 30 - 1e-6),
+                            cuts[-1] + 2 * FADE))
+        cuts.append(max(round(total * 30), cuts[-1] + 2 * FADE))  # the voice's end
+        durations = [(b - a) / 30 for a, b in zip(cuts, cuts[1:])]
     durations[-1] += TAIL_PAD
     return durations
 
@@ -843,8 +855,9 @@ def render(job: Path, on_step=None, cancelled=None) -> Path:
     if not (job / "narration.wav").exists():  # usually made while the images generated (runner.advance)
         say("Narrating with your voice (CPU)…")
         narrate(job)
+    words = timed_words(job, say, cancelled)  # once: the cuts and the captions both follow them
     texts = [s["narration"] for s in _scenes(job)["scenes"]]
-    durations = scene_durations(texts, wav_seconds(job / "narration.wav"))
+    durations = scene_durations(texts, words, wav_seconds(job / "narration.wav"))
     say(f"Narration ready: {sum(durations) - TAIL_PAD:.1f} s")
     work = list(zip(scene_images(job), durations))
     clips = [job / "clips" / f"{image.stem}.mp4" for image, _ in work]  # scene order, whichever finishes first
@@ -867,7 +880,7 @@ def render(job: Path, on_step=None, cancelled=None) -> Path:
     whooshed = job / "whooshed.mp4"  # sound only, picture copied; the captions pass re-encodes it once
     add_whooshes(joined, [sum(durations[:k]) for k in range(1, len(durations))], whooshed)
     joined.unlink()
-    burn_captions(job, whooshed, say, cancelled)
+    burn_captions(job, whooshed, say, cancelled, words)
     whooshed.unlink(missing_ok=True)
     return job / "video.mp4"
 
@@ -1134,7 +1147,8 @@ def heard_words(wav: Path, cancelled=None) -> list[dict]:
     for s in segments:
         if cancelled and cancelled():
             raise Cancelled("cancelled")
-        words += [{"start": x.start, "end": x.end, "word": x.word.strip()} for x in s.words or []]
+        words += [{"start": float(x.start), "end": float(x.end), "word": x.word.strip()}  # numpy's don't go in JSON
+                  for x in s.words or []]
     return words
 
 
@@ -1183,21 +1197,30 @@ def captions_ass(chunks: list[list[dict]]) -> str:
     return CAPTIONS_HEAD + "".join(events)
 
 
-def burn_captions(job: Path, video: Path, say, cancelled=None) -> None:
-    """video (the joined clips) with the narration's captions burned in → video.mp4, audio copied. Whisper times
-    the approved script's words; if it fails they are spread over the narration by length."""
+def timed_words(job: Path, say, cancelled=None) -> list[dict]:
+    """The approved script's words timed by Whisper on narration.wav, or spread over it by length if Whisper fails;
+    also saved as words.json ([{word, start, end}] in seconds), where the hook check reads them."""
     wav = job / "narration.wav"
-    say("Timing captions with Whisper (CPU)…")
+    say("Timing the words with Whisper (CPU)…")
     try:
         heard = heard_words(wav, cancelled)
     except Cancelled:
         raise
-    except Exception as e:  # every video gets captions, if need be timed by word length
+    except Exception as e:  # every video gets cuts and captions, if need be timed by word length
         say(f"Whisper failed ({e}); captions timed by word length")
         heard = []
+    words = align_words(narration_text(job).split(), heard, wav_seconds(wav))
+    (job / "words.json").write_text(json.dumps(words), encoding="utf-8")
+    return words
+
+
+def burn_captions(job: Path, video: Path, say, cancelled=None, words=None) -> None:
+    """video (the joined clips) with the narration's captions burned in → video.mp4, audio copied. words: the
+    render's timed_words, so Whisper runs once; timed here when not given."""
+    if words is None:
+        words = timed_words(job, say, cancelled)
     subs = job / "captions.ass"
-    subs.write_text(captions_ass(caption_chunks(align_words(narration_text(job).split(), heard, wav_seconds(wav)))),
-                    encoding="utf-8")
+    subs.write_text(captions_ass(caption_chunks(words)), encoding="utf-8")
     say("Burning in captions…")
     part = job / "video.part.mp4"  # a killed ffmpeg must not leave a file that looks finished
     proc = run_cmd(["ffmpeg", "-loglevel", "error", "-y", "-i", str(video),
