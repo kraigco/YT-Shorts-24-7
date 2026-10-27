@@ -216,10 +216,12 @@ MOODS = {"eerie": "horror, ghosts, curses, folklore creatures", "mystery": "vani
          "tense": "danger, a chase, a race against time", "sad": "tragedy and loss",
          "wonder": "marvels, discoveries, strange beauty"}
 
-SCENES_PROMPT = """Split this exact script into 4 to 8 consecutive scenes. The hook (the first sentence) alone is
-scene 1; then a new scene starts wherever the words move to something new to show. The last sentence, the subscribe
-ask, joins the scene before it, the one with the reveal and the narrator's take: it is never a scene of its own.
-Keep the original wording; every sentence must appear in exactly one scene, in order.
+SCENES_PROMPT = """Split this exact script into 5 to 8 consecutive scenes, each about 2 to 5 seconds of speech
+(about 5 to 14 words), so no picture stays up long. The hook (the first sentence) alone is scene 1; then a new scene
+starts wherever the words move to something new to show, and a long sentence splits at a comma. The reveal sentence
+is a scene of its own, showing the reveal's sight. The narrator's take and the last sentence, the subscribe ask,
+form the last scene together: the subscribe ask is never a scene of its own.
+Keep the original wording; every word must appear in exactly one scene, in order.
 For each scene write an image_prompt for one vertical illustration, with no text or lettering in the image, that
 shows exactly what its narration names at that moment, so a viewer with the sound off could tell which line it
 belongs to: the subject of its main sentence (the creature, witness, place or object) large and clear in the
@@ -238,9 +240,10 @@ is whole, large and centered, its head about 40-50% of the way down, sharply lit
 darker open space in the top third, where the thumbnail's words go; bold and high-contrast, readable at phone size.
 Never far away, tiny, hidden, only eyes or lights in the dark, seen from behind a person, or just the place. A story
 with no creature shows its strangest object or sight the same way (still within the rules above).
-The last scene's image is the strongest of the video, the reward for staying: the creature again, whole and clear
-like scene 1, or the reveal's strangest sight when the ending is about that. In the scenes between, the creature is
-drawn whole and clearly visible whenever its line is about it, never only as eyes, lights or a distant silhouette.
+The reveal's scene shows exactly what the reveal says, the reward for staying. The last scene's image is the creature
+again, whole and clear like scene 1 (a story with no creature: scene 1's sight again), so the video ends where it
+began. In the scenes between, the creature is drawn whole and clearly visible whenever its line is about it, never
+only as eyes, lights or a distant silhouette.
 Image models don't know legends by name: for the creature, describe its body as the eyewitness accounts do, once,
 in "creature": plain physical words for its height, build, head shape, eyes, skin, fur or feathers, wings, limbs,
 color and how it stands ("" if the story has no creature). Give its head the shape the accounts give (a wolf's head
@@ -248,8 +251,8 @@ with pointed ears and a long snout for a dogman or werewolf), never a human face
 It must never look like a cat, dog, owl or other ordinary animal, or cute, cartoonish or comic, unless the accounts
 say so.
 That description is added to every scene marked "shows_creature": true. Mark each scene whose image shows the
-creature (scene 1 whenever there is one, and the last scene unless it shows the reveal's sight instead); those
-image_prompts call it "the creature" and say what it does and where.
+creature (scene 1 and the last scene whenever there is one); those image_prompts call it "the creature" and say
+what it does and where.
 Also write, all in American English for """ + AUDIENCE + """:
 - """ + TITLE_RULES + """;
 - a caption: the post's description. """ + DESCRIPTION_RULES + """;
@@ -268,6 +271,26 @@ Return only JSON shaped like:
 
 Script:
 {script}"""
+
+# Appended to SCENES_PROMPT, DESCRIPTION_PROMPT and CHECK_PROMPT when the job has its article (source.txt): the
+# title, caption and pictures say only what the record says, and the creature looks the way it describes.
+ARTICLE_NOTE = """
+
+Source, the story's Wikipedia article: state as fact only what it gives, and never contradict it: who and how many
+people, names, dates, places, and what investigators said and how sure they were (what someone "suggested" or "may
+have been" stays that, never "concluded"); say "legend says" or "witnesses reported" for anything else.{also}
+{source}"""
+SCENES_ALSO = """ The title, caption, thumbnail text, "creature" and every image_prompt follow it. "creature"
+describes the creature exactly as the article does: its size, body and build, colors, any clothing-like folds or
+covering, its hands and its head, never a human or muscular body unless the article says so."""
+
+
+def job_source(job: Path) -> str:
+    """The story's article saved when its script was written (source.txt); "" when there is none (older jobs)."""
+    try:
+        return (job / "source.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
 
 
 GEMINI_WAITS = (0, 20, 60)  # seconds before each round: several videos at once trip the per-minute limit
@@ -576,13 +599,15 @@ def parse_scenes(raw: str) -> dict:
     while len(scenes) > 8:  # a scene per sentence: merge the shortest neighbours, words kept; the hook stays alone
         i = min(range(1, len(scenes) - 1), key=lambda k: len(scenes[k]["narration"]) + len(scenes[k + 1]["narration"]))
         scenes[i:i + 2] = [{**scenes[i], "narration": f"{scenes[i]['narration'].strip()} {scenes[i + 1]['narration'].strip()}"}]
-    if len(scenes) < 4:  # a 25-second script: the hook, a scene or more per fact, then the ending
+    if len(scenes) < 4:  # 5 to 8 asked for; 4 still makes a video (older replies)
         raise ValueError("need 4 to 8 scenes")
     creature = data.get("creature")
     data["creature"] = " ".join(creature.split()) if isinstance(creature, str) else ""  # older jobs: none
     for s in scenes:
         s["shows_creature"] = s.get("shows_creature") is True
     scenes[0]["shows_creature"] |= bool(data["creature"])  # frame 1 is the hook: the creature, drawn as described
+    # The last frame calls back to frame 1, unless its prompt is about something else (an older reply's reveal sight).
+    scenes[-1]["shows_creature"] |= bool(data["creature"]) and "creature" in scenes[-1]["image_prompt"].lower()
     data["caption"] = data["caption"].strip() if isinstance(data.get("caption"), str) else ""  # optional
     mood = data.get("mood").strip().lower() if isinstance(data.get("mood"), str) else ""
     data["mood"] = mood if mood in MOODS else "mystery"
@@ -595,12 +620,16 @@ def narration_words(data: dict) -> list[str]:
     return re.findall(r"[a-z0-9']+", " ".join(s["narration"] for s in data["scenes"]).lower())
 
 
-def split_scenes(script: str) -> dict:
-    """Retries once if Gemini returns bad JSON or rewords the approved script (it is spoken as-is)."""
+def split_scenes(script: str, source: str = "") -> dict:
+    """Retries once if Gemini returns bad JSON or rewords the approved script (it is spoken as-is). source: the
+    story's article, which the title, caption, creature and image prompts then follow."""
     want = narration_words({"scenes": [{"narration": script}]})
+    prompt = SCENES_PROMPT.format(script=script)
+    if source.strip():
+        prompt += ARTICLE_NOTE.format(also=SCENES_ALSO, source=source.strip())
     for attempt in (1, 2):
         try:
-            data = parse_scenes(gemini(SCENES_PROMPT.format(script=script), json_mode=True))
+            data = parse_scenes(gemini(prompt, json_mode=True))
             if difflib.SequenceMatcher(None, narration_words(data), want).ratio() < 0.97:
                 raise ValueError("scene narration does not match the approved script")
             return data
@@ -843,12 +872,14 @@ below; the images come in the same order, one per scene, each shown while its li
 For each image: does a viewer hearing its line see what the line talks about? It fails when its main subject (the
 creature, person, place or object the line names) is missing, hard to make out or not as the line describes it;
 when anything in it contradicts the line; when it has any text or lettering; when it shows animals the line doesn't
-name, or a cute or cartoonish creature; when a person is drawn where the creature should be. Image 1 is the opening
-frame: it also fails unless the creature (or the sight its line is about) is whole, large and centered.
+name, or a cute or cartoonish creature; when a person is drawn where the creature should be; when the creature isn't
+drawn as described below (its body, colors, hands or head). Image 1 is the opening frame: it also fails unless the
+creature (or the sight its line is about) is whole, large and centered.
 For each failed image write a new image_prompt that fixes it: one vertical illustration of exactly what its line
 says, its subject large and clear in the foreground, no text or lettering, people from behind or in silhouette; no
-blood, gore, wounds, corpses, weapons aimed at anyone, nudity or frightening close-ups of faces. When the creature is
-in it, describe it in the words below, never as "a figure", "an entity" or "a shape".
+blood, gore, wounds, corpses, weapons aimed at anyone, nudity or frightening close-ups of faces. When the creature
+belongs in the image, call it "the creature" and describe it inline in full, in the words below, never as "a
+figure", "an entity" or "a shape"; when it doesn't, leave it out of the prompt.
 The creature, as the accounts describe it: {creature}
 Return only JSON, one entry per image, with a score from 0 (shows nothing of its line) to 10 (shows it exactly):
 [{{"scene": 1, "match": true, "score": 9, "image_prompt": ""}}]
@@ -866,8 +897,10 @@ def check_images(job: Path) -> dict[int, str]:
                              "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "-"],
                             capture_output=True, check=True).stdout for p in images]
     lines = "\n".join(f"Scene {n}: {data['scenes'][n - 1]['narration'].strip()}" for n in numbers)
-    raw = gemini(CHECK_PROMPT.format(creature=data.get("creature") or "(none: no creature in this story)",
-                                     lines=lines), json_mode=True, images=small)
+    prompt = CHECK_PROMPT.format(creature=data.get("creature") or "(none: no creature in this story)", lines=lines)
+    if source := job_source(job):  # the creature and each line are judged against the record
+        prompt += ARTICLE_NOTE.format(also=" The creature must look as it describes.", source=source)
+    raw = gemini(prompt, json_mode=True, images=small)
     items = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))
     fails = [e for e in items if isinstance(e, dict) and e.get("scene") in numbers and e.get("match") is False
              and isinstance(e.get("image_prompt"), str) and e["image_prompt"].strip()] if isinstance(items, list) else []
@@ -1251,10 +1284,14 @@ Script:
 
 
 def write_description(job: Path) -> str:
-    """A fresh long description from the title and script (Rewrite description); replaces the old one and any edit."""
+    """A fresh long description from the title, script and the story's article when saved (Rewrite description);
+    replaces the old one and any edit."""
     data = _scenes(job)
     script = (job / "script.txt").read_text(encoding="utf-8") if (job / "script.txt").exists() else narration_text(job)
-    raw = gemini(DESCRIPTION_PROMPT.format(title=data["title"], script=script), json_mode=True)
+    prompt = DESCRIPTION_PROMPT.format(title=data["title"], script=script)
+    if source := job_source(job):
+        prompt += ARTICLE_NOTE.format(also="", source=source)
+    raw = gemini(prompt, json_mode=True)
     text = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw)).get("description", "").strip()
     if not text:
         raise ValueError("Gemini returned no description")
