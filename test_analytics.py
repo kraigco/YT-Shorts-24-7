@@ -156,6 +156,39 @@ def test_suggest_caches_for_the_day_and_never_caches_errors():
         pipeline.JOBS, pipeline.gemini = orig
 
 
+def test_analytics_channel_per_key():
+    # Each channel's id comes from its own .env name; no key (every call before channels) or an unknown one is Lantern.
+    orig = {k: os.environ.get(k) for k in ("YOUTUBE_CHANNEL_ID", "SKITS_CHANNEL_ID")}
+    try:
+        os.environ.update(YOUTUBE_CHANNEL_ID=" UClantern ", SKITS_CHANNEL_ID="UCskits")
+        assert analytics.configured_channel() == analytics.configured_channel("lantern") == "UClantern"
+        assert analytics.configured_channel("skits") == "UCskits" and analytics.configured_channel("x") == "UClantern"
+        del os.environ["SKITS_CHANNEL_ID"]
+        assert analytics.configured_channel("skits") == ""  # not set up yet: no channel, so no feed
+    finally:
+        for k, v in orig.items():
+            os.environ.pop(k, None)
+            if v is not None: os.environ[k] = v
+
+
+def test_suggestions_cached_per_channel():
+    # Lantern keeps jobs/.suggestions.json; Roommate Wars gets its own cache, so one never shows the other's ideas.
+    orig = (pipeline.JOBS, pipeline.gemini)
+    asked = []
+    reply = json.dumps({"tips": ["Shorter cold opens."], "topics": ["Fake spider: the shower ambush"]})
+    try:
+        pipeline.JOBS = Path(tempfile.mkdtemp())
+        pipeline.gemini = lambda prompt, json_mode=False: asked.append(prompt) or reply
+        lantern = analytics.suggest([], "US cryptids")
+        skits = analytics.suggest([], "roommate pranks", "skits")
+        assert len(asked) == 2 and "roommate pranks" in asked[1]  # a separate cache: Gemini asked for skits too
+        assert analytics.suggest([], "US cryptids") == lantern and analytics.suggest([], "x", key="skits") == skits
+        assert len(asked) == 2  # both cached for the day
+        assert sorted(f.name for f in pipeline.JOBS.iterdir()) == [".suggestions-skits.json", ".suggestions.json"]
+    finally:
+        pipeline.JOBS, pipeline.gemini = orig
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:
