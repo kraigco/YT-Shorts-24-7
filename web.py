@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import html
 import io
+import math
 import mimetypes
 import os
 import re
@@ -289,18 +290,36 @@ h2 + .hint { margin-top: 4px; }
 .spin { display: inline-block; width: 0.85em; height: 0.85em; margin-right: 7px; vertical-align: -0.08em;
         border: 2px solid var(--cyan); border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 16px 0; }
-.tile { display: grid; gap: 2px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line);
-        border-radius: 8px; }
-.tile b { font: 500 24px/1.2 var(--mono); }
-.tile span { font-size: 13px; color: var(--muted); }
-.stats { overflow-x: auto; }
-.stats table { width: 100%; border-collapse: collapse; font-size: 14px; }
-.stats th, .stats td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
-.stats th { font-weight: 600; color: var(--muted); }
-.stats th:first-child, .stats td:first-child { text-align: left; white-space: normal; min-width: 180px; }
-.stats td:not(:first-child) { font-family: var(--mono); }
+.lead { max-width: 62ch; margin: 10px 0 20px; font-size: 20px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
+.lead b { font: 500 21px var(--mono); color: var(--text); }
+.lead a { color: var(--text); font-weight: 600; text-decoration-color: var(--line-strong); }
+.road-track { position: relative; height: 8px; margin: 26px 8px 38px; border-radius: 4px; background: var(--line); }
+.road-track > i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--green);
+                  transform-origin: left; animation: grow 1.1s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.road-lamp { position: absolute; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%;
+        background: #f4e6c8; border: 4px solid var(--surface); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+        animation: walk 1.1s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.road-track ol { list-style: none; margin: 0; padding: 0; }
+.road-track li { position: absolute; top: 18px; transform: translateX(-50%); font: 500 12px var(--mono);
+                 color: var(--faint); }
+.road-track li:last-child { transform: translateX(-100%); }
+.road-track li::before { content: ""; position: absolute; top: -14px; left: 50%; width: 1px; height: 6px;
+                         background: var(--line-strong); }
+.road-track li:last-child::before { left: 100%; }
+.bars { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 16px; }
+.bars li { display: grid; gap: 7px; }
+.bars a { font-weight: 600; text-decoration-color: var(--line-strong); overflow-wrap: anywhere; }
+.bar { display: block; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 5px; background: var(--green); transform-origin: left;
+         animation: grow 0.9s cubic-bezier(0.16, 1, 0.3, 1) both; animation-delay: calc(var(--n, 0) * 80ms); }
+.nums { font-size: 13px; color: var(--muted); }
+.nums b { font: 500 14px var(--mono); color: var(--text); }
+@keyframes grow { from { transform: scaleX(0.02); } }
+@keyframes walk { from { left: 0; } }
 .ideas li { margin: 6px 0; }
+.report { display: grid; gap: 16px; }
+.report .lead { margin-bottom: 4px; }
+.bars + .hint { margin-top: 16px; }
 .pct { font-family: var(--mono); font-weight: 500; margin-right: 6px; }
 progress.bar { display: block; width: 100%; height: 6px; margin: 2px 0 4px; border: 0; border-radius: 3px;
                background: var(--line); accent-color: var(--cyan); }
@@ -403,7 +422,8 @@ video { display: block; width: 100%; max-height: 78vh; border-radius: 6px; backg
   .watch video { max-height: 70vh; }
 }
 @media (max-width: 640px) {
-  .top-in { padding: 12px 16px; } .local { display: none; }
+  .top-in { padding: 12px 16px; flex-wrap: wrap; gap: 8px 14px; } .local { display: none; }
+  .brand { margin-right: auto; }  /* the links wrap under the wordmark when the row is too narrow */
   .wrap { padding: 16px 16px 48px; }
   h1 { font-size: 24px; }
   .start { flex-wrap: wrap; padding: 14px; }
@@ -421,6 +441,7 @@ video { display: block; width: 100%; max-height: 78vh; border-radius: 6px; backg
 @media (prefers-reduced-motion: reduce) {
   .track.work i.now, .steps.work .now::before { animation: none; }
   .spin { animation: none; border-right-color: var(--cyan); opacity: 0.6; }
+  .bar i, .road-track > i, .road-lamp { animation: none; }
   * { transition: none !important; }
 }
 """
@@ -513,27 +534,47 @@ def local_images_ready() -> bool:
     return (p.LOCAL_DIR / "bin" / "sd-cli.exe").exists()
 
 
+MILESTONES = (100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000)  # Shorts views; 10M in 90 days opens ad money
+
+
+def short_count(n: int) -> str:
+    return f"{n // 1_000_000}M" if n >= 1_000_000 else f"{n // 1_000}K" if n >= 1_000 else str(n)
+
+
 def analytics_page() -> str:
-    """The channel at a glance from its public feed (latest 15 Shorts, best views a day first) and Gemini's ideas
-    for what to make next, cached for the day."""
-    vids, ideas = analytics.videos(), None
+    """The channel in one sentence, its road to 10M Shorts views on a log scale (each step ten times the last, so
+    early progress shows), each Short's views a day as a bar, best first, and Gemini's ideas for what to make next,
+    cached for the day. All from the channel's public feed."""
+    vids = analytics.videos()
     s = analytics.summary(vids)
     ideas = analytics.suggest(vids, read(runner.NICHE).strip() or p.DEFAULT_NICHE)
     if vids:
-        tiles = "".join(f'<div class="tile"><b>{value}</b><span>{label}</span></div>' for label, value in (
-            ("Shorts", s["count"]), ("Total views", f'{s["views"]:,}'), ("Average views", f'{s["avg"]:,}'),
-            ("Best views a day", f'{s["best"]["per_day"]:,.0f}')))
-        rows = "".join(f'<tr><td><a href="{esc(v["url"])}" target="_blank" rel="noopener">{esc(v["title"])}</a></td>'
-                       f'<td>{v["views"]:,}</td><td>{v["likes"]:,}</td><td>{v["per_day"]:,.0f}</td>'
-                       f'<td>{v["published"].astimezone():%b %d}</td></tr>'
-                       for v in sorted(vids, key=lambda v: -v["per_day"]))
-        stats = (f'<div class="tiles">{tiles}</div><section class="panel stats" aria-label="Each Short"><table>'
-                 '<thead><tr><th scope="col">Short</th><th scope="col">Views</th><th scope="col">Likes</th>'
-                 f'<th scope="col">Views a day</th><th scope="col">Posted</th></tr></thead><tbody>{rows}</tbody>'
-                 '</table></section>')
+        best, many = s["best"], s["count"] != 1
+        lead = (f'Your {s["count"]} Short{"s have" if many else " has"} <b>{s["views"]:,}</b> public '
+                f'view{"" if s["views"] == 1 else "s"}. <a href="{esc(best["url"])}" target="_blank" rel="noopener">'
+                f'{esc(best["title"])}</a> leads with <b>{best["per_day"]:,.0f}</b> a day.')
+        reach = min(1.0, math.log10(max(s["views"], 1)) / 7)
+        marks = "".join(f'<li style="left:{math.log10(m) / 7:.1%}">{short_count(m)}</li>' for m in MILESTONES)
+        goal = next((m for m in MILESTONES if m > s["views"]), MILESTONES[-1])
+        road = (f'<section class="panel road"><h2>Road to 10M Shorts views</h2>'
+                f'<div class="road-track" role="img" aria-label="{s["views"]:,} of 10,000,000 views">'
+                f'<i style="width:{reach:.1%}"></i><span class="road-lamp" style="left:{reach:.1%}"></span>'
+                f'<ol aria-hidden="true">{marks}</ol></div>'
+                f'<p class="hint">Next stop: {goal:,} views. Shorts start earning once a channel has 10 million views '
+                'in 90 days and 1,000 subscribers; each mark on this road is ten times the one before.</p></section>')
+        top = max(v["per_day"] for v in vids) or 1
+        rows = "".join(
+            f'<li style="--n:{n}"><a href="{esc(v["url"])}" target="_blank" rel="noopener">{esc(v["title"])}</a>'
+            f'<span class="bar" aria-hidden="true"><i style="width:{max(v["per_day"] / top, 0.02):.0%}"></i></span>'
+            f'<span class="nums"><b>{v["per_day"]:,.0f}</b> a day · {v["views"]:,} views · {v["likes"]:,} likes · '
+            f'{v["published"].astimezone():%b %d}</span></li>'
+            for n, v in enumerate(sorted(vids, key=lambda v: -v["per_day"])))
+        stats = (f'<p class="lead">{lead}</p>{road}<section class="panel"><h2>Each Short, by views a day</h2>'
+                 f'<ol class="bars">{rows}</ol><p class="hint">Views a day is views since posting, per day, so new and '
+                 'old Shorts compare fairly. Public counts run a little behind YouTube Studio.</p></section>')
     else:
-        stats = ('<p class="empty">No public Shorts yet. Their views and likes show here once they are public, '
-                 'updated every 30 minutes.</p>')
+        stats = ('<p class="lead">No public Shorts yet. Once one is public, its views show here within the hour; '
+                 'YouTube Studio has the live count.</p>')
     if ideas.get("error"):
         nxt = f'<p class="alert">Couldn’t get ideas from Gemini: {esc(ideas["error"])}. Reload to try again.</p>'
     else:
@@ -544,10 +585,8 @@ def analytics_page() -> str:
                f'<form method="post" action="/analytics/topics"><h3>Make next</h3><ol class="ideas">{topics}</ol>'
                '<div class="actions"><button class="primary">Add these to Up next</button></div></form>'
                if topics else f'<h3>What works</h3><ul class="ideas">{tips}</ul>')
-    return page(f'<h1>Analytics</h1><p class="hint">From your channel’s public feed: the latest 15 Shorts. '
-                f'Views a day is views since posting, per day: it ranks new and old Shorts fairly.</p>{stats}'
-                f'<section class="panel"><h2>What to make next</h2><p class="hint">Gemini reads the numbers above '
-                f'once a day.</p>{nxt}</section>', title="Analytics")
+    return page(f'<h1>Analytics</h1><div class="report">{stats}<section class="panel"><h2>What to make next</h2>'
+                f'<p class="hint">Gemini reads the numbers above once a day.</p>{nxt}</section></div>', title="Analytics")
 
 
 def settings_page(error: str = "", saved: bool = False, images_saved: bool = False) -> str:

@@ -53,7 +53,11 @@ def test_no_feed_means_no_videos():
     calls, restore = stub_feed(urllib.error.HTTPError("u", 500, "Server Error", {}, None))
     orig = os.environ.pop("YOUTUBE_CHANNEL_ID", None)
     try:
-        assert analytics.videos("UCx", now=NOW) == [] and analytics.videos(now=NOW) == [] and len(calls) == 1
+        assert analytics.videos("UCx", now=NOW) == [] and analytics.videos(now=NOW) == []
+        assert len(calls) == 2 * analytics.TRIES and calls[-1].endswith("playlist_id=UUSHx")  # then the Shorts one
+        # a feed that worked before and fails now keeps its last numbers instead of going blank
+        analytics._feed["UCz"] = (0.0, FEED.encode())
+        assert len(analytics.videos("UCz", now=NOW)) == 2
         analytics._feed.clear()
         analytics.urllib.request.urlopen = lambda url, timeout=None: io.BytesIO(b"<not xml")
         assert analytics.videos("UCy", now=NOW) == []

@@ -13,10 +13,14 @@ from datetime import date, datetime, timezone
 
 import pipeline as p
 
-FEED = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
+# The channel feed fails (HTTP 500) for a channel with only Shorts; its Shorts playlist (UUSH + the id after "UC")
+# lists them. Tried in this order.
+FEEDS = ("https://www.youtube.com/feeds/videos.xml?channel_id={}",
+         "https://www.youtube.com/feeds/videos.xml?playlist_id=UUSH{}")
 NS = {"a": "http://www.w3.org/2005/Atom", "media": "http://search.yahoo.com/mrss/",
       "yt": "http://www.youtube.com/xml/schemas/2015"}
 CACHE_SECONDS = 1800  # the feed is fetched at most every 30 minutes
+TRIES = 4  # attempts per feed
 _feed: dict[str, tuple[float, bytes | None]] = {}  # channel id -> (fetched at, feed body or None)
 
 
@@ -29,11 +33,21 @@ def _fetch(channel: str) -> bytes | None:
     hit = _feed.get(channel)
     if hit and time.time() - hit[0] < CACHE_SECONDS:
         return hit[1]
-    try:
-        with urllib.request.urlopen(FEED.format(channel), timeout=20) as resp:
-            body = resp.read()
-    except OSError:  # HTTPError included: 404/500 until the channel has a public video
-        body = None
+    body = None
+    for feed in FEEDS:
+        for _ in range(TRIES):  # YouTube's feeds answer 404 to about two requests in three, at random
+            try:
+                with urllib.request.urlopen(feed.format(channel if "channel_id" in feed else channel[2:]),
+                                            timeout=20) as resp:
+                    body = resp.read()
+                break
+            except OSError:  # HTTPError included: 404/500 until the channel has a public video
+                continue
+        if body:
+            break
+    if body is None and hit and hit[1]:  # all failed: keep the last good numbers, try again in a minute
+        _feed[channel] = (time.time() - CACHE_SECONDS + 60, hit[1])
+        return hit[1]
     _feed[channel] = (time.time(), body)
     return body
 
