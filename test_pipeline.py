@@ -44,6 +44,19 @@ def test_creatures_are_described_not_named():
     assert "never cute" in (Path(__file__).parent / "style.txt").read_text(encoding="utf-8")
 
 
+def test_images_show_what_the_words_say():
+    # Mood shots left out what the line named (an empty car for "terrified teenagers", a pumpkin for a "pumpkin-like
+    # head", cartoon cats nobody mentioned): each image shows its line's subject, and the end pays off frame 1.
+    for phrase in ("hook (the first sentence) alone is", "never a scene of its own", "the creature or sight the hook",
+                   "exactly three", "never a pumpkin", '"a figure"', "a moose calf", "faces turned away",
+                   "top third", "The last scene's image", '"creature"', '"shows_creature"',
+                   "taken from what the narration"):
+        assert phrase in SCENES_PROMPT, phrase
+    assert "small, from a distance" not in SCENES_PROMPT and "It Followed Them" not in SCENES_PROMPT
+    style = (Path(__file__).parent / "style.txt").read_text(encoding="utf-8")
+    assert "expressive people" not in style and "no extra animals" in style and "no text" in style
+
+
 def test_description_prompt_is_for_search():
     # The description leads with the searched name and place, works in other search phrases, asks a question.
     for phrase in ("starts with that exact name", "first 120 characters", "no keyword lists", "a short question"):
@@ -181,6 +194,16 @@ def test_parse_scenes():
                 json.dumps({**GOOD, "scenes": [{"narration": "", "image_prompt": "p"}] * 6})]:
         try: parse_scenes(bad); assert False, bad
         except ValueError: pass
+
+
+def test_parse_scenes_keeps_the_creature():
+    # One description of the creature, drawn into every scene that shows it; scene 1 always does when there is one.
+    flags = [{**s, "shows_creature": f} for s, f in zip(GOOD["scenes"], (False, "yes", True, None, False, True))]
+    data = parse_scenes(json.dumps({**GOOD, "creature": "  seven feet tall,\n gray fur ", "scenes": flags}))
+    assert data["creature"] == "seven feet tall, gray fur"
+    assert [s["shows_creature"] for s in data["scenes"]] == [True, False, True, False, False, True]
+    old = parse_scenes(json.dumps({**GOOD, "creature": 5}))  # older or odd replies: no creature, no flags
+    assert old["creature"] == "" and not any(s["shows_creature"] for s in old["scenes"])
 
 
 def test_image_ext():
@@ -724,6 +747,26 @@ def test_gemini_falls_back_when_overloaded():
             os.environ.pop(k, None)
 
 
+def test_gemini_sends_images_inline():
+    import base64, pipeline
+    os.environ["GEMINI_API_KEY"] = "k"
+    bodies, orig = [], pipeline.urllib.request.urlopen
+    def urlopen(req, timeout=None):
+        bodies.append(json.loads(req.data))
+        return io.BytesIO(json.dumps({"candidates": [{"content": {"parts": [{"text": "[]"}]}}]}).encode())
+    pipeline.urllib.request.urlopen = urlopen
+    try:
+        assert gemini("look", json_mode=True, images=[b"\xff\xd8one", b"\xff\xd8two"]) == "[]"
+        assert gemini("text only") == "[]"
+    finally:
+        pipeline.urllib.request.urlopen = orig
+        os.environ.pop("GEMINI_API_KEY", None)
+    parts = bodies[0]["contents"][0]["parts"]
+    assert parts[0] == {"text": "look"} and [base64.b64decode(p["inline_data"]["data"]) for p in parts[1:]] == [
+        b"\xff\xd8one", b"\xff\xd8two"] and all(p["inline_data"]["mime_type"] == "image/jpeg" for p in parts[1:])
+    assert bodies[1]["contents"][0]["parts"] == [{"text": "text only"}]
+
+
 def test_gen_images_reports_each_image():
     import tempfile, pipeline as g
     d = Path(tempfile.mkdtemp())
@@ -876,6 +919,54 @@ def test_images_use_the_storys_palette():
     assert '"palette"' in SCENES_PROMPT and "fits this story" in SCENES_PROMPT
     assert parse_scenes(json.dumps({**GOOD, "palette": "  cold   moonlit blue "}))["palette"] == "cold moonlit blue"
     assert parse_scenes(json.dumps(GOOD))["palette"] == ""
+
+
+def test_creature_is_drawn_the_same_in_every_scene_it_is_in():
+    # A creature called "a bipedal figure" came out as a man in a jacket: its one description goes into every
+    # scene that shows it, in code, not by asking.
+    import tempfile, pipeline as g
+    d = Path(tempfile.mkdtemp())
+    scenes = [{**s, "shows_creature": n != 1} for n, s in enumerate(GOOD["scenes"][:3])]
+    (d / "scenes.json").write_text(json.dumps({**GOOD, "creature": "a gray wolf head", "scenes": scenes}))
+    prompts, orig = [], g.cf_image
+    g.cf_image = lambda prompt, ref: prompts.append(prompt) or bytes([0x89]) + b"PNG fake"
+    try:
+        g.gen_images(d / "scenes.json")
+    finally:
+        g.cf_image = orig
+    style = (g.ROOT / "style.txt").read_text(encoding="utf-8").strip()
+    tail = " The creature, drawn exactly like this: a gray wolf head"
+    assert sorted(prompts) == sorted([f"{style} p0{tail}", f"{style} p1", f"{style} p2{tail}"]), prompts
+
+
+def test_check_images_finds_the_worst_mismatches():
+    # One free Gemini look at every scene, shrunk small: the images that miss their words get new prompts, 3 at most.
+    import subprocess, tempfile, pipeline as g
+    job = Path(tempfile.mkdtemp())
+    (job / "scenes").mkdir()
+    scenes = [{"narration": f" Line {n}. ", "image_prompt": f"p{n}"} for n in range(1, 7)]
+    (job / "scenes.json").write_text(json.dumps({**GOOD, "creature": "a gray ape", "scenes": scenes}))
+    for n in range(1, 7):
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=navy:s=720x1280", "-frames:v",
+                        "1", str(job / "scenes" / f"{n:02d}.png")], check=True)
+    reply = [{"scene": 1, "match": True, "score": 9, "image_prompt": ""},
+             {"scene": 2, "match": False, "score": 6, "image_prompt": " a moose  calf "},
+             {"scene": 3, "match": False, "score": 1, "image_prompt": "the creature on a wall"},
+             {"scene": 4, "match": False, "score": 3, "image_prompt": "three toes"},
+             {"scene": 5, "match": False, "score": 2, "image_prompt": "a barn owl"},
+             {"scene": 6, "match": False, "score": 0, "image_prompt": ""},  # no fix written: nothing to redraw
+             {"scene": 9, "match": False, "score": 0, "image_prompt": "no such scene"}, "junk"]
+    calls, orig = [], g.gemini
+    g.gemini = lambda prompt, json_mode=False, images=(): calls.append((prompt, json_mode, images)) or json.dumps(reply)
+    try:
+        assert g.check_images(job) == {3: "the creature on a wall", 5: "a barn owl", 4: "three toes"}  # the worst 3
+        g.gemini = lambda prompt, json_mode=False, images=(): '{"not": "a list"}'
+        assert g.check_images(job) == {}
+    finally:
+        g.gemini = orig
+    (prompt, json_mode, images), = calls
+    assert json_mode and "Scene 1: Line 1.\nScene 2: Line 2." in prompt and "a gray ape" in prompt
+    assert len(images) == 6 and all(i.startswith(b"\xff\xd8") and len(i) < 30_000 for i in images)  # small JPEGs
 
 
 def _overlap(seconds):
@@ -1358,10 +1449,15 @@ def test_thumbnail_text():
         assert thumbnail_text(job) == "Skinwalker Ranch"  # the story's name; no scenes.json yet
         (job / "scenes.json").write_text(json.dumps(GOOD))
         assert thumbnail_text(job) == "Skinwalker Ranch"  # older scenes.json: no thumbnail field
-        (job / "scenes.json").write_text(json.dumps({**GOOD, "thumbnail": " They  Never Left "}))
+        said = [{"narration": "They never left the ranch. One, two, three, four, five eyes.", "image_prompt": "p"}] * 4
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "scenes": said, "thumbnail": " They  Never Left "}))
         assert thumbnail_text(job) == "They Never Left"
-        (job / "scenes.json").write_text(json.dumps({**GOOD, "thumbnail": "one two three four five"}))
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "scenes": said, "thumbnail": "one two three four five"}))
         assert thumbnail_text(job) == "one two three four"
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "scenes": said, "thumbnail": "Ranch's Glowing Eyes"}))
+        assert thumbnail_text(job) == "Ranch's Glowing Eyes"  # "ranch", "eyes" said, "glowing" not: kept
+        (job / "scenes.json").write_text(json.dumps({**GOOD, "scenes": said, "thumbnail": "It Followed Them"}))
+        assert thumbnail_text(job) == "Skinwalker Ranch"  # the video never says it: bait, so the story's name
         (job / "scenes.json").write_text(json.dumps(GOOD))
         (job / "topic.txt").write_text("The Strange Lost Colony of Roanoke", encoding="utf-8")
         assert thumbnail_text(job) == "The Strange Lost Colony"  # at most 4 words

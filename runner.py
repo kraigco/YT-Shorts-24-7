@@ -197,6 +197,21 @@ def advance(job: Path) -> None:
                          "with Cloudflare…", "both": "Drawing scene images on this PC and Cloudflare together…"}.get(p.image_mode(), "Drawing scene images (this PC while you're here, else "
                                                  "Cloudflare)…"))
                     gen_images(job / "scenes.json", on_image=lambda done, total, n: say(f"Image {done}/{total} done"))
+                    try:  # a free second look: images that miss their words are redrawn once; it never stops a video
+                        say("Checking that each image shows its words (Gemini)…")
+                        if fixes := p.check_images(job):
+                            data = p._scenes(job)
+                            for n, prompt in fixes.items():
+                                data["scenes"][n - 1]["image_prompt"] = prompt
+                            _save_scenes(job, data)
+                            say(f"Redrawing scene{'s' if len(fixes) > 1 else ''} "
+                                f"{', '.join(map(str, sorted(fixes)))} to match their words…")
+                            gen_images(job / "scenes.json", only=set(fixes),
+                                       on_image=lambda done, total, n: say(f"Redrawn {done}/{total}"))
+                    except p.Cancelled:
+                        raise
+                    except Exception as e:
+                        log(job, f"Image check skipped: {e}")
                 finally:
                     _drawing.release()
             elif action == "await_images":
