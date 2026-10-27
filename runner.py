@@ -41,7 +41,8 @@ _waiting: dict[str, tuple] = {}  # jobs waiting to draw: name -> (viral score, -
 NOTE_LIMIT = 1500
 SCHEDULER_INTERVAL = 30  # seconds between scheduler checks
 STALE = "rerender"  # marker file: an image or the music changed after the video was made
-REMADE = ("scenes.json", "scenes", "narration.wav", "narration.tmp.wav", "clips", "video.mp4", "caption.txt", STALE)
+REMADE = ("scenes.json", "scenes", "narration.wav", "narration.tmp.wav", "words.json", "clips", "video.mp4", "caption.txt",
+          STALE)
 CANCELLED_NOTE = "Cancelled. Press Retry to pick up where it stopped, or Reject."
 SUGGESTING = threading.Event()  # set while Gemini suggests topics; one request at a time
 SUGGEST_ERROR: list[str] = []  # the last suggestion failure, until the home page shows it

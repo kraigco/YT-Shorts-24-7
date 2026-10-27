@@ -190,6 +190,7 @@ def test_parse_scenes():
     many = [{"narration": f"Sentence {i}.", "image_prompt": f"p{i}"} for i in range(10)]  # a scene per sentence
     merged = parse_scenes(json.dumps({**GOOD, "scenes": many}))["scenes"]
     assert len(merged) == 8 and " ".join(s["narration"] for s in merged) == " ".join(s["narration"] for s in many)
+    assert merged[0]["narration"] == "Sentence 0."  # the hook keeps frame 1 to itself
     for bad in ["not json", json.dumps({**GOOD, "scenes": GOOD["scenes"][:3]}),
                 json.dumps({**GOOD, "scenes": [{"narration": "", "image_prompt": "p"}] * 6})]:
         try: parse_scenes(bad); assert False, bad
