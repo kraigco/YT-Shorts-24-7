@@ -14,6 +14,7 @@ import scipy.io.wavfile
 ROOT = Path(__file__).resolve().parent
 VOICES_PYTHON = ROOT / ".venv-voices" / "Scripts" / "python.exe"  # Chatterbox's transformers can't share .venv
 WORKER = ROOT / "tools" / "voice_worker.py"
+FIRST_REPLY, NEXT_REPLY = 300, 120  # seconds to wait for a line: the first includes loading the model (30-75 s)
 
 # Chatterbox's exaggeration (0.5 is its plain read) from the face; each tone then moves it and sets cfg_weight (0.5 is
 # Chatterbox's default; its README pairs 0.3 with a high exaggeration for dramatic lines). cfg_weight didn't move the
@@ -80,15 +81,26 @@ class ChatterboxEngine:
         return rate, samples
 
     def _ask(self, ask: str) -> dict:
-        """The worker's reply to one request line; {} when it stopped (then it is cleared for a new one)."""
-        if self.proc is None or self.proc.poll() is not None:
+        """The worker's reply to one request line; {} when it stopped (then it is cleared for a new one). A worker
+        that doesn't answer in time (FIRST_REPLY with the model load, else NEXT_REPLY) is killed and the line fails:
+        a hung one would otherwise hold the graphics card and every video's drawing turn until a restart."""
+        fresh = self.proc is None or self.proc.poll() is not None
+        if fresh:
             self.proc = subprocess.Popen([str(VOICES_PYTHON), str(WORKER)], stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, text=True,
                                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        line: list[str] = []
         try:
             self.proc.stdin.write(ask)
             self.proc.stdin.flush()
-            reply = json.loads(self.proc.stdout.readline() or "{}")
+            reader = threading.Thread(target=lambda: line.append(self.proc.stdout.readline()), daemon=True)
+            reader.start()
+            reader.join(FIRST_REPLY if fresh else NEXT_REPLY)
+            if reader.is_alive():
+                self.close()
+                raise RuntimeError(f"the voice worker stopped answering for "
+                                   f"{FIRST_REPLY if fresh else NEXT_REPLY:.0f} s, so it was stopped; press Retry")
+            reply = json.loads(line[0] or "{}")
         except (OSError, ValueError):
             reply = {}
         if not reply:

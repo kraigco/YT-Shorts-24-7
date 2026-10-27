@@ -78,6 +78,12 @@ def selected() -> channels.Channel:
     return getattr(_request, "channel", None) or channels.get(None)
 
 
+def channel_field() -> str:
+    """Every channel-bound form names the channel it was shown in, so a tab left on Lantern still acts on Lantern
+    after another tab switched this device's cookie to Roommate Wars."""
+    return f'<input type="hidden" name="channel" value="{selected().key}">'
+
+
 def token_path(ch: channels.Channel) -> Path:
     """The channel's YouTube sign-in; Lantern's is pipeline's YOUTUBE_TOKEN, so tests can point it elsewhere."""
     return p.YOUTUBE_TOKEN if ch.key == channels.DEFAULT else channels.token_file(ch)
@@ -1047,12 +1053,13 @@ def queue(topics: str, daily: str, empty: str) -> str:
         title, _, hook = (line[:m.start()] if m else line).partition(": ")
         when = (f'<div class="when"><span>Up first</span><form method="post" action="/topics/start">'
                 f'<input type="hidden" name="version" value="{fingerprint(topics)}">'
-                '<button class="primary small">Start now</button></form></div>') if n == 0 else ""
+                f'<button class="primary small">Start now</button>{channel_field()}</form></div>') if n == 0 else ""
         score = (f'<span class="score" title="Gemini\'s guess blended with Wikipedia lookups, not a promise">'
                  f'{m[1]}%</span>') if m else ""
         trash = (f'<form method="post" action="/topics/remove"><input type="hidden" name="version" '
                  f'value="{fingerprint(topics)}"><input type="hidden" name="n" value="{n}">'
-                 f'<button class="icon" aria-label="Remove {esc(title)}" title="Remove">{TRASH}</button></form>')
+                 f'<button class="icon" aria-label="Remove {esc(title)}" title="Remove">{TRASH}</button>{channel_field()}'
+                 '</form>')
         items.append(f'<li><div><b>{esc(title)}</b>{f"<span class=hook>{esc(hook)}</span>" if hook else ""}{when}'
                      f'</div><div class="end">{score}{trash}</div></li>')
     return f'<ol class="queue">{"".join(items)}</ol>' if items else f'<p class="empty">{empty}</p>'
@@ -1081,7 +1088,7 @@ def topics_panel(ch: channels.Channel, nudge: bool = False) -> str:
             f'value="{fingerprint(topics)}"><div class="actions"><button{" class=\"primary\"" if nudge and not topics.strip() else ""} '
             'formaction="/topics/suggest"'
             f'{" disabled" if asking else ""}>{"Asking Gemini…" if asking else "Suggest 5 topics"}</button></div>'
-            f'{after}</form></section>')
+            f'{after}{channel_field()}</form></section>')
 
 
 def clip_panel(error: str) -> str:
@@ -1144,7 +1151,7 @@ def start_form(ch: channels.Channel) -> str:
     if ch.key != channels.DEFAULT:
         return ('<form class="start" method="post" action="/new"><label for="topic">New skit</label>'
                 '<input id="topic" type="text" name="topic" required placeholder="A prank, like a fake spider in the '
-                'cereal"><button class="primary">Start skit</button></form>')
+                f'cereal"><button class="primary">Start skit</button>{channel_field()}</form>')
     asking, finding = runner.SUGGESTING.is_set(), (runner.FINDING or [""])[0]
     error = runner.FIND_ERROR.pop() if runner.FIND_ERROR else ""  # shown once
     note = (f'<p class="notice start-note">Finding the best “{esc(finding)}” story. Gemini lists candidates, '
@@ -1158,7 +1165,7 @@ def start_form(ch: channels.Channel) -> str:
             '<button class="primary">Start story</button>'  # first, so Enter starts the typed story
             '<button title="Finds the best story in the typed theme, or in your channel niche when the box is empty, '
             'and starts it" formaction="/find" formnovalidate'  # formnovalidate: an empty box means "my niche"
-            f'{" disabled" if asking else ""}>{label}</button></form>{note}')
+            f'{" disabled" if asking else ""}>{label}</button>{channel_field()}</form>{note}')
 
 
 def first_run() -> str:
@@ -1169,7 +1176,7 @@ def first_run() -> str:
             'It runs by itself to the finished video, captions and all, and stops once for you to watch, '
             'revise and post.</p>'
             f'<form method="post" action="/find"><button class="primary"{busy}>Find the best story in my niche</button>'
-            '</form><p class="hint">Or type a story or a theme above, or press Start now in Up next.</p></section>')
+            f'{channel_field()}</form><p class="hint">Or type a story or a theme above, or press Start now in Up next.</p></section>')
 
 
 def niche_panel(ch: channels.Channel) -> str:
@@ -1180,7 +1187,7 @@ def niche_panel(ch: channels.Channel) -> str:
             '<textarea id="niche" name="niche" rows="4" maxlength="200" aria-labelledby="h-niche" '
             f'placeholder="{esc(p.DEFAULT_NICHE if lantern else skit.DEFAULT_NICHE)}">'
             f'{esc(read(runner.niche_path(ch.key)).strip())}</textarea>'
-            '<div class="actions"><button class="small">Save niche</button></div></form>'
+            f'<div class="actions"><button class="small">Save niche</button></div>{channel_field()}</form>'
             f'<p class="hint">{"Suggest, Find best and the daily topics stick" if lantern else "Every skit sticks"} '
             'to this. Empty means the default above.</p></section>')
 
@@ -1634,7 +1641,8 @@ class Handler(BaseHTTPRequestHandler):
             picked = SimpleCookie(self.headers.get("Cookie", "")).get("channel")
         except CookieError:
             picked = None
-        _request.channel = channels.get(picked and picked.value)  # anything unknown: Lantern Tales
+        shown = self.form.get("channel")  # the channel the form was shown in wins over the cookie (channel_field)
+        _request.channel = channels.get(shown if shown in channels.CHANNELS else picked and picked.value)  # unknown: Lantern
         try:
             method(path.split("/")[1:])
         except Exception as e:

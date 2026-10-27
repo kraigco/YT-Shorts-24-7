@@ -1254,6 +1254,25 @@ def test_new_story_tags_selected_channel():
         assert (again / "channel.txt").read_text(encoding="utf-8") == "skits"  # Regenerate keeps the channel
 
 
+def test_forms_keep_the_channel_they_were_shown_in():
+    # Tab A shows Lantern Tales; tab B switched this device's cookie to Roommate Wars. Tab A's forms still act on
+    # Lantern: no skit made from a Lantern topic, no Lantern niche written over the skits' one.
+    with dashboard() as (call, started, port), skits_folder() as d:
+        runner.TOPICS.write_text("Lantern topic\n", encoding="utf-8")
+        home = call("GET", "/")[1].decode()
+        assert home.count('name="channel" value="lantern"') >= 4  # new story, niche, suggest, each topic's forms
+        call("POST", "/new", {"topic": "The Mothman", "channel": "lantern"}, Cookie=SKITS)
+        [job] = runner.jobs()
+        assert not (job / "channel.txt").exists()
+        call("POST", "/niche", {"niche": "US cryptids", "channel": "lantern"}, Cookie=SKITS)
+        assert runner.NICHE.read_text(encoding="utf-8") == "US cryptids" and not (d / "niche.txt").exists()
+        call("POST", "/topics/start", {"version": version(home.encode()), "channel": "lantern"}, Cookie=SKITS)
+        assert any((j / "topic.txt").read_text(encoding="utf-8") == "Lantern topic" and not (j / "channel.txt").exists()
+                   for j in runner.jobs())
+        skits_home = call("GET", "/", Cookie=SKITS)[1].decode()
+        assert 'name="channel" value="skits"' in skits_home and 'name="channel" value="lantern"' not in skits_home
+
+
 def test_up_next_per_channel():
     with dashboard() as (call, started, port), skits_folder() as d:
         runner.TOPICS.write_text("Lantern topic\n", encoding="utf-8")

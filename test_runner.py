@@ -811,10 +811,11 @@ def skit_stubs(fail_render: list | None = None):
     skit_video.backgrounds = lambda job, data: calls.append(("draw",)) or {}
     def speak(text, voice, face, out, tone="normal"):
         calls.append(("speak", text, tone))
+        calls.append(("card held", pipeline._gpu_lock.locked()))  # Lantern's Redo image waits meanwhile
         out.write_bytes(b"wav")
         return out
     voices.speak = speak
-    voices.release = lambda: calls.append(("release",))
+    voices.release = lambda: calls.append(("release",)) or calls.append(("card held", pipeline._gpu_lock.locked()))
     def render(job, data, cast, wavs, say=None, images=None):
         if fail_render:
             raise RuntimeError(fail_render.pop())
@@ -845,6 +846,8 @@ def test_skit_job_runs_to_rendered():
         kinds = [c[0] for c in calls]
         assert kinds.index("draw") < kinds.index("speak") and kinds.index("release") > max(
             i for i, k in enumerate(kinds) if k == "speak")
+        assert all(c[1] for c in calls if c[0] == "card held")  # no local image (Redo too) meanwhile
+        assert not pipeline._gpu_lock.locked()
         assert json.loads((job / "skit.json").read_text(encoding="utf-8"))["title"] == "The fridge prank"
         assert (job / "thumbnail.jpg").exists() and "Format:" not in (job / "caption.txt").read_text(encoding="utf-8")
         assert runner.unfinished(job) is False

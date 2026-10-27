@@ -275,16 +275,22 @@ def _skit_cast() -> dict:
 
 
 def _voice_lines(job: Path, data: dict, cast: dict) -> list[Path]:
-    """One wav per line in job/lines, NN.wav; lines voiced before (a retry) are kept."""
+    """One wav per line in job/lines, NN.wav; lines voiced before (a retry) are kept. Chatterbox nearly fills the
+    4 GB graphics card, so it holds the card's lock, which every local image takes (Lantern's Redo image too), and
+    lets go of the card before releasing it."""
     import voices
     (job / "lines").mkdir(exist_ok=True)
-    wavs = []
-    for n, ln in enumerate(data["lines"], 1):
-        out = job / "lines" / f"{n:02d}.wav"
-        if not out.exists():
-            _check(job)
-            voices.speak(ln["say"], cast[ln["who"]][1], ln["face"], out, tone=ln.get("tone", "normal"))
-        wavs.append(out)
+    wavs = [job / "lines" / f"{n:02d}.wav" for n in range(1, len(data["lines"]) + 1)]
+    if all(w.exists() for w in wavs):
+        return wavs
+    with p._gpu_lock:
+        try:
+            for ln, out in zip(data["lines"], wavs):
+                if not out.exists():
+                    _check(job)
+                    voices.speak(ln["say"], cast[ln["who"]][1], ln["face"], out, tone=ln.get("tone", "normal"))
+        finally:
+            voices.release()
     return wavs
 
 
@@ -328,15 +334,13 @@ def _advance_skit(job: Path, say) -> None:
 
 
 def _on_card(job: Path, say, *steps) -> None:
-    """Runs the steps in this job's drawing turn: local images and Chatterbox share the 4 GB graphics card, which
-    Chatterbox alone nearly fills, so they take turns and Chatterbox lets go of it afterwards."""
-    import voices
+    """Runs the steps in this job's drawing turn, so no other job draws while this one's backgrounds and voices use
+    the graphics card (each step also takes the card's own lock: local_image, _voice_lines)."""
     _wait_to_draw(job, say)
     try:
         for step in steps:
             step()
     finally:
-        voices.release()
         _drawing.release()
 
 

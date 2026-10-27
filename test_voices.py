@@ -192,6 +192,27 @@ def test_chatterbox_engine_runs_one_worker():
         assert len([c for c in calls() if "load" in c]) == 3
 
 
+def test_hung_worker_times_out_and_is_stopped():
+    # A worker that never answers (a stalled model download, a driver hang) must not hold the graphics card and every
+    # other video's drawing turn forever: the line fails after the wait, the worker is killed, a Retry starts afresh.
+    hang = Path(tempfile.mkdtemp()) / "hang.py"
+    hang.write_text("import sys, time\nsys.stdin.readline()\ntime.sleep(60)\n", encoding="utf-8")
+    orig = (voices.VOICES_PYTHON, voices.WORKER, voices.FIRST_REPLY, voices.NEXT_REPLY)
+    voices.VOICES_PYTHON, voices.WORKER, voices.FIRST_REPLY, voices.NEXT_REPLY = Path(sys.executable), hang, 0.5, 0.5
+    engine = voices.ChatterboxEngine()
+    try:
+        start = time.monotonic()
+        try:
+            engine.generate("Hello.", "channels/skits/voices/jake.wav", "neutral", "normal")
+            raise AssertionError("a hung worker must fail the line")
+        except RuntimeError as e:
+            assert "stopped answering" in str(e), e
+        assert time.monotonic() - start < 5 and engine.proc is None
+    finally:
+        engine.close()
+        voices.VOICES_PYTHON, voices.WORKER, voices.FIRST_REPLY, voices.NEXT_REPLY = orig
+
+
 def test_idle_worker_exits_and_comes_back():
     # An idle worker gives the graphics card back (local images need it); the next line starts a new one.
     jake = "channels/skits/voices/jake.wav"
