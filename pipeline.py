@@ -753,10 +753,24 @@ def whoosh(rate: int = 44100):
     return 0.1 * x / np.abs(x).max()
 
 
+LOUDNESS = -14  # LUFS, where YouTube plays Shorts: it turns louder ones down, never a quiet one up
+
+
+def loudness(video: Path) -> float:
+    """Integrated loudness of a file's sound in LUFS; -70 for silence."""
+    log = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(video), "-map", "0:a", "-af", "ebur128",
+                          "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
+    found = re.search(r"I:\s+(-?[\d.]+) LUFS", log.split("Summary:")[-1])
+    return float(found[1]) if found else -70.0
+
+
 def add_whooshes(video: Path, cuts: list[float], out: Path) -> None:
-    """Copies `video` to `out` with a whoosh centred on each cut, mixed under its sound. Done after the join, not
-    in narration.wav: Whisper makes the subtitles from that, and noise in a pause between sentences can become words."""
-    # ponytail: no limiter; voice and music peak near -10 dBFS, so a 0.1 whoosh can't clip. Add alimiter if that changes
+    """Copies `video` to `out` with a whoosh centred on each cut, mixed under its sound, then all of it raised to
+    LOUDNESS (Pocket TTS comes out near -28 LUFS, so the voice was hard to hear next to other Shorts) under a limiter
+    that keeps peaks below -1.4 dBFS. Done after the join, not in narration.wav: Whisper makes the subtitles from that,
+    and noise in a pause between sentences can become words."""
+    lufs = loudness(video)
+    gain = 10 ** ((LOUDNESS - lufs) / 20) if lufs > -50 else 1.0  # near-silent: nothing to level
     import numpy as np
     rate, w = 44100, whoosh()
     track = np.zeros(int(max(cuts, default=0) * rate) + len(w), np.float32)
@@ -764,7 +778,8 @@ def add_whooshes(video: Path, cuts: list[float], out: Path) -> None:
         start = max(0, int(cut * rate) - len(w) // 2)
         track[start:start + len(w)] += w
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(video), "-f", "f32le", "-ar", str(rate),
-                    "-ac", "1", "-i", "-", "-filter_complex", "[0:a][1:a]amix=inputs=2:duration=first:normalize=0[a]",
+                    "-ac", "1", "-i", "-", "-filter_complex", "[0:a][1:a]amix=inputs=2:duration=first:normalize=0,"
+                    f"alimiter=level_in={min(max(gain, 0.016), 64):.3f}:limit=0.85:level=0[a]",
                     "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", str(out)],
                    input=track.tobytes(), check=True)
 

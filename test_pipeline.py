@@ -274,6 +274,23 @@ def test_whooshes_mixed_into_the_finished_video():
     assert after[11200:12800].max() > 0.02 and after[:8000].max() < 0.001 and after.max() < 1  # at the cut only
 
 
+def test_finished_audio_is_as_loud_as_other_shorts():
+    # Pocket TTS comes out near -28 LUFS; YouTube plays Shorts near -14 and never turns a quiet one up.
+    import re, subprocess, tempfile
+    d = Path(tempfile.mkdtemp())
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=gray:s=108x192:r=30", "-f", "lavfi",
+                    "-i", "aevalsrc=0.03*sin(2*PI*220*t)*(1+sin(2*PI*3*t))|0.03*sin(2*PI*220*t)*(1+sin(2*PI*3*t)):"
+                          "s=44100:d=4", "-t", "4", "-c:v", "libx264", "-c:a", "aac", str(d / "quiet.mp4")], check=True)
+    add_whooshes(d / "quiet.mp4", [2.0], d / "video.mp4")
+    def measure(f):  # integrated loudness (LUFS) and true peak (dBFS)
+        log = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(f), "-af", "ebur128=peak=true", "-f",
+                              "null", "-"], capture_output=True, text=True).stderr.split("Summary:")[-1]
+        return float(re.search(r"I:\s+(-?[\d.]+) LUFS", log)[1]), float(re.search(r"Peak:\s+(-?[\d.]+) dBFS", log)[1])
+    assert measure(d / "quiet.mp4")[0] < -25
+    loud, peak = measure(d / "video.mp4")
+    assert -15 < loud < -13 and peak < -0.9, (loud, peak)
+
+
 def test_long_seo_description():
     import tempfile, pipeline
     assert "150 to 250 words" in SCENES_PROMPT and "150 to 250 words" in DESCRIPTION_PROMPT
