@@ -15,3 +15,5 @@ niche.txt
 client_secrets.json
 youtube_token.json
 tools/local_image/
+out/
+.venv-voices/
