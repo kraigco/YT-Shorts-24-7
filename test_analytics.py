@@ -1,0 +1,102 @@
+import io, json, os, tempfile, urllib.error
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import analytics
+import pipeline
+
+NOW = datetime(2026, 10, 27, 12, tzinfo=timezone.utc)
+FEED = """<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/"
+      xmlns="http://www.w3.org/2005/Atom">
+ <entry><yt:videoId>old1</yt:videoId><title>Mothman: the bridge omen</title>
+  <published>2026-10-23T12:00:00+00:00</published>
+  <media:group><media:community><media:starRating count="40" average="5.00" min="1" max="5"/>
+   <media:statistics views="2000"/></media:community></media:group></entry>
+ <entry><yt:videoId>new1</yt:videoId><title>Jersey Devil: the 13th child</title>
+  <published>2026-10-27T11:30:00+00:00</published>
+  <media:group><media:community><media:starRating count="3" average="5.00" min="1" max="5"/>
+   <media:statistics views="90"/></media:community></media:group></entry>
+</feed>"""
+
+
+def stub_feed(result):
+    """urlopen stand-in: returns the feed bytes, or raises the given error; counts calls."""
+    calls = []
+    def urlopen(url, timeout=None):
+        calls.append(url)
+        if isinstance(result, BaseException):
+            raise result
+        return io.BytesIO(result.encode())
+    analytics._feed.clear()
+    orig, analytics.urllib.request.urlopen = analytics.urllib.request.urlopen, urlopen
+    return calls, lambda: setattr(analytics.urllib.request, "urlopen", orig)
+
+
+def test_videos_from_feed():
+    calls, restore = stub_feed(FEED)
+    try:
+        vids = analytics.videos("UCx", now=NOW)
+        assert analytics.videos("UCx", now=NOW) == vids and len(calls) == 1  # cached for 30 minutes
+    finally:
+        restore()
+    assert [v["id"] for v in vids] == ["new1", "old1"]  # newest first
+    new, old = vids
+    assert old["views"] == 2000 and old["likes"] == 40 and old["per_day"] == 500  # 2000 views over 4 days
+    assert new["per_day"] == 90 * 24  # under an hour old counts as an hour, not a near-zero divisor
+    assert new["url"] == "https://youtube.com/shorts/new1" and new["published"].tzinfo is not None
+    assert "UCx" in calls[0]
+
+
+def test_no_feed_means_no_videos():
+    # A channel with no public Short answers 500; no channel id means nothing to fetch.
+    calls, restore = stub_feed(urllib.error.HTTPError("u", 500, "Server Error", {}, None))
+    orig = os.environ.pop("YOUTUBE_CHANNEL_ID", None)
+    try:
+        assert analytics.videos("UCx", now=NOW) == [] and analytics.videos(now=NOW) == [] and len(calls) == 1
+        analytics._feed.clear()
+        analytics.urllib.request.urlopen = lambda url, timeout=None: io.BytesIO(b"<not xml")
+        assert analytics.videos("UCy", now=NOW) == []
+    finally:
+        restore()
+        if orig is not None: os.environ["YOUTUBE_CHANNEL_ID"] = orig
+
+
+def test_summary():
+    calls, restore = stub_feed(FEED)
+    try:
+        s = analytics.summary(analytics.videos("UCx", now=NOW))
+    finally:
+        restore()
+    assert s["count"] == 2 and s["views"] == 2090 and s["avg"] == 1045 and s["best"]["id"] == "new1"
+    assert analytics.summary([]) == {"count": 0, "views": 0, "avg": 0, "best": None}
+
+
+def test_suggest_caches_for_the_day_and_never_caches_errors():
+    orig = (pipeline.JOBS, pipeline.gemini)
+    asked = []
+    reply = json.dumps({"tips": ["Questions in titles win.", "Keep it under 30 s."],
+                        "topics": ["Bell Witch: a voice that cursed a Tennessee farm", "no colon here"]})
+    try:
+        pipeline.JOBS = Path(tempfile.mkdtemp())
+        pipeline.gemini = lambda prompt, json_mode=False: (_ for _ in ()).throw(RuntimeError("Gemini HTTP 429"))
+        failed = analytics.suggest([], "US cryptids")
+        assert failed["tips"] == [] and "429" in failed["error"] and not (pipeline.JOBS / ".suggestions.json").exists()
+        pipeline.gemini = lambda prompt, json_mode=False: asked.append(prompt) or reply
+        vids = [{"id": "a1", "title": "Mothman: omen", "views": 900, "likes": 9, "per_day": 300.0,
+                 "published": datetime.now(timezone.utc) - timedelta(days=3)}]
+        first = analytics.suggest(vids, "US cryptids")
+        assert analytics.suggest(vids, "US cryptids") == first and len(asked) == 1  # second load: from the cache
+        assert first["topics"] == ["Bell Witch: a voice that cursed a Tennessee farm"]  # lines without a name dropped
+        assert "Mothman: omen | 900 views" in asked[0] and "US cryptids" in asked[0]
+        analytics.suggest([], "US cryptids")  # other videos: a new key, so Gemini is asked again
+        assert len(asked) == 2 and "no data yet" in asked[1]
+    finally:
+        pipeline.JOBS, pipeline.gemini = orig
+
+
+if __name__ == "__main__":
+    tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
+    for t in tests:
+        t()
+    print(f"OK {len(tests)} tests")
