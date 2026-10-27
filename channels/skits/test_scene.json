@@ -5,10 +5,10 @@
  "locations": {"kitchen": "small apartment kitchen, tall white fridge on the left, counter with a kettle, window with evening light"},
  "reveal_key": "ringtone",
  "lines": [
-  {"who": "Ben", "say": "Jake. Why is the fridge SCREAMING?", "face": "shocked", "do": "shake", "sfx": "sting", "where": "kitchen", "reveal": false},
-  {"who": "Jake", "say": "No idea. Maybe it's hungry.", "face": "smug", "do": "shrug", "sfx": "", "where": "kitchen", "reveal": false},
-  {"who": "Ben", "say": "Fridges don't get hungry, Jake.", "face": "angry", "do": "point", "sfx": "", "where": "kitchen", "reveal": false},
-  {"who": "Jake", "say": "This one does. Open it.", "face": "laughing", "do": "none", "sfx": "", "where": "kitchen", "reveal": false},
-  {"who": "Mia", "say": "Relax. I swapped your phone ringtone. You're the fridge.", "face": "smug", "do": "point", "sfx": "boing", "where": "kitchen", "reveal": true},
-  {"who": "Jake", "say": "Subscribe, or Mia pranks you next!", "face": "laughing", "do": "fall", "sfx": "", "where": "kitchen", "reveal": false}
+  {"who": "Ben", "say": "Jake. Why is the fridge screaming?", "face": "shocked", "tone": "shout", "do": "shake", "sfx": "sting", "where": "kitchen", "reveal": false},
+  {"who": "Jake", "say": "No idea. Maybe it's hungry.", "face": "smug", "tone": "sarcastic", "do": "shrug", "sfx": "", "where": "kitchen", "reveal": false},
+  {"who": "Ben", "say": "Fridges don't get hungry, Jake.", "face": "angry", "tone": "nervous", "do": "point", "sfx": "", "where": "kitchen", "reveal": false},
+  {"who": "Jake", "say": "This one does. Open it.", "face": "laughing", "tone": "whisper", "do": "none", "sfx": "", "where": "kitchen", "reveal": false},
+  {"who": "Mia", "say": "Relax. I swapped your phone ringtone. You're the fridge.", "face": "smug", "tone": "deadpan", "do": "point", "sfx": "boing", "where": "kitchen", "reveal": true},
+  {"who": "Jake", "say": "Subscribe, or Mia pranks you next!", "face": "laughing", "tone": "excited", "do": "fall", "sfx": "", "where": "kitchen", "reveal": false}
  ]}

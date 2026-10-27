@@ -17,8 +17,8 @@ def good() -> tuple[dict, list[float]]:
             "Relax. I swapped your ringtone.", "Wait. I'm the fridge?", "Subscribe, or Mia pranks YOU next!"]
     faces = ["shocked", "smug", "angry", "laughing", "scared", "shocked", "smug", "scared", "shocked", "angry",
              "scared", "smug", "shocked", "laughing"]
-    lines = [{"who": "Jake" if i % 2 else "Ben", "say": s, "face": f, "do": "none", "sfx": "", "where": "kitchen",
-              "reveal": i == 11} for i, (s, f) in enumerate(zip(says, faces))]
+    lines = [{"who": "Jake" if i % 2 else "Ben", "say": s, "face": f, "tone": "normal", "do": "none", "sfx": "",
+              "where": "kitchen", "reveal": i == 11} for i, (s, f) in enumerate(zip(says, faces))]
     lines[11]["who"] = "Mia"
     sk = {"title": "The fridge that screamed", "description": "", "tags": [], "thumb": "Why Is It Screaming",
           "locations": {"kitchen": "small kitchen"}, "reveal_key": "swapped ringtone", "lines": lines}
@@ -36,10 +36,10 @@ def test_parse_fills_defaults():
            {"who": "Mia", "say": "Bye.", "face": "smug", "do": "point", "sfx": "bonk", "where": "hall", "reveal": true}]}
 ```"""
     sk = skit.parse_skit(raw, CAST)
-    assert sk["lines"][0] == {"who": "Jake", "say": "Hi.", "face": "neutral", "do": "none", "sfx": "", "where": "kitchen",
-                              "reveal": False}
-    assert sk["lines"][1] == {"who": "Mia", "say": "Bye.", "face": "smug", "do": "point", "sfx": "bonk", "where": "hall",
-                              "reveal": True}
+    assert sk["lines"][0] == {"who": "Jake", "say": "Hi.", "face": "neutral", "tone": "normal", "do": "none",
+                              "sfx": "", "where": "kitchen", "reveal": False}
+    assert sk["lines"][1] == {"who": "Mia", "say": "Bye.", "face": "smug", "tone": "normal", "do": "point",
+                              "sfx": "bonk", "where": "hall", "reveal": True}
     assert sk["title"] == "T" and sk["description"] == "" and sk["tags"] == [] and sk["thumb"] == ""
     bare = skit.parse_skit('{"title": "T", "lines": [{"who": "Ben", "say": "Hm."}]}', CAST)  # no locations at all
     assert bare["locations"] == {} and bare["lines"][0]["where"] == "" and bare["reveal_key"] == ""
@@ -125,13 +125,60 @@ def test_write_skit_uses_gemini():
 
 def test_test_scene_loads():
     jake, voice = CAST["Jake"]
-    assert voice == "michael" and jake.accessory == "cap" and jake.color == (0xD9 / 255, 0x47 / 255, 0x3B / 255)
+    assert voice == "channels/skits/voices/jake.wav" and jake.accessory == "cap"
+    assert jake.color == (0xD9 / 255, 0x47 / 255, 0x3B / 255)
     assert list(CAST) == ["Jake", "Ben", "Mia", "Mr. Grumble"]
     sk = skit.parse_skit((ROOT / "channels" / "skits" / "test_scene.json").read_text(encoding="utf-8"), CAST)
     assert len(sk["lines"]) == 6 and list(sk["locations"]) == ["kitchen"] and sk["reveal_key"] == "ringtone"
     assert [l["reveal"] for l in sk["lines"]] == [False] * 4 + [True, False]
     assert sk["lines"][0]["sfx"] == "sting" and sk["lines"][4]["sfx"] == "boing"
     assert skit.skit_checks(sk)[0][0]  # its cold open passes
+
+
+def test_parse_keeps_known_tones():
+    raw = json.dumps({"title": "T", "lines": [{"who": "Ben", "say": "a", "tone": "shout"},
+                                              {"who": "Ben", "say": "b", "tone": "mumbling"},
+                                              {"who": "Ben", "say": "c", "tone": 5}, {"who": "Ben", "say": "d"}]})
+    assert [l["tone"] for l in skit.parse_skit(raw, CAST)["lines"]] == ["shout", "normal", "normal", "normal"]
+    assert skit.TONES == ("normal", "excited", "shout", "whisper", "sarcastic", "nervous", "deadpan")
+
+
+def test_prompt_asks_for_tone_and_no_capitals():
+    prompt = skit._prompt("a prank", CAST, "")
+    assert '"tone"' in prompt and all(t in prompt for t in skit.TONES)
+    assert "capital" in prompt and "SCREAMING" not in prompt and "YOU" not in prompt  # the voice spells caps out
+
+
+def test_suggest_skit_topics():
+    asked = []
+    reply = ["The screaming fridge: Jake hides a speaker in the fridge", "no colon here",
+             "THE SOCK THIEF: Ben's socks vanish one by one", "Fake spider: Mia plants a rubber spider",
+             "fake spider: the same name again", ": no name", "Desk swap: Jake moves Ben's desk an inch a day",
+             "Too long: " + "x" * 100, 7, "Bubble wrap: the hallway floor crackles", "Extra: one more"]
+    orig = pipeline.gemini
+    try:
+        pipeline.gemini = lambda prompt, json_mode=False: asked.append((prompt, json_mode)) or (
+            "```json\n" + json.dumps(reply) + "\n```")
+        got = skit.suggest_skit_topics(["The sock thief: socks vanish"], n=4, niche="office pranks")
+        assert got == ["The screaming fridge: Jake hides a speaker in the fridge",
+                       "Fake spider: Mia plants a rubber spider", "Desk swap: Jake moves Ben's desk an inch a day",
+                       "Bubble wrap: the hallway floor crackles"]
+        prompt, json_mode = asked[0]
+        assert json_mode and "office pranks" in prompt and "- The sock thief: socks vanish" in prompt
+        assert all(name in prompt for name in CAST)
+        skit.suggest_skit_topics([])
+        assert skit.DEFAULT_NICHE in asked[1][0] and "- (none)" in asked[1][0]
+    finally:
+        pipeline.gemini = orig
+
+
+def test_test_scene_has_tones_and_cast_has_clips():
+    sk = skit.parse_skit((ROOT / "channels" / "skits" / "test_scene.json").read_text(encoding="utf-8"), CAST)
+    assert [l["tone"] for l in sk["lines"]][:2] == ["shout", "sarcastic"]
+    assert not any(w.isupper() and len(w) > 1 for l in sk["lines"] for w in l["say"].split())
+    for name, (_, voice) in CAST.items():
+        clip = ROOT / voice
+        assert clip.suffix == ".wav" and 6 <= pipeline.wav_seconds(clip) <= 10, (name, voice)
 
 
 if __name__ == "__main__":

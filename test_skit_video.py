@@ -53,6 +53,32 @@ def test_every_voice_equally_loud():
     assert not sv.level(np.zeros(100)).any()  # silence stays silent, no division by zero
 
 
+def test_level_follows_tone():
+    x = 0.3 * np.sin(2 * np.pi * 220 * np.arange(24000) / 24000)
+    rms = lambda y: float(np.sqrt(np.mean(y ** 2)))
+    normal = rms(sv.level(x))
+    assert abs(rms(sv.level(x, "shout")) / normal - 10 ** (3 / 20)) < 0.01
+    assert abs(rms(sv.level(x, "whisper")) / normal - 10 ** (-6 / 20)) < 0.01
+    assert rms(sv.level(x, "sarcastic")) == rms(sv.level(x, "nope")) == normal
+
+
+def test_mix_uses_each_lines_tone():
+    d = Path(tempfile.mkdtemp())
+    skit = {"lines": [dict(line("Ben", "a"), tone="normal"), dict(line("Jake", "b"), tone="whisper"),
+                      dict(line("Mia", "c"), tone="shout")]}
+    wavs = [wav(d / f"{n}.wav", (1.0, 0.4)) for n in range(3)]
+    times = sv.spans([1.0] * 3)
+    music, sound = sv._music, sv.sfx.sound
+    try:
+        sv._music = lambda seconds, seed: np.zeros(int(seconds * sv.RATE), np.float32)
+        sv.sfx.sound = lambda name: np.zeros(0, np.float32)
+        out = sv._mix(skit, wavs, times, "seed")
+    finally:
+        sv._music, sv.sfx.sound = music, sound
+    rms = [float(np.sqrt(np.mean(out[int((a + 0.1) * sv.RATE):int((b - 0.1) * sv.RATE)] ** 2))) for a, b in times]
+    assert abs(rms[1] / rms[0] - 10 ** (-6 / 20)) < 0.02 and abs(rms[2] / rms[0] - 10 ** (3 / 20)) < 0.02, rms
+
+
 def test_shot_plan():
     skit = {"lines": [line("Ben", "Why is it screaming?", "shocked", "shake"), line("Jake", "Whoa!", do="fall"),
                       line("Mia", "It was me.", "smug", reveal=True)]}
