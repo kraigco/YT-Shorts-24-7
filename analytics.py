@@ -14,6 +14,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
 
+import channels
 import pipeline as p
 
 # The channel feed fails (HTTP 500) for a channel with only Shorts; its Shorts playlist (UUSH + the id after "UC")
@@ -27,9 +28,9 @@ TRIES = 6  # attempts per feed: at 1 in 3, six misses in a row is under 1 in 10
 _feed: dict[str, tuple[float, bytes | None]] = {}  # channel id -> (fetched at, feed body or None)
 
 
-def configured_channel() -> str:
-    """YOUTUBE_CHANNEL_ID from .env, read at call time."""
-    return os.environ.get("YOUTUBE_CHANNEL_ID", "").strip()
+def configured_channel(key: str = channels.DEFAULT) -> str:
+    """That channel's YouTube id from .env (YOUTUBE_CHANNEL_ID for Lantern Tales), read at call time."""
+    return os.environ.get(channels.get(key).id_env, "").strip()
 
 
 _refreshing: set[str] = set()  # channels being fetched in the background for the home page
@@ -207,14 +208,15 @@ Return only JSON shaped like:
 {{"tips": ["..."], "topics": ["Name: one-line hook"]}}"""
 
 
-def suggest(vids: list[dict], niche: str) -> dict:
-    """Gemini's tips on what's working and 5 next topics (topics.txt lines), cached for the day in
-    JOBS/.suggestions.json so reloading the page spends no quota. A Gemini error returns it, uncached."""
-    key = f"{date.today():%Y-%m-%d}|" + ",".join(v["id"] for v in vids)
-    cache = p.JOBS / ".suggestions.json"
+def suggest(vids: list[dict], niche: str, key: str = channels.DEFAULT) -> dict:
+    """Gemini's tips on what's working and 5 next topics (topics.txt lines) for that channel, cached for the day in
+    its suggestions file (JOBS/.suggestions.json for Lantern Tales) so reloading the page spends no quota. A Gemini
+    error returns it, uncached."""
+    stamp = f"{date.today():%Y-%m-%d}|" + ",".join(v["id"] for v in vids)
+    cache = channels.suggestions_file(channels.get(key))
     try:
         saved = json.loads(cache.read_text(encoding="utf-8"))
-        if saved["key"] == key:
+        if saved["key"] == stamp:
             return saved["result"]
     except (OSError, ValueError, KeyError, TypeError):
         pass
@@ -235,5 +237,5 @@ def suggest(vids: list[dict], niche: str) -> dict:
         return {"tips": [], "topics": [], "error": str(e)}
     result = {"tips": tips, "topics": topics}
     p.JOBS.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps({"key": key, "result": result}), encoding="utf-8")
+    cache.write_text(json.dumps({"key": stamp, "result": result}), encoding="utf-8")
     return result

@@ -1,0 +1,95 @@
+import json, tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import pipeline
+import uploader
+
+
+class FakeYouTube:
+    """The YouTube client, stubbed: records each insert and thumbnail call, never touches the network."""
+    def __init__(self):
+        self.inserted, self.thumbs = [], []
+
+    def videos(self):
+        return self
+
+    def thumbnails(self):
+        return self
+
+    def insert(self, part, body, media_body):
+        self.inserted.append((part, body, media_body))
+        return self
+
+    def next_chunk(self):
+        return None, {"id": "vid1"}
+
+    def set(self, videoId, media_body):
+        self.thumbs.append((videoId, media_body))
+        return self
+
+    def execute(self):
+        return {}
+
+
+def stub_youtube():
+    """Credentials, build and MediaFileUpload swapped for fakes; returns the token paths read, the client, restore."""
+    tokens, yt = [], FakeYouTube()
+    creds = type("Creds", (), {"refresh": lambda self, request: None})()
+    orig = (uploader.Credentials, uploader.build, uploader.MediaFileUpload)
+    read = lambda path, scopes: tokens.append(Path(path)) or creds
+    uploader.Credentials = SimpleNamespace(from_authorized_user_file=read)
+    uploader.build = lambda *a, **kw: yt
+    uploader.MediaFileUpload = lambda path, **kw: ("media", Path(path).name, kw.get("mimetype"))
+    def restore():
+        uploader.Credentials, uploader.build, uploader.MediaFileUpload = orig
+    return tokens, yt, restore
+
+
+def test_skit_upload_uses_skit_token_and_comedy():
+    job = Path(tempfile.mkdtemp())
+    (job / "channel.txt").write_text("skits", encoding="utf-8")
+    sk = {"title": "The fridge <that> screamed", "description": "Ben never saw it.", "tags": ["#prank", "roommates"],
+          "lines": []}
+    (job / "skit.json").write_text(json.dumps(sk), encoding="utf-8")
+    (job / "thumbnail.jpg").write_bytes(b"jpg")
+    tokens, yt, restore = stub_youtube()
+    try:
+        url = uploader.upload(job)
+    finally:
+        restore()
+    assert tokens == [pipeline.ROOT / "channels" / "skits" / "youtube_token.json"]
+    (part, body, media), = yt.inserted
+    assert body["snippet"] == {"title": "The fridge that screamed",
+                               "description": "The fridge that screamed\n\nBen never saw it.\n\n#prank #roommates",
+                               "tags": ["prank", "roommates"], "categoryId": "23"}  # Comedy
+    assert body["status"]["selfDeclaredMadeForKids"] is False and body["status"]["privacyStatus"] == "public"
+    assert media == ("media", "video.mp4", "video/mp4")
+    assert yt.thumbs == [("vid1", ("media", "thumbnail.jpg", "image/jpeg"))]  # the code-drawn thumbnail
+    assert url == "https://youtube.com/shorts/vid1" == (job / "youtube.txt").read_text(encoding="utf-8")
+
+
+def test_lantern_upload_unchanged():
+    job = Path(tempfile.mkdtemp())  # no channel.txt: a Lantern job, as every job before the switch
+    (job / "scenes.json").write_text(json.dumps({"title": " Mothman: the bridge omen ", "hashtags": ["#mothman", "wv "],
+                                                 "description": "Seen at Point Pleasant.\nFormat: POV", "scenes": []}),
+                                     encoding="utf-8")
+    tokens, yt, restore = stub_youtube()
+    try:
+        uploader.upload(job)
+    finally:
+        restore()
+    assert tokens == [pipeline.ROOT / "youtube_token.json"]
+    assert yt.inserted == [("snippet,status", {
+        "snippet": {"title": "Mothman: the bridge omen", "description": "Seen at Point Pleasant.\nFormat: POV",
+                    "tags": ["mothman", "wv"], "categoryId": "24"},
+        "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False, "containsSyntheticMedia": True}},
+        ("media", "video.mp4", "video/mp4"))]
+    assert yt.thumbs == []  # no thumbnail.jpg: none set
+
+
+if __name__ == "__main__":
+    tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
+    for t in tests:
+        t()
+    print(f"OK {len(tests)} tests")
