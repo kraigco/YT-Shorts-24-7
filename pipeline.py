@@ -76,9 +76,10 @@ def slugify(text: str) -> str:
     return slug or "untitled"
 
 
-def new_job(topic: str, today: date | None = None, status: str | None = "drafted") -> Path:
+def new_job(topic: str, today: date | None = None, status: str | None = "drafted", channel: str = "lantern") -> Path:
     """status None leaves the folder invisible to the dashboard until the caller sets one. A topic's
-    "[76% viral]" suffix is kept in viral.txt for the dashboard, out of the topic the script is written from."""
+    "[76% viral]" suffix is kept in viral.txt for the dashboard, out of the topic the script is written from.
+    Another channel than Lantern Tales is named in channel.txt (channels.py); Lantern jobs have none, as before."""
     score = VIRAL.search(topic)
     topic = topic[:score.start()] if score else topic
     base = JOBS / f"{(today or date.today()):%Y-%m-%d}-{slugify(topic)}"
@@ -88,6 +89,8 @@ def new_job(topic: str, today: date | None = None, status: str | None = "drafted
         job = base.with_name(f"{base.name}-{n}")
     job.mkdir(parents=True)
     (job / "topic.txt").write_text(topic, encoding="utf-8")
+    if channel != "lantern":
+        (job / "channel.txt").write_text(channel, encoding="utf-8")
     if score:
         (job / "viral.txt").write_text(score[1], encoding="utf-8")
     if status:
@@ -1213,7 +1216,12 @@ def rework_script(job: Path) -> str:
 def caption(job: Path) -> str:
     """The post's whole description: text, hashtags and credits, in one block to paste. One typed on the video page
     is used exactly as typed. Jobs from before captions existed use the title. The last line is always
-    "Format: <label>", so analytics can read each Short's format back from YouTube's public feed."""
+    "Format: <label>", so analytics can read each Short's format back from YouTube's public feed. A Roommate Wars skit
+    gets its own caption, with no format line."""
+    from channels import job_channel  # not at the top: channels imports this module
+    if job_channel(job).kind == "skit":
+        import skit
+        return skit.caption(job)
     data = _scenes(job)
     if data.get("description"):
         text = data["description"]

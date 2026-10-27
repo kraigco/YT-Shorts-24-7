@@ -17,6 +17,21 @@ DEFAULT_NICHE = "harmless, relatable pranks between roommates, coworkers, classm
 FILLER = {"the", "and", "his", "her", "its", "was", "you", "your", "with", "from", "that", "this", "their", "who"}
 
 
+def load(job: Path) -> dict:
+    """The job's skit, as runner saved it after parse_skit."""
+    return json.loads((job / "skit.json").read_text(encoding="utf-8"))
+
+
+def caption(job: Path) -> str:
+    """The post's description, in one block to paste: title, description and hashtags. Unlike Lantern's, no
+    "Format:" line, since skits aren't in Lantern's story-format test. Saved as caption.txt for the dashboard."""
+    data = load(job)
+    text = "\n\n".join(part for part in (data["title"].strip(), data.get("description", "").strip(),
+                                         pipeline.hashtags(data.get("tags", []))) if part)
+    (job / "caption.txt").write_text(text, encoding="utf-8")
+    return text
+
+
 class Member(tuple):
     """A cast member as load_cast gives it, (character, voice id); .role is its cast.json role, for the prompt."""
     role = ""
