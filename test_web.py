@@ -1193,6 +1193,135 @@ def test_pick_delete_regenerate():
         assert not posted.exists() and not clip.exists() and active.exists() and gone.exists()
 
 
+@contextmanager
+def skits_folder():
+    """Roommate Wars' topics, niche and token in a temp dir, never the repo's channels/skits."""
+    import channels, dataclasses
+    d, orig = Path(tempfile.mkdtemp()), channels.CHANNELS["skits"]
+    channels.CHANNELS["skits"] = dataclasses.replace(orig, folder=d)
+    try:
+        yield d
+    finally:
+        channels.CHANNELS["skits"] = orig
+
+
+SKITS = "channel=skits"
+
+
+def test_channel_cookie_switches_home():
+    with dashboard() as (call, started, port), skits_folder():
+        new_job("The Mothman")
+        new_job("The fridge prank", channel="skits")
+        home = call("GET", "/")[1].decode()  # no cookie: Lantern Tales
+        assert "The Mothman" in home and "The fridge prank" not in home
+        assert 'aria-current="true">Lantern Tales<' in home and ">Roommate Wars<" in home
+        resp, _ = call("POST", "/channel", {"key": "skits"})
+        cookie = resp.getheader("Set-Cookie")
+        assert resp.status == 303 and resp.getheader("Location") == "/"
+        assert cookie.startswith("channel=skits; Path=/") and "HttpOnly" in cookie and "SameSite=Lax" in cookie
+        assert "Secure" not in cookie  # this PC over plain http
+        home = call("GET", "/", Cookie=SKITS)[1].decode()
+        assert "The fridge prank" in home and "The Mothman" not in home
+        assert 'aria-current="true">Roommate Wars<' in home and 'aria-current="true">Lantern Tales<' not in home
+        public = "my-pc.tail1234.ts.net"
+        with env(PUBLIC_HOST=public):  # over the Funnel link the cookie is HTTPS-only, like the session's
+            resp, _ = call("POST", "/channel", {"key": "lantern"}, Host=public)
+            assert "Secure" in resp.getheader("Set-Cookie")
+
+
+def test_unknown_channel_key_ignored():
+    with dashboard() as (call, started, port):
+        new_job("The Mothman")
+        for key in ("cooking", "", "skits; Path=/evil"):
+            resp, _ = call("POST", "/channel", {"key": key})
+            assert resp.status == 303 and resp.getheader("Location") == "/" and not resp.getheader("Set-Cookie"), key
+        home = call("GET", "/", Cookie="channel=cooking")[1].decode()  # a stale or forged cookie: Lantern Tales
+        assert "The Mothman" in home and 'aria-current="true">Lantern Tales<' in home
+
+
+def test_new_story_tags_selected_channel():
+    with dashboard() as (call, started, port), skits_folder():
+        call("POST", "/new", {"topic": "The fridge prank"}, Cookie=SKITS)
+        [skit_job] = runner.jobs()
+        assert (skit_job / "channel.txt").read_text(encoding="utf-8") == "skits"
+        assert started == [(runner.advance, skit_job)]
+        call("POST", "/new", {"topic": "The Mothman"})
+        [lantern_job] = [j for j in runner.jobs() if j != skit_job]
+        assert not (lantern_job / "channel.txt").exists()
+        set_status(skit_job, "rejected")
+        call("POST", "/jobs", {"do": "regen", f"job:{skit_job.name}": "1"}, Cookie=SKITS)
+        [again] = [j for j in runner.jobs() if j not in (skit_job, lantern_job)]
+        assert (again / "channel.txt").read_text(encoding="utf-8") == "skits"  # Regenerate keeps the channel
+
+
+def test_up_next_per_channel():
+    with dashboard() as (call, started, port), skits_folder() as d:
+        runner.TOPICS.write_text("Lantern topic\n", encoding="utf-8")
+        (d / "topics.txt").write_text("Skit one\nSkit two\nSkit three\n", encoding="utf-8")
+        home = call("GET", "/", Cookie=SKITS)[1].decode()
+        assert "Skit one" in home and "Lantern topic" not in home
+        assert "Suggest 5 topics" in home and 'formaction="/find"' not in home  # Find best: Lantern's Wikipedia
+        resp, _ = call("POST", "/topics/remove", {"version": version(home.encode()), "n": "1"}, Cookie=SKITS)
+        assert (d / "topics.txt").read_text(encoding="utf-8") == "Skit one\nSkit three\n"
+        assert runner.TOPICS.read_text(encoding="utf-8") == "Lantern topic\n"
+        home = call("GET", "/", Cookie=SKITS)[1].decode()
+        call("POST", "/topics/start", {"version": version(home.encode())}, Cookie=SKITS)
+        [job] = runner.jobs()
+        assert (job / "topic.txt").read_text(encoding="utf-8") == "Skit one"
+        assert (job / "channel.txt").read_text(encoding="utf-8") == "skits"
+        assert (d / "topics.txt").read_text(encoding="utf-8") == "Skit three\n" and started == [(runner.advance, job)]
+        call("POST", "/find", {"topic": ""}, Cookie=SKITS)
+        assert len(started) == 1 and not runner.SUGGESTING.is_set()
+        home = call("GET", "/", Cookie=SKITS)[1].decode()
+        try:
+            call("POST", "/topics/suggest", {"version": version(home.encode())}, Cookie=SKITS)
+            assert started[-1] == (runner._suggest, "", "skits")
+        finally:
+            runner.SUGGESTING.clear()  # the stubbed start never runs _suggest, which would clear it
+        call("POST", "/niche", {"niche": "office pranks"}, Cookie=SKITS)
+        assert (d / "niche.txt").read_text(encoding="utf-8") == "office pranks" and not runner.NICHE.exists()
+        assert ">office pranks</textarea>" in call("GET", "/", Cookie=SKITS)[1].decode()
+        lantern = call("GET", "/")[1].decode()
+        assert "Lantern topic" in lantern and "Skit three" not in lantern and "Suggest 5 topics" in lantern
+        assert ">office pranks</textarea>" not in lantern
+
+
+def test_skit_page_shows_lines_and_checks():
+    import skit
+    scene = pipeline.ROOT / "channels" / "skits" / "test_scene.json"
+    with dashboard() as (call, started, port), skits_folder() as d:
+        job = new_job("The fridge prank", channel="skits")
+        data = json.loads(scene.read_text(encoding="utf-8"))
+        data["lines"][1]["tone"] = "deadpan"
+        (job / "skit.json").write_text(json.dumps(data), encoding="utf-8")
+        (job / "video.mp4").write_bytes(b"v")
+        (job / "thumbnail.jpg").write_bytes(b"jpg")
+        set_status(job, "rendered")
+        page = call("GET", f"/job/{job.name}")[1].decode()
+        assert "<b>Ben:</b> Jake. Why is the fridge SCREAMING?" in page and "shocked · shake" in page
+        assert "deadpan" in page
+        results = skit.skit_checks(data)
+        assert len(results) == 5 and not all(ok for ok, _ in results)  # the test scene is too short to pass
+        for ok, msg in results:
+            assert web.esc(msg) in page, msg
+        assert f'action="/job/{job.name}/rework_skit"' in page and "Rework script" in page
+        assert f'src="/files/{job.name}/video.mp4"' in page and f'src="/files/{job.name}/thumbnail.jpg' in page
+        assert f'href="/job/{job.name}/assets.zip"' in page and "Can't show this step" not in page
+        assert "He thought the fridge was screaming" in page  # the title, to copy
+        assert f'action="/job/{job.name}/youtube"' not in page and "--channel skits" in page  # not connected yet
+        (d / "youtube_token.json").write_text("{}", encoding="utf-8")
+        page = call("GET", f"/job/{job.name}")[1].decode()
+        assert f'action="/job/{job.name}/youtube"' in page
+        call("POST", f"/job/{job.name}/youtube", {})
+        assert started == [(runner.upload_youtube, job)]
+        call("POST", f"/job/{job.name}/rework_skit", {})
+        assert started[-1] == (runner.rework_skit, job)
+        lantern = new_job("The Mothman")
+        set_status(lantern, "rendered")
+        call("POST", f"/job/{lantern.name}/rework_skit", {})  # never on a Lantern story
+        assert started[-1] == (runner.rework_skit, job) and len(started) == 2
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:
