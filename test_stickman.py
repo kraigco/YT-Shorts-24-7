@@ -1,0 +1,53 @@
+"""Plain-assert tests for stickman.py: run `.venv\\Scripts\\python test_stickman.py`."""
+import numpy as np
+
+from stickman import ACCESSORIES, ACTIONS, FACES, Character, Pose, snapshot
+
+C = Character("Jake", "cap", (0.85, 0.28, 0.23))
+
+
+def test_same_pose_same_pixels():
+    a = snapshot(C, Pose(face="angry", action="jump", t=0.3, mouth=2))
+    b = snapshot(C, Pose(face="angry", action="jump", t=0.3, mouth=2))
+    assert a == b and len(a) == 400 * 800 * 4
+
+
+def test_unknown_face_and_action_fall_back():
+    assert snapshot(C, Pose(face="furious")) == snapshot(C, Pose())
+    assert snapshot(C, Pose(action="moonwalk")) == snapshot(C, Pose())
+
+
+def test_every_face_and_action_shows():
+    base = snapshot(C, Pose())
+    for f in FACES[1:]:
+        assert snapshot(C, Pose(face=f)) != base, f
+    for a in ACTIONS[1:]:
+        assert snapshot(C, Pose(action=a, t=0.3)) != base, a
+
+
+def dark_in_head(b: bytes) -> int:
+    px = np.frombuffer(b, np.uint8).reshape(800, 400, 4)[40:270, 85:315]  # head box; ARGB32 is B, G, R, A in memory
+    return int(((px[..., 3] > 200) & (px[..., 2] < 80)).sum())
+
+
+def test_open_mouth_shows_more_dark():
+    for f in FACES:
+        assert dark_in_head(snapshot(C, Pose(face=f, mouth=2))) > dark_in_head(snapshot(C, Pose(face=f, mouth=0))), f
+
+
+def test_blink_and_facing_change_pixels():
+    base = snapshot(C, Pose())
+    assert snapshot(C, Pose(blink=True)) != base
+    assert snapshot(C, Pose(facing=-1)) != base
+
+
+def test_accessories_differ():
+    shots = [snapshot(Character("X", a, (0.2, 0.5, 0.85)), Pose()) for a in (*ACCESSORIES, "none")]
+    assert len(set(shots)) == len(shots)
+
+
+if __name__ == "__main__":
+    tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
+    for t in tests:
+        t()
+    print(f"OK {len(tests)} tests")
