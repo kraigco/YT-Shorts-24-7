@@ -462,6 +462,10 @@ MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|a
 WEAK_HOOK = re.compile(r"(?:(?:in|on|by|during|since|back in) (?:the \w+ of )?(?:" + MONTH + r"|\d{4}|the \d{4}s)|"
                        + MONTH + r"|\d{4}[,:]|(?:what|who)(?:'s|’s| is| was| are| were)\b|have you ever|imagine\b|"
                        r"watch out|lock your doors|stop scrolling|you won['’]t believe)", re.IGNORECASE)
+# A hook that gives the answer away ("The Dover Demon was just a moose calf."): nothing is left to stay for, and a
+# theory said as fact.
+GIVEAWAY = re.compile(r"\b(?:was|were|is|are) (?:just|actually|really|only|simply|nothing but)\b|\bturned out\b|"
+                      r"\bthe (?:truth|answer|explanation)\b", re.IGNORECASE)
 
 
 # No sentence ends at an initial or a short abbreviation: "U.S.", "Mt.", "St.", "Dr.", "John F.", "Sept.".
@@ -488,11 +492,20 @@ story's Wikipedia article.
 ---
 {brief}
 ---
-Fact-check the script against that article before it is voiced. Check every factual claim: numbers and counts,
-names, dates, places, who concluded or said what, and how certain they were. Each claim the article doesn't support
-is corrected to what the article says, hedged ("legend says", "witnesses reported", "one investigator suggested") or
-cut. Change nothing else: keep its wording, its length, the hook, the clues, the reveal, the take, the subscribe
-line and every rule of the brief.
+Review the script as a strict editor before it is voiced, against that article and the brief:
+1. Facts: every claim (numbers and counts, names, ages, dates, places, who said or concluded what) is exactly what
+   the article says. Words that change the meaning are corrected ("the exact same figure" where the article says
+   "something similar").
+2. Certainty: what the article gives as a suggestion, explanation, theory or claim stays one ("some proposed", "one
+   skeptic suggested", "may have been", "witnesses reported"). Never "was just", "was actually", "turned out to be"
+   or "the truth is" for anything the article doesn't state as proven.
+3. Curiosity: the hook opens a question and gives nothing away: no answer, explanation or reveal in the hook or the
+   first half. The reveal comes last, before the take.
+4. Consistency: no two lines contradict each other (one explanation told as the answer, another one later).
+5. The take is a sincere opinion about this story, never a joke at its or the witnesses' expense.
+Fix each problem with the smallest change: a corrected, hedged or cut claim, or a new hook (7 words or fewer, about
+the creature, opening the question the reveal answers). Change nothing else: keep the wording, the length, the
+clues, the reveal, the subscribe line and every rule of the brief.
 Return only JSON shaped like: {{"problems": [{{"claim": "the script's exact words", "fix": "what the article
 says"}}], "script": "the whole checked script"}}, with "problems": [] when every claim holds.
 
@@ -532,7 +545,7 @@ def script_fits(script: str) -> bool:
     """60-75 words, a hook of 7 words or fewer that isn't a weak opener, and a subscribe line that ends it."""
     hook = split_sentences(script)[0]
     return (60 <= len(script.split()) <= 75 and len(hook.split()) <= 7 and not WEAK_HOOK.match(hook)
-            and asks_to_subscribe(script))
+            and not GIVEAWAY.search(hook) and asks_to_subscribe(script))
 
 
 def fitting_script(prompt: str, tries: int = 3) -> str:
@@ -1245,7 +1258,8 @@ def viral_checks(job: Path) -> list[tuple[bool, str]]:
                          + (rf"|^(?:the )?{re.escape(nm)} (?:is|was) an?\b" if nm else ""), re.IGNORECASE)
     first_half = [s for i, s in enumerate(sentences) if len(" ".join(sentences[:i]).split()) < n / 2]
     quick = ((heard or len(hook) <= 7) and hook_s <= 3 and not WEAK_HOOK.match(sentences[0])
-             and not any(defines.search(s) for s in first_half))  # a definition answers the hook's question at once
+             and not GIVEAWAY.search(sentences[0])  # an answer in the hook, or a definition, ends the question at once
+             and not any(defines.search(s) for s in first_half))
     asks = asks_to_subscribe(text)
     titles = title_checks(data["title"])
     flags = ad_flags(" ".join([data["title"], data.get("caption", ""), text]))

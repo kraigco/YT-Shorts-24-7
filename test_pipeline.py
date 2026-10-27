@@ -162,7 +162,7 @@ def test_rework_fixes_only_what_failed():
             pipeline.gemini = lambda prompt, json_mode=False: prompts.append(prompt) or f" {FITS} "
             assert rework_script(job) == FITS and len(prompts) == 3  # it fits: no retry; then the fact check
             assert (job / "source.txt").read_text(encoding="utf-8") == "Mothman article."  # kept for the remake
-            assert "Fact-check" in prompts[2] and "Mothman article." in prompts[2] and FITS in prompts[2]
+            assert "strict editor" in prompts[2] and "Mothman article." in prompts[2] and FITS in prompts[2]
             (job / "source.txt").write_text("", encoding="utf-8")  # looked, none: no article, no fact check
             assert rework_script(job) == FITS and len(prompts) == 4 and "Mothman article." not in prompts[3]
         finally:
@@ -1302,6 +1302,7 @@ def test_script_fits_and_retries():
                 FITS.replace(hook, "Mt. St. Helens miners fought off nine-foot ape-men one July night."),
                 FITS.replace(hook, "What is the Flannan Isles mystery?"), FITS.replace(hook, "In 1900, keepers vanished."),
                 FITS.replace(hook, "On Sept. 12 three keepers vanished."),
+                FITS.replace(hook, "The keepers were just swept away."),  # the answer in the hook: nothing to stay for
                 FITS.replace(end, "Follow for more lighthouse mysteries."), FITS.replace(end, "Subscribe for part 2.")):
         assert not script_fits(bad), bad
     for good in (FITS.replace(hook, "Maybe 7 feet tall, it hissed."),  # "Maybe 7", "Marked 3": no dates
@@ -1341,7 +1342,7 @@ def test_script_is_grounded_in_its_article():
         assert seen[0].get_header("User-agent")
         assert pipeline.write_script("Dover Demon: eyes on a stone wall") == FITS  # the fact check's bad JSON: kept
         assert "Wikipedia article: state as fact only what it gives" in seen[-2] and "Bill Bartlett saw it." in seen[-2]
-        assert "Fact-check" in seen[-1]
+        assert "strict editor" in seen[-1]
         reply["query"]["pages"] = {"5": {"title": "Champ", "extract": "Champ or The Champ may refer to: a mascot",
                                          "pageprops": {"disambiguation": ""}}}
         assert pipeline.source_text("Champ: the Lake Champlain monster") == ""  # a list of other pages, no story
@@ -1387,7 +1388,7 @@ def test_script_is_fact_checked():
         assert script_fits(made) and script_fits(checked) and not script_fits(long)
         stub(made, found(checked))
         assert pipeline.write_script("Flatwoods Monster: a giant", "facts", article) == checked and len(seen) == 2
-        assert "Fact-check" in seen[1] and article in seen[1] and made in seen[1]
+        assert "strict editor" in seen[1] and article in seen[1] and made in seen[1]
         for broken in (QuotaError("quota"), RuntimeError("down"), "not json", '{"problems": [], "script": ""}'):
             stub(made, broken)
             assert pipeline.write_script("Flatwoods Monster", "facts", article) == made, broken  # never blocks
