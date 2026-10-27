@@ -1,8 +1,8 @@
 """Original ambient background music for story narration, one mood per story. Every note is synthesized from a seed,
 nothing is sampled, so Content ID has nothing to match and you own the output.
 
-Usage: python tools/music.py [--count 4] [--seconds 75] [--out mpt_home/storage/bgm]
-Writes <out>/<mood>_<NN>.mp3 for every mood in MOODS, using seed NN.
+Usage: python tools/music.py [--mood comedy] [--count 4] [--seconds 75] [--out mpt_home/storage/bgm]
+Writes <out>/<mood>_<NN>.mp3 for every mood in MOODS (or just --mood), using seed NN.
 """
 import argparse
 import subprocess
@@ -14,7 +14,7 @@ import scipy.io.wavfile
 from scipy.signal import butter, fftconvolve, lfilter, sosfilt, sosfiltfilt
 
 SR = 44100
-MOODS = ("eerie", "mystery", "tense", "sad", "wonder")
+MOODS = ("eerie", "mystery", "tense", "sad", "wonder", "comedy")  # append new moods: the index seeds each mood
 MINOR = (0, 2, 3, 5, 7, 8, 10)
 MAJOR = (0, 2, 4, 5, 7, 9, 11)
 LYDIAN = (0, 2, 4, 6, 7, 9, 11)
@@ -27,6 +27,8 @@ OSTINATI = ((0,) * 8, (0, 0, 12, 0, 0, 0, 12, 0), (0, 0, 0, 1, 0, 0, 0, 1), (0, 
 MOVES = ((0, 0, 1, 0), (0, -1, 0, 1), (0, 3, 1, 0), (0, 0, -2, -1))  # ostinato root per 4-bar phrase
 CREEPS = ((0, 7), (0, 6), (0, 3))  # intervals in the endlessly rising pad
 PENTA = (0, 3, 5, 7, 10, 12, 15, 17, 19)  # minor pentatonic over 1.5 octaves
+MAJOR_PENTA = (0, 2, 4, 7, 9, 12, 14, 16, 19)
+BASSLINES = ((0, 7, 0, 7), (0, 7, 12, 7), (0, 4, 7, 4), (0, 12, 7, 12))  # staccato bass per bar, over the root
 TN = 1 << 14  # wavetable length
 
 
@@ -263,7 +265,47 @@ def _wonder(rng, n: int) -> np.ndarray:
     return reverb(mix, rng, 6.0, 0.55, bright=0.3)
 
 
-COMPOSERS = {"eerie": _eerie, "mystery": _mystery, "tense": _tense, "sad": _sad, "wonder": _wonder}
+def _comedy(rng, n: int) -> np.ndarray:
+    """Bouncy oom-pah: staccato bass on the beats, chord stabs on the offbeats, a swung marimba-like tune on top."""
+    key = int(rng.integers(48, 56))  # C3..G3
+    beat = 60 / rng.uniform(112, 128)
+    prog = BRIGHT_PROGS[rng.integers(len(BRIGHT_PROGS))]
+    line, walk = BASSLINES[rng.integers(len(BASSLINES))], rng.random() < 0.5  # walk: beat 4 leads into the next root
+    bar, center, swing = 4 * beat, int(rng.integers(7, 12)), rng.uniform(0.03, 0.1) * beat
+    bass, stabs, tune = np.zeros(n), np.zeros(n), np.zeros(n)
+    bars = int(n / SR / bar) + 1
+    motifs = []  # per 8 bars, a 2-bar call and a 2-bar answer: indexes into MAJOR_PENTA, None = rest
+    for _ in range(bars // 8 + 1):
+        pair, idx = [], int(rng.integers(2, 6))
+        for _ in range(2):
+            notes = []
+            for j in range(16):  # eighths; rests never on beats 1 and 3
+                if j % 4 and rng.random() < 0.35:
+                    notes.append(None)
+                else:
+                    idx = int(np.clip(idx + rng.choice([-2, -1, 1, 1, 2]), 0, len(MAJOR_PENTA) - 1))
+                    notes.append(idx)
+            pair.append(notes)
+        motifs.append(pair)
+    for b in range(bars):
+        tones, s = chord(MAJOR, prog[b % 4]), b * bar
+        root, nxt = key - 12 + tones[0] % 12, key - 12 + chord(MAJOR, prog[(b + 1) % 4])[0] % 12
+        for i, step in enumerate(line):
+            add(bass, s + i * beat, pluck(nxt - 1 if walk and i == 3 else root + step, 0.3 * beat, decay=0.08))
+            for m in voice(tones, center):
+                add(stabs, s + (i + 0.5) * beat + swing, pluck(key + m, 0.22 * beat, decay=0.05))
+        notes = motifs[b // 8][(b // 2) % 2][8 * (b % 2):8 * (b % 2) + 8]
+        for j, idx in enumerate(notes):
+            if idx is not None:
+                m = key + 12 + MAJOR_PENTA[idx]
+                if j % 4 == 0:  # beats 1 and 3 land on a chord tone
+                    m = min((key + 12 + t + o for t in tones for o in (-12, 0, 12)), key=lambda c: abs(c - m))
+                add(tune, s + j * beat / 2 + (swing if j % 2 else 0), rng.uniform(0.7, 1) * pluck(m, 0.6 * beat, GLASS, 0.12))
+    mix = norm(lp(bass, 900), 0.4) + norm(lp(stabs, 2500), 0.22) + norm(lp(tune, 4000), 0.25)
+    return reverb(mix, rng, 1.2, 0.15, bright=0.3)
+
+
+COMPOSERS = {"eerie": _eerie, "mystery": _mystery, "tense": _tense, "sad": _sad, "wonder": _wonder, "comedy": _comedy}
 
 
 def render(mood: str, seed: int = 1, seconds: float = 75.0) -> np.ndarray:
@@ -282,12 +324,13 @@ def render(mood: str, seed: int = 1, seconds: float = 75.0) -> np.ndarray:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--mood", choices=MOODS, help="only this mood")
     parser.add_argument("--count", type=int, default=4, help="tracks per mood; track NN uses seed NN")
     parser.add_argument("--seconds", type=float, default=75.0)
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent.parent / "mpt_home/storage/bgm")
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
-    for mood in MOODS:
+    for mood in [args.mood] if args.mood else MOODS:
         for seed in range(1, args.count + 1):
             mp3 = args.out / f"{mood}_{seed:02d}.mp3"
             wav = mp3.with_suffix(".wav")
