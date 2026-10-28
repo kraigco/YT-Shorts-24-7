@@ -159,12 +159,13 @@ def test_rework_fixes_only_what_failed():
         try:
             assert rework_title(job) == "Mothman: The Red Eyes" == post_title(job)  # saved in place
             assert "Hype words read as clickbait: insane" in prompts[0] and "under 40 characters" in prompts[0]
-            pipeline.gemini = lambda prompt, json_mode=False: prompts.append(prompt) or f" {FITS} "
-            assert rework_script(job) == FITS and len(prompts) == 3  # it fits: no retry; then the fact check
+            named = FITS.replace("Flannan Isles", "Mothman's isle")  # the topic's name early, or it's asked again
+            pipeline.gemini = lambda prompt, json_mode=False: prompts.append(prompt) or f" {named} "
+            assert rework_script(job) == named and len(prompts) == 3  # it fits: no retry; then the fact check
             assert (job / "source.txt").read_text(encoding="utf-8") == "Mothman article."  # kept for the remake
-            assert "strict editor" in prompts[2] and "Mothman article." in prompts[2] and FITS in prompts[2]
+            assert "strict editor" in prompts[2] and "Mothman article." in prompts[2] and named in prompts[2]
             (job / "source.txt").write_text("", encoding="utf-8")  # looked, none: no article, no fact check
-            assert rework_script(job) == FITS and len(prompts) == 4 and "Mothman article." not in prompts[3]
+            assert rework_script(job) == named and len(prompts) == 4 and "Mothman article." not in prompts[3]
         finally:
             pipeline.gemini, pipeline.source_text = orig
         for note in ("7 words or fewer", "Say “Mothman” in the first two sentences", "60-75 word", script,
@@ -1310,6 +1311,8 @@ def test_script_fits_and_retries():
                  FITS.replace(end, "Subscribe for more U.S. lighthouse mysteries."),
                  FITS.replace(end, "Subscribe to hear what followed them.")):
         assert script_fits(good), good
+    assert script_fits(FITS, "Flannan Isles") and not script_fits(FITS, "Jersey Devil")  # not named early: unsearched
+    assert script_fits(FITS, "Flannan Isles Lighthouse") and script_fits(FITS, "")  # one name word is enough
     assert split_sentences(" The U.S. Navy saw it.  Dr. Lee and John F. Kennedy agreed! Why? ") == [
         "The U.S. Navy saw it.", "Dr. Lee and John F. Kennedy agreed!", "Why?"]
     replies, orig = ["Too short. Subscribe.", FITS, "never asked"], pipeline.gemini

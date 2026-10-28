@@ -541,24 +541,31 @@ def script_brief(topic: str, fmt: str, source: str = "") -> str:
             + (SOURCE_NOTE.format(source=source) if source else ""))
 
 
-def script_fits(script: str) -> bool:
-    """60-75 words, a hook of 7 words or fewer that isn't a weak opener, and a subscribe line that ends it."""
+def names_early(text: str, name: str) -> bool:
+    """The story's name (its words over 3 letters) in the first two sentences: viewers search for it by that name."""
+    words = {w for w in re.findall(r"[a-z]+", name.lower()) if len(w) > 3}  # [a-z]+: "Mothman's" counts as Mothman
+    return not words or bool(words & set(re.findall(r"[a-z]+", " ".join(split_sentences(text)[:2]).lower())))
+
+
+def script_fits(script: str, name: str = "") -> bool:
+    """60-75 words, a hook of 7 words or fewer that isn't a weak opener, the story's name in the first two sentences
+    and a subscribe line that ends it."""
     hook = split_sentences(script)[0]
     return (60 <= len(script.split()) <= 75 and len(hook.split()) <= 7 and not WEAK_HOOK.match(hook)
-            and not GIVEAWAY.search(hook) and asks_to_subscribe(script))
+            and not GIVEAWAY.search(hook) and names_early(script, name) and asks_to_subscribe(script))
 
 
-def fitting_script(prompt: str, tries: int = 3) -> str:
-    """Gemini can't count words: asks again while the script breaks the length, hook or ending rule, and keeps the
-    last try when none fits (the viral checks then flag it)."""
+def fitting_script(prompt: str, name: str = "", tries: int = 3) -> str:
+    """Gemini can't count words: asks again while the script breaks the length, hook, name or ending rule, and keeps
+    the last try when none fits (the viral checks then flag it)."""
     for _ in range(tries):  # ponytail: blind retries, at most 2 extra free calls; say what broke if 3 aren't enough
         script = gemini(prompt).strip()
-        if script_fits(script):
+        if script_fits(script, name):
             break
     return script
 
 
-def fact_check(script: str, brief: str) -> str:
+def fact_check(script: str, brief: str, name: str = "") -> str:
     """One optional pass over a script written from an article (brief ends with it): every claim the article doesn't
     support comes back corrected, hedged or cut. A fix that breaks a script rule gets one more try with the problems
     as notes, kept only if it fits and brings no flagged claim back; else the checked script stands, facts over fit.
@@ -573,26 +580,27 @@ def fact_check(script: str, brief: str) -> str:
         return script
     if not checked:
         return script
-    if script_fits(checked) or not script_fits(script):  # retry only what the check itself broke
+    if script_fits(checked, name) or not script_fits(script, name):  # retry only what the check itself broke
         return checked
     claims = [str(p.get("claim", "")).lower() for p in problems]
     notes = "".join(f'- Unsupported "{p.get("claim", "")}": {p.get("fix", "")}. Keep it corrected.\n' for p in problems)
-    notes += "- Fit the brief again: 60 to 75 words, a hook of 7 words or fewer, a subscribe line to end."
+    notes += ("- Fit the brief again: 60 to 75 words, a hook of 7 words or fewer, the name in the first two "
+              "sentences, a subscribe line to end.")
     try:
         refit = gemini(REWRITE.format(notes=notes, script=checked, brief=brief)).strip()
     except Exception:
         return checked
     back = any(c and c in refit.lower() and c not in checked.lower() for c in claims)
-    return refit if script_fits(refit) and not back else checked
+    return refit if script_fits(refit, name) and not back else checked
 
 
 def write_script(topic: str, fmt: str = "facts", source: str | None = None) -> str:
     """A script by the brief, fact-checked against the story's article. source: the article; None fetches it,
     "" means there is none (no fact check)."""
     source = source_text(topic) if source is None else source
-    brief = script_brief(topic, fmt, source)
-    script = fitting_script(brief)
-    return fact_check(script, brief) if source else script
+    brief, name = script_brief(topic, fmt, source), topic.split(":", 1)[0]
+    script = fitting_script(brief, name)
+    return fact_check(script, brief, name) if source else script
 
 
 def parse_scenes(raw: str) -> dict:
@@ -1236,9 +1244,8 @@ def viral_checks(job: Path) -> list[tuple[bool, str]]:
     sentences = split_sentences(text)
     hook, n = sentences[0].split(), len(text.split())
     name = (job / "topic.txt").read_text(encoding="utf-8").split(":", 1)[0] if (job / "topic.txt").exists() else ""
-    words = {w for w in re.findall(r"[a-z]+", name.lower()) if len(w) > 3}  # [a-z]+: "Mothman's" counts as Mothman
-    early = set(re.findall(r"[a-z]+", " ".join(sentences[:2]).lower()))
-    named = not words or bool(words & early)
+    words = {w for w in re.findall(r"[a-z]+", name.lower()) if len(w) > 3}
+    named = names_early(text, name)
     found = not words or bool(words & set(re.findall(r"[a-z]+", data.get("caption", "")[:120].lower())))
     try:
         seconds = wav_seconds(job / "narration.wav")
@@ -1351,9 +1358,9 @@ def rework_script(job: Path) -> str:
     source = (job / "source.txt").read_text(encoding="utf-8")
     fixes = "\n".join(f"- {msg}" for (ok, msg), part in zip(viral_checks(job), CHECK_PARTS)
                       if not ok and part == "script")
-    brief = script_brief(topic, job_format(job), source)
-    script = fitting_script(REWRITE.format(notes=fixes, script=script, brief=brief))
-    return fact_check(script, brief) if source else script
+    brief, name = script_brief(topic, job_format(job), source), topic.split(":", 1)[0]
+    script = fitting_script(REWRITE.format(notes=fixes, script=script, brief=brief), name)
+    return fact_check(script, brief, name) if source else script
 
 
 def caption(job: Path) -> str:
