@@ -122,7 +122,7 @@ class _Quiet(wsgiref.simple_server.WSGIRequestHandler):
         pass
 
 
-def sign_in(minutes: float = 15) -> Credentials:
+def sign_in(minutes: float = 60) -> Credentials:
     """Google's browser sign-in, waiting up to `minutes` for the user to finish it."""
     redirect = Redirect()
     flow = InstalledAppFlow.from_client_secrets_file(str(SECRETS), SCOPES)
