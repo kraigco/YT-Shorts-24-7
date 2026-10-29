@@ -141,6 +141,8 @@ Also write:
   shot: a close-up of that object in its place, in its prank state, in plain physical words, no people, no text
   (like "close-up of a red stapler stuck to a wooden desk by a thick blob of dried glue"). The twist itself must be
   one of the props, and line 1's hook sight is another, its own entry whenever the twist's prop would give it away.
+  The hook sight's name and prompt use no word of reveal_key: name it for how it looks ("lumpy bed", "staring porch
+  ornament"), never for what it really is.
 - a title under 40 characters, so the Shorts feed shows all of it: a curiosity hook the video pays off, like "He
   thought his chair was haunted"; no clickbait, all caps, emojis or hype words like insane or shocking.
 - a description: 2 or 3 plain sentences saying what the prank is, in the words people search ("roommate prank",
@@ -150,7 +152,8 @@ Also write:
   roommates, funny, animation).
 - "thumb": 2 to 4 big words for the thumbnail that make people tap, from the opening's mystery, never the reveal
   ("Who Moved My Desk").
-- "reveal_key": the twist itself in 1 to 3 words, no filler words ("swapped ringtone").
+- "reveal_key": the twist itself in 1 to 3 words, no filler words ("swapped ringtone"): what the prank turns out to
+  be, never the mystery thing line 1 shows (for a roommate hiding under a pumpkin, "jake inside", not "pumpkin head").
 The examples in this prompt show the shape only: never reuse their pranks or wording.
 Return only JSON shaped like:
 {{"openings": ["...", "...", "..."], "title": "...", "description": "...", "tags": ["..."], "thumb": "...",
@@ -288,7 +291,8 @@ def skit_checks(skit: dict, seconds: list[float] | None = None) -> list[tuple[bo
                     "angry or scared") if words > 10 or first["face"] == "neutral" else
             (False, "Cold open: line 1 shows nothing; show the strange sight it is shocked about (a prop), without the "
                     "twist") if not sight else
-            (False, f"Cold open: line 1's picture gives the twist away (“{given[0]}”); show the mystery, not the cause")
+            (False, f"Cold open: line 1's picture gives the twist away (“{given[0]}” in the hook sight's name or prompt); "
+                    "rename or redraw it for how it looks, or make reveal_key the twist, not the thing shown")
             if given else (True, f"Cold open: {words} words, {first['face']} face, shows “{sight}”"))
 
     at = next((i for i, l in enumerate(lines) if l["reveal"]), None)

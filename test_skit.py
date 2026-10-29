@@ -117,12 +117,13 @@ def test_cold_open_shows_the_hook_sight():
     sk, seconds = good()
     sk["props"]["glowing fridge"] += ", a phone ringtone playing inside"  # the picture's prompt gives it away
     assert failing(sk, seconds) == [1]
-    assert skit.skit_checks(sk, seconds)[0][1] == ("Cold open: line 1's picture gives the twist away (“ringtone”); "
-                                                   "show the mystery, not the cause")
+    assert skit.skit_checks(sk, seconds)[0][1] == (
+        "Cold open: line 1's picture gives the twist away (“ringtone” in the hook sight's name or prompt); rename or "
+        "redraw it for how it looks, or make reveal_key the twist, not the thing shown")
     sk, seconds = good()
     sk["lines"][0]["show"] = "swapped ringtone"  # so does the twist's own prop, by name
     assert failing(sk, seconds) == [1]
-    assert "(“swapped”)" in skit.skit_checks(sk, seconds)[0][1]
+    assert "(“swapped” in" in skit.skit_checks(sk, seconds)[0][1]
 
 
 def test_props_shown_check():
@@ -296,6 +297,7 @@ def test_prompt_asks_for_props_and_acted_lines():
     assert all(d in prompt for d in ("laugh when cracking up", "think when scheming", "cross_arms when unimpressed",
                                      "sneak when creeping", "pull when tugging", "push when pushing", "wave to greet"))
     assert "something to aim at" in prompt
+    assert "no word of reveal_key" in prompt and "never the mystery thing" in prompt  # the hook sight keeps the secret
 
 
 def test_suggest_skit_topics():
