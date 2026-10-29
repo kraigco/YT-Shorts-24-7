@@ -687,8 +687,9 @@ ACTIONS = {  # what a scene's words show happening: its words (Gemini's pick's f
 
 def plan_shots(scenes: list[dict]) -> list[dict]:
     """Each scene's "shot" and "action", in place: Gemini's picks when valid, else from its words. Scene 1 full, the
-    last low (full without the creature), the reveal never far unless nothing was there, no neighbour the same shot
-    (close, overhead, pov may repeat), never three whole-body frames in a row. Running it again changes nothing."""
+    last low (full without the creature), the reveal an absence whenever its words say nothing was found and never far
+    unless it is one, no neighbour the same shot (close, overhead, pov may repeat), never three whole-body frames in a
+    row. Running it again changes nothing."""
     for s in scenes:
         if s.get("action") not in ACTIONS:
             text = s["narration"].lower()
@@ -700,6 +701,8 @@ def plan_shots(scenes: list[dict]) -> list[dict]:
         if s["shot"] == "close" and s.get("shows_creature") and FACE.search(s["image_prompt"]):
             s["shot"] = "medium"  # advertiser rule: never a close-up of the creature's face
     n = len(scenes)
+    if re.search(rf"\b(?:{ACTIONS['absence'][0]})\b", scenes[-2]["narration"].lower()):
+        scenes[-2]["action"] = "absence"  # the reveal's move hangs on it: its words beat Gemini's pick ("search")
     scenes[0]["shot"] = "full"
     scenes[-1]["shot"] = "low" if scenes[-1].get("shows_creature") else "full"
     if scenes[-2]["shot"] in ("wide", "high") and scenes[-2]["action"] != "absence":
@@ -1069,7 +1072,7 @@ def fresh_look(scene: dict, image: Path) -> dict | None:
 def check_images(job: Path) -> dict[int, str]:
     """A second look by Gemini at the drawn scenes: {scene number: new image_prompt} for the images that don't show
     what their words say, the 3 worst at most; scene 1 redrawn as written when its subject came out small, off-centre
-    or cut off. Each kept image's look (read_look) is saved in scenes.json for the camera. One request with every
+    or cut off. Each image's look (read_look) is saved in scenes.json for the camera. One request with every
     image shrunk to 384 px wide (the full PNGs would pass the 20 MB inline limit)."""
     data, images = _scenes(job), scene_images(job)
     numbers = [int(p.stem) for p in images]
@@ -1098,9 +1101,9 @@ def check_images(job: Path) -> dict[int, str]:
     if (hook and 1 not in fixes and not hook_framed(hook["box"])
             and (not data.get("creature") or "creature" in first["image_prompt"].lower())):
         fixes = {1: " ".join(first["image_prompt"].split()), **dict(list(fixes.items())[:2])}
-    for n, p in zip(numbers, images):  # an image sent for a redraw gets no look
+    for n, p in zip(numbers, images):  # also a fix's: Cloudflare-only keeps it as drawn; a redraw makes it stale
         data["scenes"][n - 1].pop("look", None)
-        if n not in fixes and (look := read_look(looks.get(n, {}), p)):
+        if look := read_look(looks.get(n, {}), p):
             data["scenes"][n - 1]["look"] = look
     (job / "scenes.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     return fixes
@@ -1221,15 +1224,18 @@ EASE = {"io": "(0.8*(1-cos(PI*{p}))/2+0.2*{p})",  # 20% linear: never stops dead
 _X, _Y = "clip(iw*({c})-iw/zoom/2,0,iw-iw/zoom)", "clip(ih*({c})-ih/zoom/2,0,ih-ih/zoom)"
 _TOWARD = (_X.format(c="0.5+({fx}-0.5)*{e}"), _Y.format(c="0.5+({fy}-0.5)*{e}"))
 _ON = (_X.format(c="{fx}"), _Y.format(c="{fy}"))
-_SHAKE = "+20*exp(-(on-{b})/5)*{f}((on-{b})*{w})*gte(on,{b})"  # 10 output px, gone in ~0.5 s
+# 10 output px, over in 0.5 s: after that its sub-pixel tail would flick the window a pixel back and forth every frame
+_SHAKE = "+20*exp(-(on-{b})/5)*{f}((on-{b})*{w})*between(on,{b},{b}+15)"
 MOVES = {  # zoompan (zoom, x, y, easing): {e} eased 0 -> 1, {a} zoom added, {fx},{fy} the subject, {b} the beat frame
     "hook_push": ("1+{a}*{e}", *_TOWARD, "out"),
     "push_in": ("1+{a}*{e}", *_TOWARD, "io"),
     "pull_out": ("1+{a}*(1-{e})", _X.format(c="{fx}+(0.5-{fx})*{e}"), _Y.format(c="{fy}+(0.5-{fy})*{e}"), "io"),
     "punch_in": ("1+0.14*(1-pow(1-clip(on/6,0,1),3))+0.04*{e}", *_ON, "lin"),
-    "impact": ("1.05+0.10*(1-pow(1-clip((on-{b})/6,0,1),3))+0.03*{e}",
-               "clip(iw*{fx}-iw/zoom/2" + _SHAKE.replace("{f}", "sin").replace("{w}", "2.4") + ",0,iw-iw/zoom)",
-               "clip(ih*{fy}-ih/zoom/2" + _SHAKE.replace("{f}", "cos").replace("{w}", "3.1") + ",0,ih-ih/zoom)", "lin"),
+    "impact": ("1.05+0.10*(1-pow(1-clip((on-{b})/6,0,1),3))+0.03*{e}",  # kept 20 px off the edges: the shake shows
+               "clip(clip(iw*{fx}-iw/zoom/2,20,iw-iw/zoom-20)" + _SHAKE.replace("{f}", "sin").replace("{w}", "2.4")
+               + ",0,iw-iw/zoom)",
+               "clip(clip(ih*{fy}-ih/zoom/2,20,ih-ih/zoom-20)" + _SHAKE.replace("{f}", "cos").replace("{w}", "3.1")
+               + ",0,ih-ih/zoom)", "lin"),
     "tight": (f"{TIGHT}+0.02*{{e}}", *_ON, "io"),  # the cut-in's closer framing only
     "tilt_up": ("1+{a}", _X.format(c="{fx}"), "(ih-ih/zoom)*(1-{e})", "io"),
     "tilt_down": ("1+{a}", _X.format(c="{fx}"), "(ih-ih/zoom)*{e}", "io"),

@@ -395,6 +395,9 @@ def test_plan_shots():
     assert sc[1]["shot"] == "wide" and sc[7]["shot"] == "low"
     # Advertiser rule: never a close-up of the creature's face.
     assert _plan(_scene(prompt="its eyes glow", shows_creature=True, shot="close"))[1]["shot"] == "medium"
+    reveal = plan_shots([_scene(), _scene("Dogs couldn't follow it.", action="search"),
+                         _scene("Dogs couldn't follow its scent.", action="search"), _scene()])
+    assert [s["action"] for s in reveal[1:3]] == ["search", "absence"]  # the reveal's words say nothing was found
     for scenes, _, _ in _random_plans(500):
         shots, n = [s["shot"] for s in scenes], len(scenes)
         assert shots[0] == "full" and shots[-1] in FIGURE, shots
@@ -477,6 +480,15 @@ def test_image_clip():
     for name, ease in EASE.items():  # 0 to 1, and never stops dead at either end (x264 pulses on still frames)
         e = lambda p: eval(ease.format(p=p), {"cos": math.cos, "PI": math.pi, "pow": pow})
         assert abs(e(0)) < 1e-9 and abs(e(1) - 1) < 1e-9 and e(1) - e(0.98) > 0.003 and e(0.02) > 0.003, name
+    import pipeline  # the impact's shake shows on a subject near an edge, where the window is clamped
+    env = {"clip": lambda v, a, b: min(max(v, a), b), "between": lambda v, a, b: a <= v <= b, "exp": math.exp,
+           "sin": math.sin, "cos": math.cos, "pow": pow, "PI": math.pi, "iw": 2160, "ih": 3840}
+    z, *xy = pipeline._zoompan("impact", 72, 0, 0.1, (0.6, 0.42), 20)
+    at = lambda t, on: eval(t, {**env, "on": on, "zoom": eval(z, {**env, "on": on})})
+    for t in xy:
+        moved = [at(t, on + 1) - at(t, on) for on in range(20, 30)]
+        assert max(moved) > 5 and min(moved) < -5, moved  # back and forth from the beat
+    assert len({int(at(xy[1], on)) for on in range(36, 72)}) == 1  # then still: zoompan's whole pixels don't flicker
     image_clip(d / "01.png", 2.4, d / "cut.mp4", "tilt_up", fade_in=True, fade_out=True)
     g = gray(d / "cut.mp4")[::4]  # one pixel per frame
     assert len(g) == 72 and g[0] < 30 and min(g[5:67]) > 240 and g[-1] < 100, list(g)  # dips only at the cuts
@@ -1221,7 +1233,10 @@ def test_check_images_saves_looks_and_redraws_a_small_hook():
         assert "Scene 2 (pov shot, action: sighting): Line 2." in calls[0]
         fixes, saved = ask("a gray ape", [600, 400, 800, 600], [(2, 3), (3, 1), (4, 2), (5, 5)])  # a small hook
         assert fixes == {1: "The creature stands tall", 3: "fix 3", 4: "fix 4"}  # the 2 worst others kept
-        assert not any("look" in saved[n - 1] for n in fixes) and "look" in saved[1]  # only a redraw gets no look
+        assert "look" in saved[0] and "look" in saved[3]  # a fix kept as drawn (Cloudflare only) keeps its look
+        (job / "redrawn").mkdir()
+        (job / "redrawn" / "01.png").write_bytes(b"another picture")
+        assert not fresh_look(saved[0], job / "redrawn" / "01.png")  # a redraw makes it stale
         scenes[0]["image_prompt"] = "a gray ape stands tall"  # the redraw would lose the creature's description
         assert ask("a gray ape", [600, 400, 800, 600])[0] == {}
         assert ask("", [600, 400, 800, 600])[0] == {1: "a gray ape stands tall"}  # no creature in the story
