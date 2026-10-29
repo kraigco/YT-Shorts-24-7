@@ -3,6 +3,11 @@ from datetime import date
 from pathlib import Path
 
 from pipeline import *
+import pipeline as _p
+
+# Suggest's YouTube and Google Trends lookups go to the internet; off for every test but their own.
+REAL_SHORTS_VIEWS, REAL_TRENDING = _p.shorts_views, _p.trending_searches
+_p.shorts_views, _p.trending_searches = (lambda names: {}), (lambda: [])
 
 
 def test_slugify():
@@ -734,6 +739,65 @@ def test_pageviews():
     assert "/AC%2FDC/" in seen[2].full_url and seen[0].get_header("User-agent")
     # a story rising this week scores like its lookups times the rise (up to 4x); a falling one keeps its level
     assert blend(50, 4050, 99) == blend(50, 4050, 4) == 67 > blend(50, 4050, 1) == blend(50, 4050, 0.5) == 61
+
+
+def test_shorts_views_and_trending_searches():
+    import pipeline, urllib.error
+    class Resp(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+    lockup = lambda title, views: f'"accessibilityText":"{title}, {views} - play Short"'
+    pages = {"Mothman": " ".join([lockup("Red eyes #shorts", "1.2 million views"), lockup("Bridge, WV", "3 thousand views"),
+                                  lockup("Owl?", "88 views"), '"viewCountText":{"simpleText":"5,000,000 views"}']),
+             "Nothing": "a search with no Shorts"}
+    rss = (b'<?xml version="1.0"?><rss><channel><title>Daily Search Trends</title><item><title>dead by daylight'
+           b'</title></item><item><title> nocturne apple tv </title></item></channel></rss>')
+    seen = []
+    def fake(req, timeout=None):
+        seen.append(req)
+        if "trends.google.com" in req.full_url:
+            return Resp(rss)
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(req.full_url).query)["search_query"][0]
+        name = q.removesuffix(" #shorts")
+        if name not in pages:
+            raise urllib.error.HTTPError(req.full_url, 429, "Too many", {}, None)
+        return Resp(pages[name].encode())
+    orig = pipeline.urllib.request.urlopen
+    pipeline.urllib.request.urlopen = fake
+    try:
+        # the median of the Shorts' views (a long video's count is not a Short's); no Shorts or a failed search: out
+        assert REAL_SHORTS_VIEWS(["Mothman", "Nothing", "Blocked"]) == {"Mothman": 3000}
+        assert REAL_TRENDING() == ["dead by daylight", "nocturne apple tv"]  # items only, not the feed's own title
+        pipeline.urllib.request.urlopen = lambda req, timeout=None: (_ for _ in ()).throw(OSError("offline"))
+        assert REAL_TRENDING() == []
+    finally:
+        pipeline.urllib.request.urlopen = orig
+    assert all(r.get_header("User-agent") for r in seen)
+    # Shorts views count like lookups (20 points per tenfold) in the average of what is known
+    assert blend(50, shorts=3000) == round((50 + 70) / 2) and blend(None, shorts=100_000) == 100
+    assert blend(50, 4050, 4, shorts=3000) == round((50 + 84 + 70) / 3) and blend(None) is None
+
+
+def test_suggest_topics_uses_youtube_and_google_trends():
+    import pipeline
+    reply = json.dumps([{"topic": "Rougarou: a Cajun werewolf", "wikipedia": "Rougarou", "viral": 60},
+                        {"topic": "Not Deer: it keeps standing", "wikipedia": "Not deer", "viral": 60}])
+    prompts = []
+    orig = (pipeline.gemini, pipeline.wikipedia_titles, pipeline.pageviews, pipeline.shorts_views,
+            pipeline.trending_searches)
+    pipeline.gemini = lambda prompt, json_mode=False: (prompts.append(prompt), reply)[1]
+    pipeline.wikipedia_titles = lambda titles: {"Rougarou": "Rougarou", "Not deer": "Not Deer"}
+    pipeline.pageviews = lambda titles: {}
+    pipeline.shorts_views = lambda names: {"Not Deer": 100_000}  # keyed by the article's own title
+    pipeline.trending_searches = lambda: ["dead by daylight", "headless horseman costume"]
+    try:
+        got = suggest_topics([])
+    finally:
+        (pipeline.gemini, pipeline.wikipedia_titles, pipeline.pageviews, pipeline.shorts_views,
+         pipeline.trending_searches) = orig
+    assert got == ["Not Deer: it keeps standing [80% viral]", "Rougarou: a Cajun werewolf [60% viral]"]
+    assert "Today's top US Google searches: dead by daylight; headless horseman costume." in prompts[0]
+    assert "never force a link" in prompts[0]
 
 
 def test_suggest_topics_catches_rising_and_seasonal():

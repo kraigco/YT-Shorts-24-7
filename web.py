@@ -1060,7 +1060,8 @@ def queue(topics: str, daily: str, empty: str) -> str:
         when = (f'<div class="when"><span>Up first</span><form method="post" action="/topics/start">'
                 f'<input type="hidden" name="version" value="{fingerprint(topics)}">'
                 f'<button class="primary small">Start now</button>{channel_field()}</form></div>') if n == 0 else ""
-        score = (f'<span class="score" title="Gemini\'s guess blended with Wikipedia lookups, not a promise">'
+        score = (f'<span class="score" title="Gemini\'s guess blended with Wikipedia lookups and the views of the top '
+                 f'YouTube Shorts about it, not a promise">'
                  f'{m[1]}%</span>') if m else ""
         trash = (f'<form method="post" action="/topics/remove"><input type="hidden" name="version" '
                  f'value="{fingerprint(topics)}"><input type="hidden" name="n" value="{n}">'
@@ -1081,8 +1082,9 @@ def topics_panel(ch: channels.Channel, nudge: bool = False) -> str:
     notes = f'<p class="alert after">{esc(error)}</p>' if error else ""
     after = ('<p class="notice after">Asking Gemini for 5 fresh topics. It takes a few seconds; this page updates by '
              'itself.</p>' if asking and not runner.FINDING else
-             '<p class="hint after">Suggest asks Gemini for fresh true stories, best first, in a few seconds. '
-             'The % blends its guess with how often people look each story up on Wikipedia. Not a promise.</p>'
+             '<p class="hint after">Suggest asks Gemini for fresh true stories, best first, in a few seconds, '
+             'with today\'s top Google searches in view. The % blends its guess with how often people look each '
+             'story up on Wikipedia and how many views the top YouTube Shorts about it get. Not a promise.</p>'
              if lantern else '<p class="hint after">Suggest asks Gemini for fresh pranks in your niche, in a few '
                              'seconds.</p>')
     sunday = (" Sunday's 7 Shorts are made on GitHub with this PC off: see the repo's Releases page." if lantern

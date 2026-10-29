@@ -7,6 +7,7 @@ import math
 import os
 import random
 import re
+import statistics
 import subprocess
 import queue
 import threading
@@ -16,6 +17,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import wave
+import xml.etree.ElementTree as ET
 import zlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
@@ -376,7 +378,7 @@ TOPICS_PROMPT = """Suggest {n} topics for 25-second narrated Shorts for """ + AU
 - Each topic is one specific story that names its place, person, ship or event.
 - Pick stories with a strong hook and at least three surprising documented facts, known enough to look up but
   not overused.
-- Give each a "viral" score, a whole number from 0 to 100: your honest estimate of how well it would do as a
+{trending}- Give each a "viral" score, a whole number from 0 to 100: your honest estimate of how well it would do as a
   Short with these viewers, judged by hook strength, how many of them search for the story and how rarely
   YouTube has covered it. Be strict: most topics score 40 to 75.
 - No murders, violent crime or gore (they limit ads), no suicide, abuse or deaths of children, no recent tragedies,
@@ -441,25 +443,70 @@ def pageviews(titles: list[str], today: date | None = None) -> dict[str, tuple[f
     return views
 
 
-def blend(viral: int | None, monthly: float | None, rise: float = 1.0) -> int | None:
-    """Half Gemini's guess, half real demand: 20 points per tenfold of monthly lookups x rise (1k = 60, 100k = 100),
-    rise capped to 1-4: a story looked up twice as much this week scores like one with twice the lookups, since it is
-    about to trend; a falling one keeps its level's score."""
-    if monthly is None:
-        return viral
-    demand = min(100, round(20 * math.log10(monthly * min(max(rise, 1), 4) + 1)))
-    return demand if viral is None else round((viral + demand) / 2)
+BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
+           "Accept-Language": "en-US,en;q=0.9"}
+SHORT_VIEWS = re.compile(r'"accessibilityText":"[^"]*?, ([\d.,]+)(?: (thousand|million|billion))? views? - play Short"')
+SCALE = {"": 1, "thousand": 1e3, "million": 1e6, "billion": 1e9}
+
+
+def shorts_views(names: list[str]) -> dict[str, float]:
+    """Each story's median views among the top 10 Shorts YouTube's search shows for it: what Shorts viewers already
+    watch about it, the demand Wikipedia lookups can't see. Read off the public search page, no key; a failed or empty
+    search is left out."""
+    def one(name: str) -> float | None:
+        url = "https://www.youtube.com/results?" + urllib.parse.urlencode({"search_query": f"{name} #shorts"})
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=BROWSER), timeout=20) as resp:
+                page = resp.read().decode("utf-8", "replace")
+        except OSError:
+            return None
+        views = [float(n.replace(",", "")) * SCALE[unit] for n, unit in SHORT_VIEWS.findall(page)[:10]]
+        return statistics.median(views) if views else None
+    with ThreadPoolExecutor(8) as pool:  # about a second each; together, so Suggest stays a few seconds
+        got = dict(zip(names, pool.map(one, names)))
+    return {k: v for k, v in got.items() if v is not None}
+
+
+def trending_searches() -> list[str]:
+    """Today's top US Google searches (Google Trends' daily feed, no key), for Gemini to tie a story to one that
+    fits. [] when the feed is unreachable."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request("https://trends.google.com/trending/rss?geo=US",
+                                                           headers=BROWSER), timeout=20) as resp:
+            feed = ET.fromstring(resp.read())
+    except (OSError, ET.ParseError):
+        return []
+    return [t.strip() for t in (i.findtext("title") for i in feed.iter("item")) if t and t.strip()][:20]
+
+
+def _points(n: float) -> int:
+    """20 points per tenfold, 100 at most: 1k = 60, 10k = 80, 100k = 100."""
+    return min(100, round(20 * math.log10(n + 1)))
+
+
+def blend(viral: int | None, monthly: float | None = None, rise: float = 1.0, shorts: float | None = None) -> int | None:
+    """Gemini's guess and real demand, averaged over what is known: monthly Wikipedia lookups x rise (rise capped to
+    1-4: a story looked up twice as much this week scores like one with twice the lookups, since it is about to trend;
+    a falling one keeps its level's score), and the median views of the top Shorts about it on YouTube."""
+    parts = [viral, None if monthly is None else _points(monthly * min(max(rise, 1), 4)),
+             None if shorts is None else _points(shorts)]
+    known = [p for p in parts if p is not None]
+    return round(sum(known) / len(known)) if known else None
 
 
 def suggest_topics(avoid: list[str], n: int = 5, theme: str = "", niche: str = "",
                    today: date | None = None) -> list[str]:
     """Up to n fresh topics from Gemini, best first, each ending "[82% viral]": Gemini's guess blended with how
-    often people look the story up and whether that is rising this week. niche is the channel's (empty:
+    often people look the story up, whether that is rising this week, and how many views the top Shorts about it get
+    on YouTube; Gemini also sees today's top US Google searches. niche is the channel's (empty:
     DEFAULT_NICHE); theme narrows it (Find best); today lets Gemini favor stories whose season or anniversary is
     near. Each must name a real Wikipedia article: Gemini sometimes invents "true" stories, and narrating one as fact
     is misinformation."""
     focus = THEME_FOCUS.format(theme=theme) if theme else FOCUS
-    raw = gemini(TOPICS_PROMPT.format(n=n * 2, today=today or date.today(), focus=focus,
+    hot = trending_searches()
+    trending = ("- Today's top US Google searches: " + "; ".join(hot) + ". When a story fits one of them naturally, "
+                "favor it; never force a link.\n") if hot else ""
+    raw = gemini(TOPICS_PROMPT.format(n=n * 2, today=today or date.today(), focus=focus, trending=trending,
                                       niche=niche.strip().rstrip(".") or DEFAULT_NICHE,
                                       avoid="\n".join(f"- {a}" for a in avoid) or "- (none)"), json_mode=True)
     items = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))
@@ -479,8 +526,10 @@ def suggest_topics(avoid: list[str], n: int = 5, theme: str = "", niche: str = "
             viral = item.get("viral")
             picks.append((topic, wiki, round(min(max(viral, 0), 100)) if isinstance(viral, (int, float)) else None))
     real = wikipedia_titles([wiki for _, wiki, _ in picks])
-    views = pageviews(list(dict.fromkeys(real.values())))
-    scored = [(topic, blend(viral, *views.get(real[wiki], (None,)))) for topic, wiki, viral in picks if wiki in real]
+    found = list(dict.fromkeys(real.values()))
+    views, shorts = pageviews(found), shorts_views(found)
+    scored = [(topic, blend(viral, *views.get(real[wiki], (None,)), shorts=shorts.get(real[wiki])))
+              for topic, wiki, viral in picks if wiki in real]
     scored.sort(key=lambda pick: -1 if pick[1] is None else pick[1], reverse=True)
     return [topic if score is None else f"{topic} [{score}% viral]" for topic, score in scored][:n]
 
