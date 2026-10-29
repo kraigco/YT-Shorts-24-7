@@ -1534,6 +1534,8 @@ def test_render_zoom_clips_in_parallel():
         return spoken
     orig = (pipeline.image_clip, pipeline.join_clips, pipeline.heard_words, pipeline.add_whooshes,
             pipeline.burn_captions)
+    import motion
+    ready = motion.ready, motion.render
     pipeline.join_clips, pipeline.heard_words = join, whisper
     try:
         slow, peak, made = _overlap(lambda image: 0.1)
@@ -1567,17 +1569,39 @@ def test_render_zoom_clips_in_parallel():
         def joined(j, clips, out, *a):
             out.parent.mkdir(exist_ok=True)
             out.write_bytes(b"")
-        cuts, burnt = [], []
+        cuts, burnt, recorded, fail = [], [], [], []
         heard.clear()
         pipeline.image_clip, pipeline.join_clips = lambda *a, **kw: None, joined
-        pipeline.add_whooshes = lambda video, at, out: cuts.extend(at)
+        pipeline.add_whooshes = lambda video, at, out: cuts.extend(at) or out.write_bytes(b"")
         pipeline.burn_captions = lambda *a: burnt.append(a[4:])
+        def record(folder, out, fps=30, cancelled=None):  # HyperFrames never runs
+            recorded.append((folder, out, (folder / "index.html").read_text(encoding="utf-8")))
+            if fail:
+                raise fail[0]
+        motion.ready, motion.render, os.environ["MOTION"] = (lambda: True), record, "off"  # MOTION=off: plain captions
         assert pipeline.render(job) == job / "video.mp4"
         assert len(heard) == 1 and burnt == [(spoken, cuts, [False, False, False, True, False, False])], burnt
         assert [round(c * 30, 6) for c in cuts] == [31, 61, 91, 121, 151], cuts  # scene 4's captions at the top
+        assert not recorded
+        # Motion graphics when HyperFrames is set up: the page from the render's words, its folder gone after.
+        del os.environ["MOTION"]
+        burnt.clear(); steps.clear()
+        assert pipeline.render(job, on_step=steps.append) == job / "video.mp4"
+        assert not burnt and [r[:2] for r in recorded] == [(job / "motion", job / "video.mp4")], recorded
+        assert 'data-t="3.200"' in recorded[0][2] and "top:500px" in recorded[0][2]  # scene 4's word, at the top
+        assert "Adding motion graphics (about 2-3 minutes)…" in steps and not (job / "motion").exists()
+        fail.append(RuntimeError("HyperFrames failed: boom"))  # a failed render falls back to plain captions
+        pipeline.render(job, on_step=steps.append)
+        assert len(burnt) == 1 and steps[-1] == "Motion graphics failed, plain captions instead: HyperFrames failed: boom"
+        fail[0] = Cancelled("cancelled")  # a Cancel is a Cancel, not a fallback
+        try: pipeline.render(job); assert False
+        except Cancelled: pass
+        assert len(burnt) == 1 and not (job / "motion").exists()
     finally:
         (pipeline.image_clip, pipeline.join_clips, pipeline.heard_words, pipeline.add_whooshes,
          pipeline.burn_captions) = orig
+        motion.ready, motion.render = ready
+        os.environ.pop("MOTION", None)
 
 
 def test_title_checks():
