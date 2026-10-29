@@ -241,9 +241,41 @@ darker open space in the top third, where the thumbnail's words go; bold and hig
 Never far away, tiny, hidden, only eyes or lights in the dark, seen from behind a person, or just the place. A story
 with no creature shows its strangest object or sight the same way (still within the rules above).
 The reveal's scene shows exactly what the reveal says, the reward for staying. The last scene's image is the creature
-again, whole and clear like scene 1 (a story with no creature: scene 1's sight again), so the video ends where it
-began. In the scenes between, the creature is drawn whole and clearly visible whenever its line is about it, never
-only as eyes, lights or a distant silhouette.
+again, whole and clear like scene 1 (a story with no creature: scene 1's sight again), seen from low and
+towering, so the ending pays off the opening. In the scenes between, the creature is drawn clearly visible whenever
+its line is about it (whole, except in a medium, pov or close shot, which shows the part doing the action: its arm
+through the window, its clawed feet), never only as eyes, lights or a distant silhouette.
+Film each scene so its action reads on a phone with the sound off. For each scene also choose a "shot", how the
+camera frames it, exactly one of: "wide" (the whole place, the subject full-length in the middle distance: where it
+happened, a search, a chase across open ground); "high" (looking down at someone or something small and alone: a
+witness, a car on a dark road, the empty ground where nothing was found); "overhead" (straight down on the ground or
+a table: footprints, tracks, a map); "full" (the subject whole, head to toe, at eye level); "low" (from the ground
+looking up at the subject towering: its size, its threat, something flying overhead); "over_shoulder" (from just
+behind one witness, the back of their head and shoulder dark in the lower left, what they see clear beyond them: a
+sighting, shots fired); "medium" (the subject from the waist up, its hands and what they touch large: holding,
+grabbing, a witness reacting, seen from behind); "pov" (through the witness's own eyes, framed by a windshield,
+window, doorway or flashlight beam: a reach in through a window seen from inside the room, the creature in the
+headlights; most middle scenes of a story told to "you"); "close" (one hand, claw, foot, footprint or object filling
+the picture: evidence, a cast, a photograph print; never a face or eyes).
+Scene 1 is "full"; the last scene is "low", the creature again, towering. Never the same shot in two scenes in a row
+(close, overhead and pov may repeat), and alternate far and near: after a wide, high or overhead scene cut in to a
+medium, over_shoulder, pov or close one, then back out. The reveal's scene is the closest shot that still shows all
+of it; wide or high only when the reveal is that nothing was there.
+Also choose its "action", what its words show happening, exactly one of: "sighting", "towering", "chase", "flight",
+"reach", "impact" (shots fired, a crash, a scream, a blow), "evidence" (tracks, marks, a cast), "reaction" (a
+witness's fear), "search" (searchers, police, dogs, a hunt), "record" (a photo, film, map, report or newspaper),
+"explained" (a hoax or the skeptics' answer), "absence" (it vanished, no trace was found, the dogs lost it), "place"
+(only a place).
+Each image_prompt draws its action at its clearest instant, the doer and what it acts on in one picture, in plain
+positions (left, right, foreground, beyond): the long hairy arm already through the open window, seen from inside the
+dark room, the hand the largest thing in the picture; one shooter seen from behind, rifle raised toward the dark tree
+line, a bright muzzle flash, never aimed at a person; the creature a few strides behind the woman reaching for her
+car door, both heading for the right edge, open space ahead of them; for nothing found, the empty ground lit by a
+flashlight is the subject. Whatever moves heads toward the left or right edge of the picture, said in those words.
+Keep the action's key detail in the upper two thirds of the picture: the captions sit just below the middle. Never
+write shot, angle or distance words in an image_prompt (close-up, wide shot, low angle, from above): the shot adds
+them. For a report, newspaper or film, draw what it showed or the people around it (an old black-and-white
+photograph print of the creature, reporters with flashbulbs), never a printed page; a map shows no readable words.
 Image models don't know legends by name: for the creature, describe its body as the eyewitness accounts do, once,
 in "creature": plain physical words for its height, build, head shape, eyes, skin, fur or feathers, wings, limbs,
 color and how it stands ("" if the story has no creature). Give its head the shape the accounts give (a wolf's head
@@ -267,7 +299,8 @@ Also write, all in American English for """ + AUDIENCE + """:
   amber" for a desert); no gore words;
 Return only JSON shaped like:
 {{"title": "...", "caption": "...", "hashtags": ["..."], "mood": "...", "thumbnail": "...", "palette": "...",
-  "creature": "...", "scenes": [{{"narration": "...", "image_prompt": "...", "shows_creature": true}}]}}
+  "creature": "...", "scenes": [{{"narration": "...", "image_prompt": "...", "shot": "full", "action": "sighting",
+  "shows_creature": true}}]}}
 
 Script:
 {script}"""
@@ -603,6 +636,86 @@ def write_script(topic: str, fmt: str = "facts", source: str | None = None) -> s
     return fact_check(script, brief, name) if source else script
 
 
+SHOTS = {  # words put before the image_prompt; where its subject usually is (x, y, 0-1 of the picture); the share
+           # of the picture's height the subject should fill (0: drawn small on purpose)
+    "wide": ("Wide establishing shot at eye level: the whole place in view, the subject full-length in the middle "
+             "distance, about a third of the picture's height.", (0.5, 0.5), 0.25),
+    "high": ("High-angle shot looking down from above: the subject small and alone in the middle of the picture, "
+             "empty ground all around it.", (0.5, 0.5), 0),
+    "overhead": ("Top-down bird's-eye view looking straight down from directly above at the ground or a flat "
+                 "surface.", (0.5, 0.45), 0),
+    "full": ("Full-length shot at eye level: the subject whole from top to bottom, large and centered, filling two "
+             "thirds of the picture's height.", (0.5, 0.38), 0.55),
+    "low": ("Low-angle shot from the ground looking up, a worm's-eye view: the subject towers whole against the "
+            "night sky, the horizon low in the picture.", (0.5, 0.35), 0.6),
+    "over_shoulder": ("Over-the-shoulder shot: the back of a witness's head and one shoulder, dark and large in the "
+                      "lower left corner; beyond them, clear and whole, what they are looking at.", (0.6, 0.42), 0.35),
+    "medium": ("Medium shot at eye level: the subject from the waist up, its hands and what they touch large in the "
+               "upper middle of the picture.", (0.5, 0.4), 0.5),
+    "pov": ("First-person point-of-view shot through the witness's own eyes, framed by what they look through: a "
+            "windshield, a window frame, a doorway or a flashlight beam.", (0.5, 0.45), 0),
+    "close": ("Close-up: one hand, claw, foot, footprint or object fills most of the picture against a dark, simple "
+              "background.", (0.5, 0.45), 0.5),
+}
+HOOK_FRAME = "The subject centered, its head 40 to 50 percent of the way down, dark empty space in the top third."
+FIGURE = ("full", "low")  # whole-body shots: never three in a row
+SWAP = {"full": "low", "low": "full", "wide": "high", "high": "wide", "medium": "over_shoulder",
+        "over_shoulder": "medium"}  # same content, another angle; close, overhead and pov may repeat
+SHOT_ALIAS = {"close_up": "close", "closeup": "close", "over_the_shoulder": "over_shoulder", "ots": "over_shoulder",
+              "top_down": "overhead", "birds_eye": "overhead", "bird_s_eye": "overhead", "point_of_view": "pov",
+              "first_person": "pov", "low_angle": "low", "high_angle": "high", "establishing": "wide"}
+FACE = re.compile(r"\b(?:faces?|eyes|head|teeth|mouth|jaws?)\b", re.I)
+IMPACT = (r"fired|firing|gunfire|gunshots?|shots|crash(?:ed|ing)?|slamm(?:ed|ing)|smash(?:ed|ing)?|explod(?:ed|ing)|"
+          r"scream(?:ed|ing|s)?|shriek(?:ed|ing|s)?")  # never the singular "shot" ("shot on film")
+ACTIONS = {  # what a scene's words show happening: its words (Gemini's pick's fallback; first match wins), usual shot
+    "impact": (IMPACT, "over_shoulder"),
+    "absence": (r"vanish\w*|disappear\w*|no trace|gone|never (?:seen|found|caught)|couldn'?t (?:follow|find)|"
+                r"lost (?:it|its|the)", "high"),
+    "chase": (r"chas\w*|ran|runs?|running|fled|flee\w*|rac(?:ed|ing)|sprint\w*|bound(?:ed|ing)|drove|driving", "wide"),
+    "flight": (r"fl(?:ew|ying|ies|y)|swoop\w*|glid\w*|soar\w*|wings?|hover\w*", "low"),
+    "reach": (r"reach\w*|grabb?\w*|clawed|scratch\w*|knock(?:ed|ing)|tapp\w*|pounded|pounding", "pov"),
+    "towering": (r"tall|tower\w*|giant|huge|enormous", "low"),
+    "evidence": (r"footprints?|tracks|prints|casts?|claw marks|bones", "close"),  # not "hair"
+    "record": (r"photo\w*|film\w*|newspapers?|reports|headlines?|sketch\w*|maps?|plotted", "overhead"),
+    "explained": (r"hoax\w*|fake\w*|prank\w*|costume|skeptics?|explain\w*|suggested|mistaken", "full"),
+    "search": (r"search\w*|hunt\w*|police|sheriff|officers?|investigat\w*|posse|dogs|hounds", "wide"),
+    "reaction": (r"terrifi\w*|scared|afraid|froze|panick\w*", "medium"),
+    "sighting": (r"saw|spotted|seen|appeared|stood|watch\w*|reported", "over_shoulder"),
+    "place": (r"(?!)", "wide"),
+}
+
+
+def plan_shots(scenes: list[dict]) -> list[dict]:
+    """Each scene's "shot" and "action", in place: Gemini's picks when valid, else from its words. Scene 1 full, the
+    last low (full without the creature), the reveal never far unless nothing was there, no neighbour the same shot
+    (close, overhead, pov may repeat), never three whole-body frames in a row. Running it again changes nothing."""
+    for s in scenes:
+        if s.get("action") not in ACTIONS:
+            text = s["narration"].lower()
+            s["action"] = next((a for a, (w, _) in ACTIONS.items() if re.search(rf"\b(?:{w})\b", text)),
+                               "sighting" if s.get("shows_creature") else "place")
+        shot = re.sub(r"[^a-z]+", "_", str(s.get("shot") or "").lower()).strip("_")
+        shot = SHOT_ALIAS.get(shot, shot)
+        s["shot"] = shot if shot in SHOTS else ACTIONS[s["action"]][1]
+        if s["shot"] == "close" and s.get("shows_creature") and FACE.search(s["image_prompt"]):
+            s["shot"] = "medium"  # advertiser rule: never a close-up of the creature's face
+    n = len(scenes)
+    scenes[0]["shot"] = "full"
+    scenes[-1]["shot"] = "low" if scenes[-1].get("shows_creature") else "full"
+    if scenes[-2]["shot"] in ("wide", "high") and scenes[-2]["action"] != "absence":
+        scenes[-2]["shot"] = "medium"  # the reveal: the closest shot that still shows all of it
+    fig = lambda j: scenes[j]["shot"] in FIGURE
+    for k in range(1, n - 1):
+        near = {scenes[k - 1]["shot"]} | ({scenes[-1]["shot"]} if k == n - 2 else set())
+        shot = scenes[k]["shot"]
+        if shot in near and shot in SWAP:
+            shot = next((c for c in (SWAP[shot], "medium") if c not in near), shot)
+        if shot in FIGURE and fig(k - 1) and ((k >= 2 and fig(k - 2)) or k == n - 2):
+            shot = "medium"
+        scenes[k]["shot"] = shot
+    return scenes
+
+
 def parse_scenes(raw: str) -> dict:
     data = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))
     if not isinstance(data, dict) or not isinstance(data.get("title"), str) or not data["title"].strip():
@@ -634,6 +747,7 @@ def parse_scenes(raw: str) -> dict:
     data["mood"] = mood if mood in MOODS else "mystery"
     data["thumbnail"] = " ".join(data["thumbnail"].split()) if isinstance(data.get("thumbnail"), str) else ""
     data["palette"] = " ".join(data["palette"].split())[:80] if isinstance(data.get("palette"), str) else ""
+    plan_shots(scenes)
     return data
 
 
@@ -809,13 +923,18 @@ def gen_images(scenes_json: Path, only: set[int] | None = None, on_image=None) -
     def one(n: int, source) -> Path | None:
         if stop.is_set():
             return None
-        prompt = f"{style} {scenes[n - 1]['image_prompt']}"
-        if creature and scenes[n - 1].get("shows_creature"):
-            prompt += f" The creature, drawn exactly like this: {creature}"
+        s = scenes[n - 1]  # the shot's words between the style and the prompt; jobs from before shots: none
+        frame = SHOTS[s["shot"]][0] if s.get("shot") in SHOTS else ""
+        prompt = " ".join(filter(None, (style, frame, HOOK_FRAME if frame and n == 1 else "", s["image_prompt"])))
+        if creature and s.get("shows_creature"):
+            prompt += (" Only the part of the creature named here is in view; it looks like this: "
+                       if s.get("shot") == "close" else " The creature, drawn exactly like this: ") + creature
+        near = s.get("shot") in ("close", "medium", "over_shoulder", "pov")  # GENTLER's "seen from a distance"
+        gentle = (prompt.replace(frame, SHOTS["wide"][0]) if near else prompt) + GENTLER  # no longer fights the shot
         for attempt in range(3):  # the safety filter flags some monster scenes: a new seed, then this PC's model (no
             try:                  # filter, the prompt as written), or on Cloudflare only a gentler prompt
                 data = (local_image(prompt) if attempt == 2 and mode != "cloud"
-                        else source(prompt + (GENTLER if attempt == 2 else "")))
+                        else source(gentle if attempt == 2 else prompt))
                 break
             except Flagged as e:
                 if attempt == 2:
@@ -896,29 +1015,72 @@ creature, person, place or object the line names) is missing, hard to make out o
 when anything in it contradicts the line; when it has any text or lettering; when it shows animals the line doesn't
 name, or a cute or cartoonish creature; when a person is drawn where the creature should be; when the creature isn't
 drawn as described below (its body, colors, hands or head). Image 1 is the opening frame: it also fails unless the
-creature (or the sight its line is about) is whole, large and centered.
-For each failed image write a new image_prompt that fixes it: one vertical illustration of exactly what its line
+creature (or the sight its line is about) is whole, large and centered. A line may name its shot and its action. An
+image also fails when that action (a hand reaching in, shots fired into the trees, footprints found, a chase) isn't
+the clearest thing in it, or when it is a frightening close-up of a face; a framing different from its shot never
+fails an image by itself.
+For each failed image write a new image_prompt that fixes it, for the same shot, with no shot, angle or distance
+words (the shot adds them): one vertical illustration of exactly what its line
 says, its subject large and clear in the foreground, no text or lettering, people from behind or in silhouette; no
 blood, gore, wounds, corpses, weapons aimed at anyone, nudity or frightening close-ups of faces. When the creature
 belongs in the image, call it "the creature" and describe it inline in full, in the words below, never as "a
 figure", "an entity" or "a shape"; when it doesn't, leave it out of the prompt.
 The creature, as the accounts describe it: {creature}
+For every image also give "box": where the main subject its line is about is (the creature whenever it is in the
+image), as [ymin, xmin, ymax, xmax] from 0 to 1000; "moving": which way that subject moves across the picture as the
+viewer sees it (running, walking, flying, driving, falling), "left", "right", "up" or "down", or "none" when it
+stands, sits or faces the viewer; and "shot": how the image is actually framed, one of wide, high, overhead, full,
+low, over_shoulder, medium, pov, close.
 Return only JSON, one entry per image, with a score from 0 (shows nothing of its line) to 10 (shows it exactly):
-[{{"scene": 1, "match": true, "score": 9, "image_prompt": ""}}]
+[{{"scene": 1, "match": true, "score": 9, "box": [300, 220, 960, 780], "moving": "none", "shot": "full",
+  "image_prompt": ""}}]
 
 {lines}"""
 
 
+def hook_framed(box) -> bool:
+    """Scene 1's subject (box: [y0, x0, y1, x1], 0-1) is large, centred and whole: at least 0.45 of the height."""
+    y0, x0, y1, x1 = box
+    return y1 - y0 >= 0.45 and 0.3 <= (x0 + x1) / 2 <= 0.7 and 0.1 <= y0 <= 0.5
+
+
+def read_look(entry: dict, image: Path) -> dict | None:
+    """How check_images saw a drawn image (its subject's box, 0-1, which way it moves, its shot), tagged with the
+    image's name and size so a redraw makes it stale; None for a missing or junk box."""
+    box = entry.get("box")
+    if not (isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box)):
+        return None
+    y0, x0, y1, x1 = (min(max(v / 1000, 0.0), 1.0) for v in box)
+    if y1 - y0 < 0.05 or x1 - x0 < 0.05:
+        return None
+    return {"box": [round(v, 3) for v in (y0, x0, y1, x1)],
+            "moving": entry["moving"] if entry.get("moving") in ("left", "right", "up", "down") else "none",
+            "shot": entry["shot"] if entry.get("shot") in SHOTS else "",
+            "image": image.name, "bytes": image.stat().st_size}
+
+
+def fresh_look(scene: dict, image: Path) -> dict | None:
+    """The scene's look while it is still of this image (same name and size), else None."""
+    look = scene.get("look")
+    return look if (isinstance(look, dict) and look.get("image") == image.name
+                    and look.get("bytes") == image.stat().st_size) else None
+
+
 def check_images(job: Path) -> dict[int, str]:
     """A second look by Gemini at the drawn scenes: {scene number: new image_prompt} for the images that don't show
-    what their words say, the 3 worst at most. One request with every image shrunk to 384 px wide (the full PNGs
-    would pass the 20 MB inline limit)."""
+    what their words say, the 3 worst at most; scene 1 redrawn as written when its subject came out small, off-centre
+    or cut off. Each kept image's look (read_look) is saved in scenes.json for the camera. One request with every
+    image shrunk to 384 px wide (the full PNGs would pass the 20 MB inline limit)."""
     data, images = _scenes(job), scene_images(job)
     numbers = [int(p.stem) for p in images]
     small = [subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(p), "-vf", "scale=384:-2", "-frames:v", "1",
                              "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "-"],
                             capture_output=True, check=True).stdout for p in images]
-    lines = "\n".join(f"Scene {n}: {data['scenes'][n - 1]['narration'].strip()}" for n in numbers)
+    def label(s: dict) -> str:  # "Scene 3 (pov shot, action: reach)"; jobs from before shots: "Scene 3"
+        return (f" ({s['shot'].replace('_', '-')} shot, action: {s['action']})"
+                if s.get("shot") in SHOTS and s.get("action") in ACTIONS else "")
+    lines = "\n".join(f"Scene {n}{label(data['scenes'][n - 1])}: {data['scenes'][n - 1]['narration'].strip()}"
+                      for n in numbers)
     prompt = CHECK_PROMPT.format(creature=data.get("creature") or "(none: no creature in this story)", lines=lines)
     if source := job_source(job):  # the creature and each line are judged against the record
         prompt += ARTICLE_NOTE.format(also=" The creature must look as it describes.", source=source)
@@ -927,7 +1089,21 @@ def check_images(job: Path) -> dict[int, str]:
     fails = [e for e in items if isinstance(e, dict) and e.get("scene") in numbers and e.get("match") is False
              and isinstance(e.get("image_prompt"), str) and e["image_prompt"].strip()] if isinstance(items, list) else []
     fails.sort(key=lambda e: e["score"] if isinstance(e.get("score"), (int, float)) else 10)
-    return {int(e["scene"]): " ".join(e["image_prompt"].split()) for e in fails[:3]}
+    fixes = {int(e["scene"]): " ".join(e["image_prompt"].split()) for e in fails[:3]}
+    looks = {e["scene"]: e for e in items if isinstance(e, dict) and e.get("scene") in numbers} if isinstance(
+        items, list) else {}
+    first = data["scenes"][0]
+    hook = read_look(looks.get(1, {}), images[0]) if numbers[:1] == [1] else None
+    # A creature job's prompt without "creature" would lose its description in runner's redraw: kept as drawn.
+    if (hook and 1 not in fixes and not hook_framed(hook["box"])
+            and (not data.get("creature") or "creature" in first["image_prompt"].lower())):
+        fixes = {1: " ".join(first["image_prompt"].split()), **dict(list(fixes.items())[:2])}
+    for n, p in zip(numbers, images):  # an image sent for a redraw gets no look
+        data["scenes"][n - 1].pop("look", None)
+        if n not in fixes and (look := read_look(looks.get(n, {}), p)):
+            data["scenes"][n - 1]["look"] = look
+    (job / "scenes.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    return fixes
 
 
 _tts = None  # (model, voice_state), loaded once: both are slow to build
@@ -997,29 +1173,124 @@ def scene_durations(texts: list[str], words: list[dict], total: float) -> list[f
     return durations
 
 
-# Slow camera moves as zoompan (zoom, x, y); {p} runs 0 -> 1 over the clip. Pans hold 1.1 zoom to have room to move.
-MOVES = {"zoom_in": ("1+0.1*{p}", "(iw-iw/zoom)/2", "(ih-ih/zoom)/2"),
-         "zoom_out": ("1.1-0.1*{p}", "(iw-iw/zoom)/2", "(ih-ih/zoom)/2"),
-         "pan_left": ("1.1", "(iw-iw/zoom)*(1-{p})", "(ih-ih/zoom)/2"),
-         "pan_right": ("1.1", "(iw-iw/zoom)*{p}", "(ih-ih/zoom)/2"),
-         "pan_up": ("1.1", "(iw-iw/zoom)/2", "(ih-ih/zoom)*(1-{p})")}
 # Frames faded on each side of a cut: a ~0.33 s dip through black. Baked into the clips, so the join only copies them.
 FADE = 5
+PUSHES = {"hook_push": "push_in", "push_in": "push_in", "punch_in": "push_in", "pull_out": "pull_out"}  # families
 
 
-def camera_moves(seed: str, count: int) -> list[str]:
-    """A move per scene, never the same twice in a row; seeded by the job name, so a re-render looks the same."""
-    rng, moves = random.Random(zlib.crc32(seed.encode())), []
-    for _ in range(count):
-        moves.append(rng.choice([m for m in MOVES if moves[-1:] != [m]]))
+def camera_moves(scenes: list[dict], looks: list, seconds: list[float]) -> list[str]:
+    """A move per scene from what it shows and how it was drawn (looks: fresh_look's, or None); never random, so a
+    re-render looks the same. The hook pushes in, the reveal punches in (pulls out on nothing found), the last scene
+    does the opposite; one impact; a track or tilt only the way check_images saw the subject move, on 2.5 s or more."""
+    n, moves = len(scenes), []
+    for k, (s, look, sec) in enumerate(zip(scenes, looks, seconds)):
+        look = look or {}
+        way = look.get("moving", "none") if sec >= 2.5 else "none"
+        drawn = look.get("shot") or s["shot"]
+        if k == 0:
+            m = "hook_push"
+        elif k == n - 1:
+            m = "push_in" if moves[-1] == "pull_out" else "pull_out"
+        elif k == n - 2:
+            m = "pull_out" if s["action"] == "absence" else "punch_in"
+        elif s["action"] == "impact" and "impact" not in moves:
+            m = "impact"
+        elif way in ("left", "right"):
+            m = f"track_{way}"
+        elif way in ("up", "down"):
+            m = f"tilt_{way}"
+        elif s["action"] == "towering" and drawn in FIGURE and sec >= 2.5:
+            m = "tilt_up"
+        elif s["action"] in ("chase", "flight", "search", "explained", "absence"):
+            m = "pull_out"
+        else:
+            m = "push_in"
+        if 0 < k < n - 2 and m in ("push_in", "pull_out"):  # never in, in or out, out; the reveal too when it can
+            flip = "pull_out" if m == "push_in" else "push_in"
+            nxt = ("pull_out" if scenes[-2]["action"] == "absence" else "push_in") if k == n - 3 else None
+            if PUSHES.get(moves[-1]) == m or (m == nxt and PUSHES.get(moves[-1]) != flip):
+                m = flip
+        moves.append(m)
     return moves
 
 
-def image_clip(image: Path, seconds: float, out: Path, move: str, fade_in: bool = False,
-               fade_out: bool = False) -> None:
-    """Clip of exactly `seconds`, 1080x1920, with one of MOVES; the fades are the cuts to its neighbours."""
+MAXZ, TIGHT = 1.2, 1.28  # the zoom cap (a 720 px still at most 1.8x); a long scene's cut-in, the one exception
+SPLIT = 4.5  # seconds: a push or pull this long cuts in (or out) once, on a sentence or clause start
+EASE = {"io": "(0.8*(1-cos(PI*{p}))/2+0.2*{p})",  # 20% linear: never stops dead (x264 pulses on still frames)
+        "out": "(0.8*(1-pow(1-{p},3))+0.2*{p})", "lin": "{p}"}
+_X, _Y = "clip(iw*({c})-iw/zoom/2,0,iw-iw/zoom)", "clip(ih*({c})-ih/zoom/2,0,ih-ih/zoom)"
+_TOWARD = (_X.format(c="0.5+({fx}-0.5)*{e}"), _Y.format(c="0.5+({fy}-0.5)*{e}"))
+_ON = (_X.format(c="{fx}"), _Y.format(c="{fy}"))
+_SHAKE = "+20*exp(-(on-{b})/5)*{f}((on-{b})*{w})*gte(on,{b})"  # 10 output px, gone in ~0.5 s
+MOVES = {  # zoompan (zoom, x, y, easing): {e} eased 0 -> 1, {a} zoom added, {fx},{fy} the subject, {b} the beat frame
+    "hook_push": ("1+{a}*{e}", *_TOWARD, "out"),
+    "push_in": ("1+{a}*{e}", *_TOWARD, "io"),
+    "pull_out": ("1+{a}*(1-{e})", _X.format(c="{fx}+(0.5-{fx})*{e}"), _Y.format(c="{fy}+(0.5-{fy})*{e}"), "io"),
+    "punch_in": ("1+0.14*(1-pow(1-clip(on/6,0,1),3))+0.04*{e}", *_ON, "lin"),
+    "impact": ("1.05+0.10*(1-pow(1-clip((on-{b})/6,0,1),3))+0.03*{e}",
+               "clip(iw*{fx}-iw/zoom/2" + _SHAKE.replace("{f}", "sin").replace("{w}", "2.4") + ",0,iw-iw/zoom)",
+               "clip(ih*{fy}-ih/zoom/2" + _SHAKE.replace("{f}", "cos").replace("{w}", "3.1") + ",0,ih-ih/zoom)", "lin"),
+    "tight": (f"{TIGHT}+0.02*{{e}}", *_ON, "io"),  # the cut-in's closer framing only
+    "tilt_up": ("1+{a}", _X.format(c="{fx}"), "(ih-ih/zoom)*(1-{e})", "io"),
+    "tilt_down": ("1+{a}", _X.format(c="{fx}"), "(ih-ih/zoom)*{e}", "io"),
+    "track_right": ("1+{a}", "(iw-iw/zoom)*{e}", _Y.format(c="{fy}"), "lin"),
+    "track_left": ("1+{a}", "(iw-iw/zoom)*(1-{e})", _Y.format(c="{fy}"), "lin"),
+}
+
+
+def move_amount(move: str, seconds: float) -> float:
+    """Zoom added over the clip: about the same speed at any length, within limits (and under MAXZ)."""
+    lo, rate, hi = {"hook_push": (0.14, 0, 0.14), "tilt_up": (0.10, 0.06, 0.15), "tilt_down": (0.10, 0.06, 0.15),
+                    "track_left": (0.12, 0.07, 0.20), "track_right": (0.12, 0.07, 0.20)}.get(move, (0.08, 0.05, 0.15))
+    return min(max(rate * seconds, lo), hi)
+
+
+def camera(scene: dict, look: dict | None, move: str, seconds: float, words: list[dict], start: float) -> dict:
+    """image_clip's keywords for one scene: the subject where check_images saw it (else where its shot puts it),
+    a push all the way to MAXZ when it was drawn smaller than its shot asks, the impact word's frame, the cut-in.
+    words: the scene's timed words; start: the clip's start in the video, in seconds."""
+    _, focus, fill = SHOTS[scene["shot"]]
+    frames, amount = round(seconds * 30), move_amount(move, seconds)
+    if look:
+        y0, x0, y1, x1 = look["box"]
+        fy = y0 + 0.3 * (y1 - y0) if scene["shot"] in ("full", "low", "over_shoulder", "medium") else (y0 + y1) / 2
+        focus = (min(max((x0 + x1) / 2, 0.2), 0.8), min(max(fy, 0.2), 0.6))  # never an edge or under the captions
+        if move == "push_in" and fill and y1 - y0 < fill:
+            amount = MAXZ - 1  # drawn smaller than its shot asks: push all the way in
+    at = [round((w["start"] - start) * 30) for w in words]
+    beat = next((f for f, w in zip(at, words) if re.fullmatch(IMPACT, _key(w["word"]))), FADE + 3)
+    cut = 0
+    if seconds >= SPLIT and move in ("push_in", "pull_out"):  # a sentence start, else a clause start; never mid-phrase
+        fits = [(f, prev["word"].rstrip("\"')”’")[-1:]) for f, prev in zip(at[1:], words)
+                if 45 <= f <= frames - 45]
+        sentences = [f for f, end in fits if end in ".?!"]
+        clauses = [f for f, end in fits if end in ",;:"]
+        cut = sentences[-1] if sentences else min(clauses, key=lambda f: abs(f - frames / 2), default=0)
+    return {"focus": focus, "amount": round(amount, 4), "beat": min(max(beat, FADE), max(FADE, frames - 12)),
+            "cut": cut}
+
+
+def _zoompan(move: str, frames: int, start: int, a: float, focus, beat: int) -> list[str]:
+    """zoompan's z, x and y for one move over frames, from output frame start."""
+    z, x, y, ease = MOVES[move]
+    e = EASE[ease].format(p=f"((on-{start})/{max(1, frames - 1)})")
+    v = {"a": f"{a:.4f}", "fx": f"{focus[0]:.3f}", "fy": f"{focus[1]:.3f}", "b": beat}
+    return [t.replace("{e}", e).format(**v) for t in (z, x, y)]
+
+
+def image_clip(image: Path, seconds: float, out: Path, move: str, fade_in: bool = False, fade_out: bool = False,
+               focus=(0.5, 0.45), amount: float | None = None, beat: int = FADE + 3, cut: int = 0) -> None:
+    """Clip of exactly `seconds`, 1080x1920, with one of MOVES on focus (x, y, 0-1 of the picture); the fades are the
+    cuts to its neighbours. amount: the zoom added (default move_amount); beat: impact's frame; cut: the frame of a
+    push's cut in to TIGHT (a pull: its cut out from TIGHT), 0 for none. camera() gives the keywords."""
     frames = max(1, round(seconds * 30))
-    z, x, y = (e.format(p=f"on/{max(1, frames - 1)}") for e in MOVES[move])
+    a = move_amount(move, seconds) if amount is None else amount
+    if cut:  # two framings of one picture: the shot, then a cut in to TIGHT; a pull: TIGHT, then a cut out
+        first, second = ("tight", "pull_out") if move == "pull_out" else ("push_in", "tight")
+        one, two = _zoompan(first, cut, 0, 0.06, focus, beat), _zoompan(second, frames - cut, cut, 0.08, focus, beat)
+        z, x, y = (f"if(lt(on,{cut}),{p},{q})" for p, q in zip(one, two))
+    else:
+        z, x, y = _zoompan(move, frames, 0, a, focus, beat)
     fades = ((f",fade=t=in:n={FADE}" if fade_in else "")
              + (f",fade=t=out:s={frames - FADE}:n={FADE}" if fade_out else ""))
     out.parent.mkdir(exist_ok=True)
@@ -1133,15 +1404,27 @@ def render(job: Path, on_step=None, cancelled=None) -> Path:
         say("Narrating with your voice (CPU)…")
         narrate(job)
     words = timed_words(job, say, cancelled)  # once: the cuts and the captions both follow them
-    texts = [s["narration"] for s in _scenes(job)["scenes"]]
+    data = _scenes(job)
+    texts = [s["narration"] for s in data["scenes"]]
     durations = scene_durations(texts, words, wav_seconds(job / "narration.wav"))
     say(f"Narration ready: {sum(durations) - TAIL_PAD:.1f} s")
     work = list(zip(scene_images(job), durations))
     clips = [job / "clips" / f"{image.stem}.mp4" for image, _ in work]  # scene order, whichever finishes first
-    moves, last = camera_moves(job.name, len(work)), len(work) - 1
+    scenes = plan_shots(data["scenes"])  # old jobs: shots and actions from their words, not saved
+    shown = [scenes[int(image.stem) - 1] for image, _ in work]
+    looks = [fresh_look(s, image) for s, (image, _) in zip(shown, work)]
+    moves, last = camera_moves(shown, looks, [sec for _, sec in work]), len(work) - 1
+    counts = [len(t.split()) for t in texts]
+    spoken = sum(counts) == len(words)
+    cams = [camera(s, look, moves[k], sec, words[sum(counts[:k]):sum(counts[:k + 1])] if spoken else [],
+                   sum(durations[:k])) for k, (s, look, (_, sec)) in enumerate(zip(shown, looks, work))]
+    if last:
+        cams[-2]["cut"] = 0  # the reveal is never cut in two
     say(f"Making {len(clips)} zoom clips…")
     with ThreadPoolExecutor(3) as pool:  # ponytail: 3 at once, each ffmpeg already uses several cores
-        futures = [pool.submit(image_clip, image, seconds, out, moves[k], k > 0, k < last)
+        # the punch-in reveal is a hard cut on both sides: no dip to black before the pop
+        futures = [pool.submit(image_clip, image, seconds, out, moves[k], k > 0 and moves[k] != "punch_in",
+                               k < last and moves[k + 1] != "punch_in", **cams[k])
                    for k, ((image, seconds), out) in enumerate(zip(work, clips))]
         try:
             for k, f in enumerate(as_completed(futures), 1):
