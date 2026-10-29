@@ -1389,6 +1389,25 @@ def test_each_channel_tops_home_with_its_own_numbers():
         web.analytics.videos, web.analytics.configured_channel = orig
 
 
+def test_rising_rivals_on_each_home():
+    orig = (web.analytics.configured_channel, web.analytics.videos, web.analytics.rivals)
+    web.analytics.videos = lambda **kw: []
+    web.analytics.rivals = lambda key, wait=False: [
+        {"id": "b", "title": f"{key} <hit>", "channel": "Other & co", "views": 6000, "per_day": 2000.0,
+         "published": "2026-10-28T12:00:00+00:00", "url": "https://youtube.com/shorts/b"}]
+    try:
+        with dashboard() as (call, started, port), skits_folder():
+            web.analytics.configured_channel = lambda key="lantern": ""
+            assert "Rising in your niche" not in call("GET", "/")[1].decode()  # no channel connected: nothing
+            web.analytics.configured_channel = lambda key="lantern": "UC" + key
+            home, skits = call("GET", "/")[1].decode(), call("GET", "/", Cookie=SKITS)[1].decode()
+            assert "Rising in your niche" in home and "lantern &lt;hit&gt;" in home and "skits &lt;hit&gt;" in skits
+            assert 'href="https://youtube.com/shorts/b" target="_blank"' in home and "Other &amp; co" in home
+            assert "<b>2,000</b>/day" in home
+    finally:
+        web.analytics.configured_channel, web.analytics.videos, web.analytics.rivals = orig
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:

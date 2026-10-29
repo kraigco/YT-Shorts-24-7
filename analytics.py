@@ -12,6 +12,7 @@ import threading
 import re
 import statistics
 import time
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
@@ -341,3 +342,74 @@ def new_niche(key: str, niche: str, today: date | None = None) -> str:
         raise ValueError("Gemini returned no usable niche line")
     views = p.shorts_views(list(dict.fromkeys(s for _, s, _ in picks if s)))
     return max(picks, key=lambda c: p.blend(c[2], shorts=views.get(c[1])) or 0)[0]  # ties: Gemini's order
+
+
+# Seed searches for each channel's rivals: plain words its viewers type. ponytail: fixed lists; derive them from the
+# niche if they drift from what the channel makes.
+RIVAL_QUERIES = {"lantern": ["cryptid", "urban legend", "folklore monster", "scary legend"],
+                 "skits": ["prank animation", "stickman animation", "roommate prank", "funny animation"]}
+SEARCH_WEEK = "https://www.youtube.com/results?search_query={}&sp=EgIIAw%3D%3D"  # filter: uploaded this week
+RIVALS_SECONDS = 6 * 3600  # rivals are looked up at most every 6 hours
+_rivals_busy: set[str] = set()  # channels whose rivals are being looked up in the background
+
+
+def find_rivals(queries: list[str], own: set[str], fetch=_page, now: datetime | None = None,
+                per_query: int = 8) -> list[dict]:
+    """This week's Shorts (3 minutes or less) that YouTube's public search shows for the queries, from channels not
+    in own, most views a day first, at most 10: id, title, channel, views, per_day, published (ISO), url. Each is read
+    once from its watch page; a page that won't load or parse is skipped."""
+    now = now or datetime.now(timezone.utc)
+    ids = []
+    for q in queries:
+        try:
+            ids += re.findall(r'"/shorts/([A-Za-z0-9_-]{11})"', fetch(SEARCH_WEEK.format(urllib.parse.quote(
+                f"{q} #shorts"))))[:per_query]
+        except OSError:
+            continue
+    found = []
+    for vid in dict.fromkeys(ids):
+        try:
+            html = fetch(WATCH.format(vid))
+            start = html.index('"videoDetails":') + len('"videoDetails":')
+            d = json.JSONDecoder().raw_decode(html, start)[0]
+            published = datetime.fromisoformat(re.search(r'"publishDate":"([^"]+)"', html).group(1))
+        except (OSError, AttributeError, ValueError):
+            continue
+        if d.get("channelId") in own or int(d.get("lengthSeconds") or 0) > 180:
+            continue
+        views = int(d.get("viewCount") or 0)
+        days = max((now - published).total_seconds() / 86400, 0.25)  # a few hours old: not yet a day's worth
+        found.append({"id": vid, "title": d.get("title", ""), "channel": d.get("author", ""), "views": views,
+                      "per_day": views / days, "published": published.isoformat(),
+                      "url": f"https://youtube.com/shorts/{vid}"})
+    return sorted(found, key=lambda r: -r["per_day"])[:10]
+
+
+def rivals(key: str, wait: bool = False) -> list[dict]:
+    """The channel's rising rivals (find_rivals with its RIVAL_QUERIES, our channels left out), cached in
+    JOBS/.rivals-<key>.json for RIVALS_SECONDS (10 minutes when the look found none). The home page never waits: it
+    gets the cache, [] at first, while a fresh look runs in the background; wait looks first when the cache is stale."""
+    path = p.JOBS / f".rivals-{key}.json"
+    try:
+        cached = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cached = {"at": 0, "shorts": []}
+    if time.time() - cached["at"] < RIVALS_SECONDS:
+        return cached["shorts"]
+
+    def look(find=find_rivals) -> list[dict]:  # bound now, so a look still running uses what was set when it began
+        try:
+            own = {c for c in (configured_channel(k) for k in channels.CHANNELS) if c}
+            shorts = find(RIVAL_QUERIES[key], own)
+            at = time.time() if shorts else time.time() - RIVALS_SECONDS + 600
+            path.write_text(json.dumps({"at": at, "shorts": shorts}), encoding="utf-8")
+            return shorts
+        finally:
+            _rivals_busy.discard(key)
+    if key in _rivals_busy:
+        return cached["shorts"]
+    _rivals_busy.add(key)
+    if wait:
+        return look()
+    threading.Thread(target=look, daemon=True).start()
+    return cached["shorts"]

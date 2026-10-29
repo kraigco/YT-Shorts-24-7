@@ -436,6 +436,11 @@ button.icon:hover { color: var(--red); background: var(--red-soft); border-color
 .queue .hook { display: block; font-size: 13px; color: var(--muted); }
 .queue .when { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 12px;
                font-weight: 600; color: var(--amber); }
+.rivals { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 2px; }
+.rivals li { padding: 8px 0; border-top: 1px solid var(--line); }
+.rivals li:first-child { border-top: 0; }
+.rivals a { font-weight: 600; overflow-wrap: anywhere; }
+.rivals .meta { display: block; font-size: 13px; color: var(--muted); }
 button.small { min-height: 30px; padding: 0 12px; font-size: 13px; }
 .score { font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .queue li:first-child .score { color: var(--amber); }  /* amber only where the next thing happens */
@@ -1145,7 +1150,8 @@ def home(clip_error: str = "", picked: bool = False) -> str:
                       tools=pick_bar(picked) if finished or rejected else ""))
     lantern = ch.key == channels.DEFAULT  # Find best and clips are Lantern's for now
     board = f'<div class="board">{board}</div>' if rows or not lantern else first_run()
-    rail = niche_panel(ch) + topics_panel(ch, nudge=bool(rows)) + (clip_panel(clip_error) if lantern else "")
+    rail = (niche_panel(ch) + topics_panel(ch, nudge=bool(rows)) + rivals_panel(ch)
+            + (clip_panel(clip_error) if lantern else ""))
     # No auto-refresh on home, since it would wipe half-typed input; the exception is the few seconds Gemini suggests topics.
     return page(f'<h1 class="sr">Jobs</h1><div class="studio"><div>{channel_strip(ch)}'
                 f'{start_form(ch)}{board}</div>'
@@ -1185,6 +1191,20 @@ def first_run() -> str:
             'revise and post.</p>'
             f'<form method="post" action="/find"><button class="primary"{busy}>Find the best story in my niche</button>'
             f'{channel_field()}</form><p class="hint">Or type a story or a theme above, or press Start now in Up next.</p></section>')
+
+
+def rivals_panel(ch: channels.Channel) -> str:
+    """Rising in your niche: other channels' Shorts from this week with the most views a day (analytics.rivals,
+    cached, so home never waits), to see what works right now. Nothing until the channel is connected or the first
+    look is in."""
+    shorts = analytics.rivals(ch.key)[:5] if analytics.configured_channel(ch.key) else []
+    if not shorts:
+        return ""
+    rows = "".join(f'<li><a href="{esc(r["url"])}" target="_blank" rel="noopener">{esc(r["title"])}</a>'
+                   f'<span class="meta">{esc(r["channel"])} · <b>{r["per_day"]:,.0f}</b>/day</span></li>' for r in shorts)
+    return ('<section class="panel" aria-labelledby="h-rivals"><h2 id="h-rivals">Rising in your niche</h2>'
+            f'<ol class="rivals">{rows}</ol><p class="hint">Other channels’ Shorts from this week with the most views a '
+            'day. Make your own take on what works; never copy one.</p></section>')
 
 
 def niche_panel(ch: channels.Channel) -> str:

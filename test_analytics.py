@@ -264,6 +264,49 @@ def test_new_niche_from_numbers_trends_and_shorts_demand():
             if v is not None: os.environ[k] = v
 
 
+def test_rivals_rank_other_channels_shorts_by_views_a_day():
+    # Rising in your niche: this week's Shorts from other channels, read off YouTube's public search and watch pages.
+    def watch(vid, views, channel, seconds, published):
+        details = json.dumps({"videoId": vid, "title": f"Short {vid} <x>", "lengthSeconds": str(seconds),
+                              "channelId": channel, "author": f"Chan {channel}", "viewCount": str(views)})
+        return f'x"videoDetails":{details},"more":1 "publishDate":"{published}"'
+    pages = {"search cryptid": '"/shorts/aaaaaaaaaaa" "/shorts/bbbbbbbbbbb" "/shorts/ccccccccccc"',
+             "search legend": '"/shorts/bbbbbbbbbbb" "/shorts/ddddddddddd" "/shorts/eeeeeeeeeee"',
+             "aaaaaaaaaaa": watch("aaaaaaaaaaa", 1000, "UCother", 20, "2026-10-26T12:00:00+00:00"),  # 1 day: 1,000/day
+             "bbbbbbbbbbb": watch("bbbbbbbbbbb", 6000, "UCother2", 30, "2026-10-24T12:00:00+00:00"),  # 3 days: 2,000
+             "ccccccccccc": watch("ccccccccccc", 9000, "UCmine", 25, "2026-10-26T12:00:00+00:00"),  # ours: left out
+             "ddddddddddd": watch("ddddddddddd", 50000, "UCother", 600, "2026-10-26T12:00:00+00:00"),  # 10 min: no Short
+             "eeeeeeeeeee": "a private video, no details"}
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        if "results?" in url:
+            return pages["search " + ("cryptid" if "cryptid" in url else "legend")]
+        return pages[url[-11:]]
+    got = analytics.find_rivals(["cryptid", "legend"], {"UCmine"}, fetch=fetch, now=NOW)
+    assert [(r["id"], round(r["per_day"]), r["channel"]) for r in got] == [
+        ("bbbbbbbbbbb", 2000, "Chan UCother2"), ("aaaaaaaaaaa", 1000, "Chan UCother")]
+    assert got[0]["url"] == "https://youtube.com/shorts/bbbbbbbbbbb" and got[0]["views"] == 6000
+    assert got[0]["title"] == "Short bbbbbbbbbbb <x>"
+    assert sum("watch?v=bbbbbbbbbbb" in u for u in asked) == 1  # found by both searches, read once
+    assert all("sp=EgIIAw%3D%3D" in u for u in asked if "results?" in u)  # uploaded this week
+    assert analytics.find_rivals(["x"], set(), fetch=lambda url: (_ for _ in ()).throw(OSError())) == []
+
+
+def test_rivals_cached_for_the_home_page():
+    d, orig = Path(tempfile.mkdtemp()), (pipeline.JOBS, analytics.find_rivals)
+    pipeline.JOBS, calls = d, []
+    analytics.find_rivals = lambda queries, own, **kw: calls.append(queries) or [{"id": "a", "per_day": 5.0}]
+    try:
+        assert analytics.rivals("skits", wait=True) == [{"id": "a", "per_day": 5.0}]  # fetched, then cached on disk
+        assert analytics.rivals("skits", wait=True) == [{"id": "a", "per_day": 5.0}] and len(calls) == 1
+        assert calls[0] == analytics.RIVAL_QUERIES["skits"] and (d / ".rivals-skits.json").exists()
+        assert analytics.rivals("lantern") == []  # nothing cached yet: home shows nothing and fetches behind
+    finally:
+        pipeline.JOBS, analytics.find_rivals = orig
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:
