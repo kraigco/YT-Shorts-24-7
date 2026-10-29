@@ -873,7 +873,7 @@ def skit_stubs(fail_render: list | None = None):
         return out
     voices.speak = speak
     voices.release = lambda: calls.append(("release",)) or calls.append(("card held", pipeline._gpu_lock.locked()))
-    def render(job, data, cast, wavs, say=None, images=None):
+    def render(job, data, cast, wavs, say=None, images=None, cancelled=None):
         if fail_render:
             raise RuntimeError(fail_render.pop())
         calls.append(("render", [w.name for w in wavs]))

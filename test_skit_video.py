@@ -1,10 +1,11 @@
-import itertools, json, math, subprocess, tempfile
+import contextlib, itertools, json, math, os, shutil, subprocess, tempfile
 from pathlib import Path
 
 import cairo
 import numpy as np
 import scipy.io.wavfile
 
+import motion
 import pipeline
 import skit as sk
 import skit_video as sv
@@ -332,6 +333,61 @@ def test_missing_location_uses_first_then_backdrop():
     assert sv.background_for("attic", {}) is None
 
 
+@contextlib.contextmanager
+def motion_stub(ready=True, fail=None, env="on"):
+    """motion.ready and motion.render stubbed (the base copied to out, or fail raised); yields each render's
+    (index.html, fps)."""
+    calls, orig = [], (motion.ready, motion.render, os.environ.get("MOTION"))
+    def render(folder, out, fps=30, cancelled=None):
+        calls.append(((folder / "index.html").read_text(encoding="utf-8"), fps))
+        if fail:
+            raise fail
+        shutil.copy(folder / "assets" / "base.mp4", out)
+    motion.ready, motion.render, os.environ["MOTION"] = lambda: ready, render, env
+    try:
+        yield calls
+    finally:
+        motion.ready, motion.render = orig[:2]
+        if orig[2] is None:
+            os.environ.pop("MOTION")
+        else:
+            os.environ["MOTION"] = orig[2]
+
+
+def test_motion_graphics_or_plain_captions():
+    d = Path(tempfile.mkdtemp())
+    skit = {"lines": [line("Ben", "Why is the fridge screaming?", "shocked"), line("Mia", "Me.", "smug", reveal=True)]}
+    wavs = [wav(d / "0.wav", (0.5, 0.4)), wav(d / "1.wav", (0.5, 0.4))]
+    blue = np.array([int(c * 255) for c in CAST["Ben"][0].color])
+
+    def render(name, **stub):  # the video and whether frame 1 has Ben's caption, in his color, on the caption line
+        job, said = d / name, []
+        job.mkdir()
+        with motion_stub(**stub) as calls:
+            video = sv.render_skit(job, skit, CAST, wavs, said.append, images={}, prop_images={})
+        frame = np.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(video), "-frames:v", "1", "-f",
+                                              "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True,
+                                             check=True).stdout, np.uint8).reshape(1920, 1080, 3).astype(int)
+        assert sorted(p.name for p in job.iterdir()) == ["video.mp4"], list(job.iterdir())  # no leftovers
+        return (np.abs(frame[1100:1300] - blue).sum(axis=2) < 60).sum() > 500, calls, said
+
+    captioned, calls, said = render("motion")
+    assert not captioned and len(calls) == 1 and calls[0][1] == sv.FPS  # graphics over the bare picture, mouths in sync
+    assert "screaming?</span>" in calls[0][0] and not any("failed" in s for s in said)
+    captioned, calls, said = render("failed", fail=RuntimeError("HyperFrames failed: no Chrome"))
+    assert captioned and len(calls) == 1
+    assert "Motion graphics failed, plain captions instead: HyperFrames failed: no Chrome" in said, said
+    captioned, calls, _ = render("off", env="off")
+    assert captioned and not calls
+    captioned, calls, _ = render("not set up", ready=False)
+    assert captioned and not calls
+    try:
+        render("cancelled", fail=pipeline.Cancelled("cancelled"))
+        raise AssertionError("Cancel was swallowed")
+    except pipeline.Cancelled:
+        assert not list((d / "cancelled").iterdir())
+
+
 def test_render_small_skit():
     d = Path(tempfile.mkdtemp()) / "a job"
     d.mkdir()
@@ -342,7 +398,8 @@ def test_render_small_skit():
     wavs = [wav(d / "0.wav", (0.3, 0.9), (0.6, 0.15)),  # a shout, then talk: peaks far above the average, as real lines
             wav(d / "1.wav", (1.0, 0.4)), wav(d / "2.wav", (0.6, 0.4))]
     phone = {"phone": solid_png(d / "phone.png")}
-    video = sv.render_skit(d, skit, CAST, wavs, images={}, prop_images=phone)
+    with motion_stub(ready=False):  # the plain captions; test_motion_graphics_or_plain_captions has the graphics
+        video = sv.render_skit(d, skit, CAST, wavs, images={}, prop_images=phone)
     probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
                                        "stream=width,height,r_frame_rate:format=duration", "-of", "json", str(video)],
                                       capture_output=True, text=True, check=True).stdout)
