@@ -1,0 +1,148 @@
+{
+ "openings": [
+  "Ben just fought the hallway.",
+  "Why is Ben flat against air?",
+  "Ben got defeated by a door."
+ ],
+ "title": "He fought the hallway door",
+ "description": "Watch what happens when a simple clear wrap prank stops a roommate in his tracks. Roommate pranks are the best way to test who is paying attention at home. Have you ever fallen for an invisible wall prank?",
+ "tags": [
+  "RoommateWars",
+  "prank",
+  "roommates",
+  "funny",
+  "animation"
+ ],
+ "thumb": "Fighting The Air",
+ "locations": {
+  "hallway": "narrow apartment hallway, beige walls, light wood floor, white doorway frame, bright interior lighting"
+ },
+ "reveal_key": "Clear plastic wrap",
+ "props": {
+  "shiny doorway": "an empty-looking white hallway doorway, a faint shine stretched across it at face height, light wood floor",
+  "plastic wrap in the doorway": "close-up of clear plastic wrap stretched tight across a white hallway doorway, a round nose print in the middle"
+ },
+ "lines": [
+  {
+   "who": "Ben",
+   "say": "Why is the hallway hitting me?",
+   "face": "shocked",
+   "tone": "shout",
+   "do": "fall",
+   "sfx": "bonk",
+   "where": "hallway",
+   "show": "shiny doorway",
+   "reveal": false
+  },
+  {
+   "who": "Jake",
+   "say": "It is not hitting you, man.",
+   "face": "neutral",
+   "tone": "normal",
+   "do": "shrug",
+   "sfx": "",
+   "where": "hallway",
+   "show": "",
+   "reveal": false
+  },
+  {
+   "who": "Ben",
+   "say": "There is a shield right here.",
+   "face": "angry",
+   "tone": "deadpan",
+   "do": "point",
+   "sfx": "whoosh",
+   "where": "hallway",
+   "show": "shiny doorway",
+   "reveal": false
+  },
+  {
+   "who": "Jake",
+   "say": "You just walked too fast today.",
+   "face": "smug",
+   "tone": "sarcastic",
+   "do": "none",
+   "sfx": "",
+   "where": "hallway",
+   "show": "",
+   "reveal": false
+  },
+  {
+   "who": "Ben",
+   "say": "My nose still hurts from nothing.",
+   "face": "shocked",
+   "tone": "nervous",
+   "do": "shake",
+   "sfx": "",
+   "where": "hallway",
+   "show": "",
+   "reveal": false
+  },
+  {
+   "who": "Jake",
+   "say": "Air is dense on Tuesdays.",
+   "face": "laughing",
+   "tone": "excited",
+   "do": "laugh",
+   "sfx": "",
+   "where": "hallway",
+   "show": "",
+   "reveal": false
+  },
+  {
+   "who": "Ben",
+   "say": "I am touching a solid surface.",
+   "face": "angry",
+   "tone": "shout",
+   "do": "push",
+   "sfx": "",
+   "where": "hallway",
+   "show": "shiny doorway",
+   "reveal": false
+  },
+  {
+   "who": "Jake",
+   "say": "That is just your own reflection.",
+   "face": "neutral",
+   "tone": "normal",
+   "do": "cross_arms",
+   "sfx": "",
+   "where": "hallway",
+   "show": "",
+   "reveal": false
+  },
+  {
+   "who": "Ben",
+   "say": "Reflections do not trap my hands.",
+   "face": "shocked",
+   "tone": "deadpan",
+   "do": "think",
+   "sfx": "",
+   "where": "hallway",
+   "show": "",
+   "reveal": false
+  },
+  {
+   "who": "Mia",
+   "say": "He taped plastic wrap across it.",
+   "face": "smug",
+   "tone": "normal",
+   "do": "walk_in",
+   "sfx": "pop",
+   "where": "hallway",
+   "show": "plastic wrap in the doorway",
+   "reveal": true
+  },
+  {
+   "who": "Ben",
+   "say": "Subscribe, or Mia pranks you next.",
+   "face": "laughing",
+   "tone": "excited",
+   "do": "wave",
+   "sfx": "",
+   "where": "hallway",
+   "show": "",
+   "reveal": false
+  }
+ ]
+}

@@ -23,6 +23,7 @@ from scipy.signal import resample_poly
 import pipeline
 import sfx
 import stickman
+from skit import present
 from stickman import R, SHOULDER, Pose, draw_character
 
 FPS, W, H, GAP, FREEZE, MIN_LINE = 24, 1080, 1920, 0.15, 0.5, 0.4
@@ -119,21 +120,6 @@ def home_sides(skit: dict) -> dict[str, int]:
     for ln in skit["lines"]:
         sides.setdefault(ln["who"], 1 if len(sides) % 2 else -1)
     return sides
-
-
-def present(skit: dict) -> list[set[str]]:  # TEMP until skit.present lands
-    """Who is in the room on each line: everyone from the start but those whose first line is a walk_in, who arrive on
-    it; a walk_out leaves after its line; anyone who speaks is back (Gemini forgets entrances)."""
-    first = {}
-    for ln in skit["lines"]:
-        first.setdefault(ln["who"], ln["do"])
-    here, out = {w for w, do in first.items() if do != "walk_in"}, []
-    for ln in skit["lines"]:
-        here.add(ln["who"])
-        out.append(set(here))
-        if ln["do"] == "walk_out":
-            here.discard(ln["who"])
-    return out
 
 
 def screen_side(sides: dict[str, int], who: str, partner: str | None) -> int:
