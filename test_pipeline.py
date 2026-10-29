@@ -69,7 +69,8 @@ def test_prompts_pick_shots_and_actions():
                    "(whole, except in a medium, pov or close shot, which shows the part doing the action"]:
         assert phrase in scenes, phrase
     assert SCENES_PROMPT.format(script="s").count("{") == SCENES_PROMPT.count("{{")  # still formats cleanly
-    for phrase in ('"box"', '"moving"', "never fails an image by itself", "for the same shot, with no shot, angle"):
+    for phrase in ('"box"', '"point"', '"moving"', '"aimed"', "never fails an image by itself",
+                   "with no shot, angle or distance words", "judged from the picture alone"):
         assert phrase in check, phrase
     assert CHECK_PROMPT.format(creature="c", lines="l").count("{") == CHECK_PROMPT.count("{{")
 
@@ -364,7 +365,8 @@ def _random_plans(count):
         n = rng.randint(4, 8)
         scenes = plan_shots([_scene(rng.choice(["x", "It chased her car.", "they fired shots", "no trace",
                                                 "seven feet tall", "footprints"]),
-                                    rng.choice(["p", "its eyes glow"]), shows_creature=rng.random() < 0.5,
+                                    rng.choice(["p", "its eyes glow", "toward the right edge", "the left edge"]),
+                                    shows_creature=rng.random() < 0.5,
                                     shot=rng.choice(list(SHOTS) + ["bogus", "Close-up", "over the shoulder", None]),
                                     action=rng.choice(list(ACTIONS) + ["junk", None])) for _ in range(n)])
         looks = [rng.choice([None, {"box": [0.1, 0.1, 0.4, 0.4], "shot": "",
@@ -393,6 +395,10 @@ def test_plan_shots():
                "A five hundred pound turtle.", "they couldn't follow its scent", "seven feet tall")
     assert [s["action"] for s in sc[1:8]] == ["chase", "impact", "record", "place", "place", "absence", "towering"]
     assert sc[1]["shot"] == "wide" and sc[7]["shot"] == "low"
+    # Junk of any type from Gemini is ignored, never a crash; its pick's case doesn't matter.
+    junk = _plan(_scene("they fired", action=["sighting", "towering"], shot=["full"]),
+                 _scene("It ran to the place.", action={"a": 1}, shot={"b": 2}), _scene(action=" Chase ", shot="Wide"))
+    assert [(s["action"], s["shot"]) for s in junk[1:4]] == [("impact", "low"), ("chase", "wide"), ("chase", "high")]
     # Advertiser rule: never a close-up of the creature's face.
     assert _plan(_scene(prompt="its eyes glow", shows_creature=True, shot="close"))[1]["shot"] == "medium"
     reveal = plan_shots([_scene(), _scene("Dogs couldn't follow it.", action="search"),
@@ -417,14 +423,20 @@ def test_camera_moves():
         assert mv[-2] == ("pull_out" if scenes[-2]["action"] == "absence" else "punch_in"), mv  # the reveal
         assert mv[-1] == ("push_in" if mv[-2] == "pull_out" else "pull_out"), mv  # the end does the opposite
         assert mv.count("impact") <= 1 and set(mv) <= set(MOVES) - {"tight"}, mv
-        for m, look, sec in zip(mv, looks, secs):  # a track or tilt only the way it was drawn moving, on 2.5 s+
+        for m, s, look, sec in zip(mv, scenes, looks, secs):  # a track or tilt only for a chase or flight the way it
             assert not m.startswith(("track", "tilt")) or sec >= 2.5 and (m == "tilt_up" or look and m.endswith(
-                look["moving"])), (m, look, sec)
+                look["moving"]) and s["action"] in ("chase", "flight") and (  # was drawn moving, on 2.5 s+; a track
+                m.startswith("tilt") or m[6:] in s["image_prompt"])), (m, s, look, sec)  # where its prompt says too
         assert all(PUSHES.get(mv[k - 1]) != mv[k] for k in range(1, n - 2) if mv[k] in ("push_in", "pull_out")), mv
     s = plan_shots([_scene() for _ in range(5)])
+    s[1].update(action="chase", image_prompt="She runs for her car, both heading toward the right edge")
     right = {"box": [0.2, 0.2, 0.8, 0.8], "moving": "right", "shot": ""}
     assert camera_moves(s, [None, right, None, None, None], [3, 1.93, 3, 3, 3])[1] in ("push_in", "pull_out")
     assert camera_moves(s, [None, right, None, None, None], [3, 2.5, 3, 3, 3])[1] == "track_right"
+    s[1]["image_prompt"] = "She runs for her car, both heading toward the left edge"  # the check misread the way
+    assert camera_moves(s, [None, right, None, None, None], [3, 2.5, 3, 3, 3])[1] == "pull_out"
+    s[1].update(action="reach", image_prompt="It reaches in from the right")  # not a chase or flight: no track
+    assert camera_moves(s, [None, right, None, None, None], [3, 2.5, 3, 3, 3])[1] in ("push_in", "pull_out")
     old = plan_shots(json.loads(json.dumps(GOOD))["scenes"])  # a job from before shots: from its words
     assert camera_moves(old, [None] * 6, [1] * 6) == ["hook_push", "pull_out", "push_in", "pull_out", "punch_in",
                                                      "pull_out"]
@@ -440,6 +452,9 @@ def test_camera():
     assert at([0.2, 0.2, 0.5, 0.8], "push_in")["amount"] == 0.2  # drawn smaller than a full shot: all the way in
     assert at([0.1, 0.2, 0.9, 0.8], "push_in")["amount"] == 0.15
     assert camera(full, None, "push_in", 3, [], 0)["focus"] == SHOTS["full"][1]  # no look: where the shot puts it
+    assert camera(full, {"box": [0.1, 0.4, 0.9, 0.9], "point": [0.45, 0.1]}, "push_in", 3, [], 0)["focus"] == (
+        0.2, 0.45)  # the action's key spot (the hand reaching in), not its owner's middle
+    assert camera({"shot": "over_shoulder"}, None, "impact", 3, [], 0)["focus"] == (0.6, 0.55)  # at the flashes
     words = [_w(10.0, 10.4, "Then"), _w(10.5, 10.9, "Fired!"), _w(11.0, 11.4, "twice")]
     assert camera(full, None, "impact", 3, words, 10.0)["beat"] == 15  # the frame "fired" is spoken
     assert camera(full, None, "impact", 3, [], 10.0)["beat"] == FADE + 3
@@ -452,6 +467,8 @@ def test_camera():
                                                    "near the barn"), 20.0)["cut"] == 72  # a clause start, "toward"
     assert camera(full, None, "push_in", 6, timed("It walked slowly toward the old stone wall near the barn"),
                   20.0)["cut"] == 0  # nowhere to cut but mid-phrase
+    assert camera(full, None, "push_in", 6, timed("The farmer told the deputy “ it stood right there ” and he "
+                                                  "never went back"), 20.0)["cut"] == 0  # a lone quote ends nothing
     assert camera(full, None, "push_in", 4.4, last, 20.0)["cut"] == 0  # too short
     assert camera(full, None, "punch_in", 6, last, 20.0)["cut"] == 0  # only pushes and pulls
 
@@ -492,6 +509,17 @@ def test_image_clip():
     image_clip(d / "01.png", 2.4, d / "cut.mp4", "tilt_up", fade_in=True, fade_out=True)
     g = gray(d / "cut.mp4")[::4]  # one pixel per frame
     assert len(g) == 72 and g[0] < 30 and min(g[5:67]) > 240 and g[-1] < 100, list(g)  # dips only at the cuts
+    # A JPEG still (full range) and a PNG one come out alike, TV range: joined, a PNG's blacks went gray after a JPEG.
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=72x128", "-frames:v", "1",
+                    str(d / "02.jpg")], check=True)
+    for still in ("01.png", "02.jpg"):
+        image_clip(d / still, 1.0, d / "range.mp4", "push_in", fade_in=True)
+        assert subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
+                               "stream=pix_fmt,color_range,color_space", "-of", "csv=p=0", str(d / "range.mp4")],
+                              capture_output=True, text=True).stdout.strip() == "yuv420p,tv,bt470bg", still
+        y = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(d / "range.mp4"), "-vf", "scale=2:2",
+                            "-f", "rawvideo", "-"], capture_output=True, check=True).stdout  # yuv420p as stored
+        assert 14 <= y[0] <= 18, (still, y[0])  # the fade's black at TV black (16), not 0
 
 
 def test_whoosh_is_soft_and_short():
@@ -1209,7 +1237,7 @@ def test_check_images_saves_looks_and_redraws_a_small_hook():
     for n in range(1, 6):
         subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=navy:s=720x1280", "-frames:v",
                         "1", str(job / "scenes" / f"{n:02d}.png")], check=True)
-    def ask(creature, hook, fails=()):
+    def ask(creature, hook, fails=(), more={}):
         (job / "scenes.json").write_text(json.dumps({**GOOD, "creature": creature, "scenes": scenes}))
         reply = [{"scene": 1, "match": True, "score": 9, "box": hook, "moving": "none", "shot": "full"},
                  {"scene": 2, "match": True, "score": 9, "box": [100, 150, 500, 650], "moving": "right", "shot": "pov"},
@@ -1219,6 +1247,8 @@ def test_check_images_saves_looks_and_redraws_a_small_hook():
                  {"scene": 5, "match": True, "score": 8, "box": [0, 0, 10, 10]}]  # too small to be a subject
         for n, score in fails:
             reply[n - 1].update(match=False, score=score, image_prompt=f"fix {n}")
+        for n, fields in more.items():
+            reply[n - 1].update(fields)
         g.gemini = lambda prompt, json_mode=False, images=(): calls.append(prompt) or json.dumps(reply)
         return g.check_images(job), g._scenes(job)["scenes"]
     calls, orig = [], g.gemini
@@ -1230,7 +1260,7 @@ def test_check_images_saves_looks_and_redraws_a_small_hook():
         assert "look" not in saved[2] and "look" not in saved[4]  # a junk box: no look
         assert saved[3]["look"]["moving"] == "none" and saved[3]["look"]["shot"] == ""  # junk moving and shot
         assert fresh_look(saved[1], job / "scenes" / "02.png") and not fresh_look(saved[1], job / "scenes" / "03.png")
-        assert "Scene 2 (pov shot, action: sighting): Line 2." in calls[0]
+        assert "Scene 2 (action: sighting): Line 2." in calls[0] and "shot, action" not in calls[0]  # a blind read
         fixes, saved = ask("a gray ape", [600, 400, 800, 600], [(2, 3), (3, 1), (4, 2), (5, 5)])  # a small hook
         assert fixes == {1: "The creature stands tall", 3: "fix 3", 4: "fix 4"}  # the 2 worst others kept
         assert "look" in saved[0] and "look" in saved[3]  # a fix kept as drawn (Cloudflare only) keeps its look
@@ -1241,6 +1271,22 @@ def test_check_images_saves_looks_and_redraws_a_small_hook():
         assert ask("a gray ape", [600, 400, 800, 600])[0] == {}
         assert ask("", [600, 400, 800, 600])[0] == {1: "a gray ape stands tall"}  # no creature in the story
         assert ask("", [50, 100, 950, 900])[0] == {1: "a gray ape stands tall"}  # cut off at the top
+        # Junk of any type is ignored, never a crash; the action's key spot is kept; a gun aimed at a person fails.
+        fixes, saved = ask("a gray ape", [300, 220, 960, 780], more={
+            1: {"shot": ["full"], "moving": {"way": "left"}, "point": [float("nan"), 1]},
+            2: {"point": [800, 500]}, 3: {"box": [100, 100, 600, 700], "aimed": True},
+            4: {"shot": {"type": "wide"}, "box": [float("nan"), 0, 900, 900]}})
+        assert saved[0]["look"]["shot"] == "" and saved[0]["look"]["moving"] == "none" and "point" not in saved[0][
+            "look"] and saved[1]["look"]["point"] == [0.8, 0.5] and "look" not in saved[3]
+        assert fixes == {3: "p3 Any gun is raised toward the dark tree line."}  # redrawn as asked, gun away
+        # A fix that brings the creature into a line about other things is the scene's own prompt again.
+        scenes[3]["narration"], scenes[4]["narration"] = "Tracking dogs couldn't follow its scent.", "A print, huge."
+        scenes[1].update(narration="The dogs hunted it.", action="search")  # a search never shows the creature
+        fixes = ask("a gray ape", [300, 220, 960, 780], more={
+            2: {"match": False, "score": 1, "image_prompt": "the dogs hunting the creature, a gray ape"},
+            4: {"match": False, "score": 2, "image_prompt": "the creature, a gray ape, stands in the woods"},
+            5: {"match": False, "score": 3, "image_prompt": "the creature's huge print in mud"}})[0]
+        assert fixes == {2: "p2", 4: "p4", 5: "the creature's huge print in mud"}
     finally:
         g.gemini = orig
 
@@ -1357,6 +1403,8 @@ def test_render_zoom_clips_in_parallel():
     scenes = json.loads(json.dumps(GOOD["scenes"]))  # a job from before shots: none saved
     scenes[1]["look"] = {"box": [0.1, 0.1, 0.3, 0.3], "moving": "none", "shot": "", "image": "02.png", "bytes": 99}
     scenes[2]["look"] = {"box": [0.1, 0.6, 0.5, 0.9], "moving": "none", "shot": "", "image": "03.png", "bytes": 3}
+    scenes[3]["look"] = {"box": [0.5, 0.1, 0.9, 0.9], "point": [0.8, 0.5], "moving": "none", "shot": "",
+                         "image": "04.png", "bytes": 3}  # its key spot drawn low, where the captions sit
     (job / "scenes.json").write_text(json.dumps({**GOOD, "scenes": scenes}))
     (job / "scenes").mkdir()
     for n in range(1, 7):
@@ -1387,11 +1435,12 @@ def test_render_zoom_clips_in_parallel():
         try: pipeline.render(job, on_step=steps.append); assert False
         except Stop: pass
         assert peak[0] == 3, peak
-        assert [looks[f"{n:02d}"] for n in range(1, 7)] == list(zip(  # a fade at every cut but the punch-in reveal's
-            ["hook_push", "pull_out", "push_in", "pull_out", "punch_in", "pull_out"],
-            [False, True, True, True, False, True], [True, True, True, False, True, False]))
+        assert [looks[f"{n:02d}"] for n in range(1, 7)] == list(zip(  # a fade at every cut but the hook's and the
+            ["hook_push", "pull_out", "push_in", "pull_out", "punch_in", "pull_out"],  # punch-in reveal's
+            [False, False, True, True, False, True], [False, True, True, False, True, False]))
         assert cams["02"]["focus"] == SHOTS["wide"][1]  # a stale look (another image's size) is ignored
         assert cams["03"]["focus"] == (0.75, 0.3) and cams["01"]["amount"] == 0.14  # a fresh one aims the camera
+        assert cams["04"]["focus"] == (0.5, 0.6)  # at its key spot, kept off the captions
         assert "shot" not in pipeline._scenes(job)["scenes"][0]  # an old job's shots are worked out, not saved
         assert got == [job / "clips" / f"{n:02d}.mp4" for n in range(1, 7)]  # scene order, whatever finished first
         assert "Making 6 zoom clips…" in steps and steps[-1] == "Joining the clips with the voice and music…"
@@ -1413,10 +1462,10 @@ def test_render_zoom_clips_in_parallel():
         heard.clear()
         pipeline.image_clip, pipeline.join_clips = lambda *a, **kw: None, joined
         pipeline.add_whooshes = lambda video, at, out: cuts.extend(at)
-        pipeline.burn_captions = lambda *a: burnt.append(a[4])
+        pipeline.burn_captions = lambda *a: burnt.append(a[4:])
         assert pipeline.render(job) == job / "video.mp4"
-        assert len(heard) == 1 and burnt == [spoken], burnt
-        assert [round(c * 30, 6) for c in cuts] == [31, 61, 91, 121, 151], cuts
+        assert len(heard) == 1 and burnt == [(spoken, cuts, [False, False, False, True, False, False])], burnt
+        assert [round(c * 30, 6) for c in cuts] == [31, 61, 91, 121, 151], cuts  # scene 4's captions at the top
     finally:
         (pipeline.image_clip, pipeline.join_clips, pipeline.heard_words, pipeline.add_whooshes,
          pipeline.burn_captions) = orig
@@ -1750,6 +1799,15 @@ def test_captions_ass_highlights_the_spoken_word():
     assert events[2][9].endswith(yellow("YOU."))
     assert ["\\t(" in e[9] for e in events] == [True, False, True]  # pop in once per chunk
     assert all(e[3] == "Word" and "\\pos(540," in e[9] for e in events)
+    # Gone as its scene dips to black (cut at 1.6 s, its fade from 1.433 s), never before its word ends; the second
+    # scene's key spot is drawn low, so its captions sit at the top.
+    cut = [l.split(",", 9) for l in captions_ass([[_w(0.0, 0.4, "Hi"), _w(0.5, 1.0, "there,")], [_w(2.0, 2.5, "you.")]],
+                                                 [1.6], [False, True]).splitlines() if l.startswith("Dialogue:")]
+    assert [(e[1], e[2]) for e in cut] == [("0:00:00.00", "0:00:00.50"), ("0:00:00.50", "0:00:01.43"),
+                                         ("0:00:02.00", "0:00:03.00")]
+    assert ["\\pos(540,1190)" in e[9] for e in cut] == [True, True, False] and "\\pos(540,500)" in cut[2][9]
+    late = captions_ass([[_w(0.0, 1.55, "Hi.")]], [1.6])  # the word runs into the fade: kept to its end
+    assert ",0:00:00.00,0:00:01.55," in late
     assert "PlayResY: 1920" in text and "Style: Word,Arial Black," in text
     # A wide chunk gets our own line break: libass's wrapping (now off) re-flowed it mid pop-in.
     import re
@@ -1874,6 +1932,12 @@ def test_make_thumbnail():
     assert all(p[0] > 150 and p[1] < 80 for p in (px[479][0], px[479][269], px[300][0], px[300][269]))  # no bars
     assert not any(white(p) or yellow(p) for row in px for p in row[:15] + row[-15:])  # 60 px side margins
     check(make_thumbnail(job, 1, "Don't {stop}: 100% \"real\" C:\\N"))
+    assert 30 < check(make_thumbnail(job, 1, "No Exit"))[100][5][2] < 60  # the picture, dimmed, at 21% down
+    look = {"box": [0.1, 0.2, 0.9, 0.8], "moving": "none", "shot": "", "image": "01.png",
+            "bytes": (job / "scenes" / "01.png").stat().st_size}  # its head drawn 10% down: under the text
+    (job / "scenes.json").write_text(json.dumps({**GOOD, "scenes": [{**GOOD["scenes"][0], "look": look}]}))
+    px = check(make_thumbnail(job, 1, "No Exit"))
+    assert px[100][5][2] < 10 and px[200][5][2] > 100, (px[100][5], px[200][5])  # moved down below the text
     try: make_thumbnail(job, 3); assert False
     except ValueError as e: assert "3" in str(e)
 

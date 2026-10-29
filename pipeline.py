@@ -691,7 +691,10 @@ def plan_shots(scenes: list[dict]) -> list[dict]:
     unless it is one, no neighbour the same shot (close, overhead, pov may repeat), never three whole-body frames in a
     row. Running it again changes nothing."""
     for s in scenes:
-        if s.get("action") not in ACTIONS:
+        act = str(s.get("action") or "").strip().lower()  # a list or object from Gemini is junk, not a crash
+        if act in ACTIONS:
+            s["action"] = act
+        else:
             text = s["narration"].lower()
             s["action"] = next((a for a, (w, _) in ACTIONS.items() if re.search(rf"\b(?:{w})\b", text)),
                                "sighting" if s.get("shows_creature") else "place")
@@ -1018,25 +1021,26 @@ creature, person, place or object the line names) is missing, hard to make out o
 when anything in it contradicts the line; when it has any text or lettering; when it shows animals the line doesn't
 name, or a cute or cartoonish creature; when a person is drawn where the creature should be; when the creature isn't
 drawn as described below (its body, colors, hands or head). Image 1 is the opening frame: it also fails unless the
-creature (or the sight its line is about) is whole, large and centered. A line may name its shot and its action. An
-image also fails when that action (a hand reaching in, shots fired into the trees, footprints found, a chase) isn't
-the clearest thing in it, or when it is a frightening close-up of a face; a framing different from its shot never
-fails an image by itself.
-For each failed image write a new image_prompt that fixes it, for the same shot, with no shot, angle or distance
-words (the shot adds them): one vertical illustration of exactly what its line
+creature (or the sight its line is about) is whole, large and centered. A line may name its action. An image also
+fails when that action (a hand reaching in, shots fired into the trees, footprints found, a chase) isn't the clearest
+thing in it, or when it is a frightening close-up of a face; how it is framed never fails an image by itself.
+For each failed image write a new image_prompt that fixes it, with no shot, angle or distance words (they are added
+to it): one vertical illustration of exactly what its line
 says, its subject large and clear in the foreground, no text or lettering, people from behind or in silhouette; no
 blood, gore, wounds, corpses, weapons aimed at anyone, nudity or frightening close-ups of faces. When the creature
 belongs in the image, call it "the creature" and describe it inline in full, in the words below, never as "a
 figure", "an entity" or "a shape"; when it doesn't, leave it out of the prompt.
 The creature, as the accounts describe it: {creature}
 For every image also give "box": where the main subject its line is about is (the creature whenever it is in the
-image), as [ymin, xmin, ymax, xmax] from 0 to 1000; "moving": which way that subject moves across the picture as the
-viewer sees it (running, walking, flying, driving, falling), "left", "right", "up" or "down", or "none" when it
-stands, sits or faces the viewer; and "shot": how the image is actually framed, one of wide, high, overhead, full,
-low, over_shoulder, medium, pov, close.
+image), as [ymin, xmin, ymax, xmax] from 0 to 1000; "point": the one spot a viewer must see as its line is spoken
+(the hand reaching in, the muzzle flash, the footprints, the creature's eyes when its line names them), as [y, x]
+from 0 to 1000; "moving": which way that subject moves across the picture as the viewer sees it (running, walking,
+flying, driving, falling), "left", "right", "up" or "down", or "none" when it stands, sits or faces the viewer;
+"aimed": true when a gun or other weapon in it points at a person, else false; and "shot": how the image is actually
+framed, judged from the picture alone, one of wide, high, overhead, full, low, over_shoulder, medium, pov, close.
 Return only JSON, one entry per image, with a score from 0 (shows nothing of its line) to 10 (shows it exactly):
-[{{"scene": 1, "match": true, "score": 9, "box": [300, 220, 960, 780], "moving": "none", "shot": "full",
-  "image_prompt": ""}}]
+[{{"scene": 1, "match": true, "score": 9, "box": [300, 220, 960, 780], "point": [420, 500], "moving": "none",
+  "aimed": false, "shot": "full", "image_prompt": ""}}]
 
 {lines}"""
 
@@ -1048,17 +1052,18 @@ def hook_framed(box) -> bool:
 
 
 def read_look(entry: dict, image: Path) -> dict | None:
-    """How check_images saw a drawn image (its subject's box, 0-1, which way it moves, its shot), tagged with the
-    image's name and size so a redraw makes it stale; None for a missing or junk box."""
-    box = entry.get("box")
-    if not (isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box)):
+    """How check_images saw a drawn image (its subject's box, 0-1, its action's key spot [y, x] when given, which way
+    it moves, its shot), tagged with the image's name and size so a redraw makes it stale; None for a missing or junk
+    box. Junk of any type in a field is ignored, never a crash."""
+    def scaled(v, n):  # n numbers from 0 to 1000, as 0-1
+        if isinstance(v, list) and len(v) == n and all(isinstance(x, (int, float)) and math.isfinite(x) for x in v):
+            return [min(max(x / 1000, 0.0), 1.0) for x in v]
+    box, point, shot = scaled(entry.get("box"), 4), scaled(entry.get("point"), 2), entry.get("shot")
+    if not box or box[2] - box[0] < 0.05 or box[3] - box[1] < 0.05:
         return None
-    y0, x0, y1, x1 = (min(max(v / 1000, 0.0), 1.0) for v in box)
-    if y1 - y0 < 0.05 or x1 - x0 < 0.05:
-        return None
-    return {"box": [round(v, 3) for v in (y0, x0, y1, x1)],
+    return {"box": [round(v, 3) for v in box], **({"point": [round(v, 3) for v in point]} if point else {}),
             "moving": entry["moving"] if entry.get("moving") in ("left", "right", "up", "down") else "none",
-            "shot": entry["shot"] if entry.get("shot") in SHOTS else "",
+            "shot": shot if isinstance(shot, str) and shot in SHOTS else "",
             "image": image.name, "bytes": image.stat().st_size}
 
 
@@ -1071,17 +1076,16 @@ def fresh_look(scene: dict, image: Path) -> dict | None:
 
 def check_images(job: Path) -> dict[int, str]:
     """A second look by Gemini at the drawn scenes: {scene number: new image_prompt} for the images that don't show
-    what their words say, the 3 worst at most; scene 1 redrawn as written when its subject came out small, off-centre
-    or cut off. Each image's look (read_look) is saved in scenes.json for the camera. One request with every
-    image shrunk to 384 px wide (the full PNGs would pass the 20 MB inline limit)."""
+    what their words say, the 3 worst at most, a weapon pointed at a person first; scene 1 redrawn as written when its
+    subject came out small, off-centre or cut off. Each image's look (read_look) is saved in scenes.json for the
+    camera. One request with every image shrunk to 384 px wide (the full PNGs would pass the 20 MB inline limit)."""
     data, images = _scenes(job), scene_images(job)
     numbers = [int(p.stem) for p in images]
     small = [subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(p), "-vf", "scale=384:-2", "-frames:v", "1",
                              "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "-"],
                             capture_output=True, check=True).stdout for p in images]
-    def label(s: dict) -> str:  # "Scene 3 (pov shot, action: reach)"; jobs from before shots: "Scene 3"
-        return (f" ({s['shot'].replace('_', '-')} shot, action: {s['action']})"
-                if s.get("shot") in SHOTS and s.get("action") in ACTIONS else "")
+    def label(s: dict) -> str:  # "Scene 3 (action: reach)", never its shot: the reply's "shot" is then a blind read
+        return f" (action: {s['action']})" if isinstance(s.get("action"), str) and s["action"] in ACTIONS else ""
     lines = "\n".join(f"Scene {n}{label(data['scenes'][n - 1])}: {data['scenes'][n - 1]['narration'].strip()}"
                       for n in numbers)
     prompt = CHECK_PROMPT.format(creature=data.get("creature") or "(none: no creature in this story)", lines=lines)
@@ -1089,12 +1093,24 @@ def check_images(job: Path) -> dict[int, str]:
         prompt += ARTICLE_NOTE.format(also=" The creature must look as it describes.", source=source)
     raw = gemini(prompt, json_mode=True, images=small)
     items = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))
-    fails = [e for e in items if isinstance(e, dict) and e.get("scene") in numbers and e.get("match") is False
-             and isinstance(e.get("image_prompt"), str) and e["image_prompt"].strip()] if isinstance(items, list) else []
-    fails.sort(key=lambda e: e["score"] if isinstance(e.get("score"), (int, float)) else 10)
-    fixes = {int(e["scene"]): " ".join(e["image_prompt"].split()) for e in fails[:3]}
-    looks = {e["scene"]: e for e in items if isinstance(e, dict) and e.get("scene") in numbers} if isinstance(
-        items, list) else {}
+    items = [e for e in items if isinstance(e, dict) and e.get("scene") in numbers] if isinstance(items, list) else []
+    # ponytail: "names it" is shared words of 4+ letters (the prompt's own words aside); ask Gemini if this misfires
+    said = lambda t: set(re.findall(r"[a-z]{4,}", t.lower())) - set(re.findall(r"[a-z]{4,}", CHECK_PROMPT.lower()))
+    for e in items:
+        s, fix = data["scenes"][int(e["scene"]) - 1], e.get("image_prompt")
+        fix = " ".join(fix.split()) if isinstance(fix, str) else ""
+        if e.get("aimed") is True:  # an ad risk: fails outright, whatever its score
+            e["match"], e["score"] = False, -1
+            fix = fix or " ".join(s["image_prompt"].split()) + " Any gun is raised toward the dark tree line."
+        named = said(s["narration"])
+        if fix and not s.get("shows_creature") and "creature" in fix.lower() and (
+                s.get("action") in ("search", "absence") or named and not named & said(fix)):
+            fix = " ".join(s["image_prompt"].split())  # the creature where it isn't, or its line names others
+        e["image_prompt"] = fix
+    fails = sorted((e for e in items if e.get("match") is False and e["image_prompt"]),
+                   key=lambda e: e["score"] if isinstance(e.get("score"), (int, float)) else 10)
+    fixes = {int(e["scene"]): e["image_prompt"] for e in fails[:3]}
+    looks = {e["scene"]: e for e in items}
     first = data["scenes"][0]
     hook = read_look(looks.get(1, {}), images[0]) if numbers[:1] == [1] else None
     # A creature job's prompt without "creature" would lose its description in runner's redraw: kept as drawn.
@@ -1184,11 +1200,14 @@ PUSHES = {"hook_push": "push_in", "push_in": "push_in", "punch_in": "push_in", "
 def camera_moves(scenes: list[dict], looks: list, seconds: list[float]) -> list[str]:
     """A move per scene from what it shows and how it was drawn (looks: fresh_look's, or None); never random, so a
     re-render looks the same. The hook pushes in, the reveal punches in (pulls out on nothing found), the last scene
-    does the opposite; one impact; a track or tilt only the way check_images saw the subject move, on 2.5 s or more."""
+    does the opposite; one impact; a track or tilt only for a chase or flight the way check_images saw it move, on
+    2.5 s or more, and a track only when its image_prompt says that way too (the check misreads which way)."""
     n, moves = len(scenes), []
     for k, (s, look, sec) in enumerate(zip(scenes, looks, seconds)):
         look = look or {}
-        way = look.get("moving", "none") if sec >= 2.5 else "none"
+        way = look.get("moving", "none") if sec >= 2.5 and s["action"] in ("chase", "flight") else "none"
+        if way in ("left", "right") and not re.search(rf"\b{way}\b", s["image_prompt"], re.I):
+            way = "none"
         drawn = look.get("shot") or s["shot"]
         if k == 0:
             m = "hook_push"
@@ -1217,7 +1236,7 @@ def camera_moves(scenes: list[dict], looks: list, seconds: list[float]) -> list[
     return moves
 
 
-MAXZ, TIGHT = 1.2, 1.28  # the zoom cap (a 720 px still at most 1.8x); a long scene's cut-in, the one exception
+MAXZ, TIGHT = 1.2, 1.27  # the zoom cap (a 720 px still at most 1.8x); a long scene's cut-in, the one exception
 SPLIT = 4.5  # seconds: a push or pull this long cuts in (or out) once, on a sentence or clause start
 EASE = {"io": "(0.8*(1-cos(PI*{p}))/2+0.2*{p})",  # 20% linear: never stops dead (x264 pulses on still frames)
         "out": "(0.8*(1-pow(1-{p},3))+0.2*{p})", "lin": "{p}"}
@@ -1231,12 +1250,13 @@ MOVES = {  # zoompan (zoom, x, y, easing): {e} eased 0 -> 1, {a} zoom added, {fx
     "push_in": ("1+{a}*{e}", *_TOWARD, "io"),
     "pull_out": ("1+{a}*(1-{e})", _X.format(c="{fx}+(0.5-{fx})*{e}"), _Y.format(c="{fy}+(0.5-{fy})*{e}"), "io"),
     "punch_in": ("1+0.14*(1-pow(1-clip(on/6,0,1),3))+0.04*{e}", *_ON, "lin"),
-    "impact": ("1.05+0.10*(1-pow(1-clip((on-{b})/6,0,1),3))+0.03*{e}",  # kept 20 px off the edges: the shake shows
+    "impact": ("1.05+0.10*(1-pow(1-clip((on-{b})/6,0,1),3))+0.05*{e}",  # kept 20 px off the edges: the shake shows
                "clip(clip(iw*{fx}-iw/zoom/2,20,iw-iw/zoom-20)" + _SHAKE.replace("{f}", "sin").replace("{w}", "2.4")
                + ",0,iw-iw/zoom)",
                "clip(clip(ih*{fy}-ih/zoom/2,20,ih-ih/zoom-20)" + _SHAKE.replace("{f}", "cos").replace("{w}", "3.1")
                + ",0,ih-ih/zoom)", "lin"),
-    "tight": (f"{TIGHT}+0.02*{{e}}", *_ON, "io"),  # the cut-in's closer framing only
+    # The impact's and tight's creeps 0.05 or more: a slower one moves a whole pixel every few frames, frozen between
+    "tight": (f"{TIGHT}+0.05*{{e}}", *_ON, "io"),  # the cut-in's closer framing only
     "tilt_up": ("1+{a}", _X.format(c="{fx}"), "(ih-ih/zoom)*(1-{e})", "io"),
     "tilt_down": ("1+{a}", _X.format(c="{fx}"), "(ih-ih/zoom)*{e}", "io"),
     "track_right": ("1+{a}", "(iw-iw/zoom)*{e}", _Y.format(c="{fy}"), "lin"),
@@ -1252,25 +1272,28 @@ def move_amount(move: str, seconds: float) -> float:
 
 
 def camera(scene: dict, look: dict | None, move: str, seconds: float, words: list[dict], start: float) -> dict:
-    """image_clip's keywords for one scene: the subject where check_images saw it (else where its shot puts it),
-    a push all the way to MAXZ when it was drawn smaller than its shot asks, the impact word's frame, the cut-in.
-    words: the scene's timed words; start: the clip's start in the video, in seconds."""
+    """image_clip's keywords for one scene: its action's key spot where check_images saw it (else its subject's,
+    else where its shot puts it), a push all the way to MAXZ when it was drawn smaller than its shot asks, the impact
+    word's frame, the cut-in. words: the scene's timed words; start: the clip's start in the video, in seconds."""
     _, focus, fill = SHOTS[scene["shot"]]
     frames, amount = round(seconds * 30), move_amount(move, seconds)
     if look:
         y0, x0, y1, x1 = look["box"]
         fy = y0 + 0.3 * (y1 - y0) if scene["shot"] in ("full", "low", "over_shoulder", "medium") else (y0 + y1) / 2
-        focus = (min(max((x0 + x1) / 2, 0.2), 0.8), min(max(fy, 0.2), 0.6))  # never an edge or under the captions
+        fy, fx = look.get("point") or (fy, (x0 + x1) / 2)  # the hand reaching in, not the arm's owner
+        focus = (min(max(fx, 0.2), 0.8), min(max(fy, 0.2), 0.6))  # never an edge or under the captions
         if move == "push_in" and fill and y1 - y0 < fill:
             amount = MAXZ - 1  # drawn smaller than its shot asks: push all the way in
+    elif move == "impact":  # zooming spreads from the focus: aimed above the flashes, it pushes them under the captions
+        focus = (focus[0], 0.55)
     at = [round((w["start"] - start) * 30) for w in words]
     beat = next((f for f, w in zip(at, words) if re.fullmatch(IMPACT, _key(w["word"]))), FADE + 3)
     cut = 0
     if seconds >= SPLIT and move in ("push_in", "pull_out"):  # a sentence start, else a clause start; never mid-phrase
         fits = [(f, prev["word"].rstrip("\"')”’")[-1:]) for f, prev in zip(at[1:], words)
                 if 45 <= f <= frames - 45]
-        sentences = [f for f, end in fits if end in ".?!"]
-        clauses = [f for f, end in fits if end in ",;:"]
+        sentences = [f for f, end in fits if end and end in ".?!"]  # a lone quote mark ends nothing ("" in s is True)
+        clauses = [f for f, end in fits if end and end in ",;:"]
         cut = sentences[-1] if sentences else min(clauses, key=lambda f: abs(f - frames / 2), default=0)
     return {"focus": focus, "amount": round(amount, 4), "beat": min(max(beat, FADE), max(FADE, frames - 12)),
             "cut": cut}
@@ -1300,9 +1323,12 @@ def image_clip(image: Path, seconds: float, out: Path, move: str, fade_in: bool 
     fades = ((f",fade=t=in:n={FADE}" if fade_in else "")
              + (f",fade=t=out:s={frames - FADE}:n={FADE}" if fade_out else ""))
     out.parent.mkdir(exist_ok=True)
+    # Every clip TV range, tagged alike: a JPEG's came out full range, and joined with PNG ones the PNG clips after
+    # it showed gray blacks.
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(image), "-vf",
                     "scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,"
-                    f"zoompan=z='{z}':d={frames}:x='{x}':y='{y}':s=1080x1920:fps=30{fades}",
+                    f"zoompan=z='{z}':d={frames}:x='{x}':y='{y}':s=1080x1920:fps=30{fades},"
+                    "scale=out_range=tv,format=yuv420p,setparams=range=tv:colorspace=bt470bg",
                     "-frames:v", str(frames), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
                     "-pix_fmt", "yuv420p", str(out)], check=True)
 
@@ -1428,9 +1454,10 @@ def render(job: Path, on_step=None, cancelled=None) -> Path:
         cams[-2]["cut"] = 0  # the reveal is never cut in two
     say(f"Making {len(clips)} zoom clips…")
     with ThreadPoolExecutor(3) as pool:  # ponytail: 3 at once, each ffmpeg already uses several cores
-        # the punch-in reveal is a hard cut on both sides: no dip to black before the pop
-        futures = [pool.submit(image_clip, image, seconds, out, moves[k], k > 0 and moves[k] != "punch_in",
-                               k < last and moves[k + 1] != "punch_in", **cams[k])
+        # the hook and the punch-in reveal are hard cuts on both sides: no dip to black in the swipe window or
+        # before the pop
+        futures = [pool.submit(image_clip, image, seconds, out, moves[k], k > 1 and moves[k] != "punch_in",
+                               0 < k < last and moves[k + 1] != "punch_in", **cams[k])
                    for k, ((image, seconds), out) in enumerate(zip(work, clips))]
         try:
             for k, f in enumerate(as_completed(futures), 1):
@@ -1444,9 +1471,12 @@ def render(job: Path, on_step=None, cancelled=None) -> Path:
     join_clips(job, clips, joined, cancelled)
     say("Adding a soft whoosh at each scene change…")
     whooshed = job / "whooshed.mp4"  # sound only, picture copied; the captions pass re-encodes it once
-    add_whooshes(joined, [sum(durations[:k]) for k in range(1, len(durations))], whooshed)
+    cuts = [sum(durations[:k]) for k in range(1, len(durations))]
+    add_whooshes(joined, cuts, whooshed)
     joined.unlink()
-    burn_captions(job, whooshed, say, cancelled, words)
+    # a scene whose key spot was drawn low (where the captions sit) has its captions at the top
+    top = [bool(look) and (look.get("point") or [sum(look["box"][::2]) / 2])[0] > LOW for look in looks]
+    burn_captions(job, whooshed, say, cancelled, words, cuts, top)
     whooshed.unlink(missing_ok=True)
     return job / "video.mp4"
 
@@ -1706,6 +1736,8 @@ Style: Word,Arial Black,95,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,1
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
 CAPTION_AT = r"{\pos(540,1190)\blur1}"  # 62% down: clear of the title and YouTube's buttons; blur softens the edges
+CAPTION_TOP = r"{\pos(540,500)\blur1}"  # 26% down, below YouTube's top icons: a scene whose key spot is drawn low
+LOW = 0.55  # a key spot further down than this (0-1 of the picture) sits under the captions
 POP = r"{\fscx110\fscy110\t(0,80,\fscx100\fscy100)}"  # each new chunk pops in
 YELLOW, WHITE = r"{\c&H00E0FF&}", r"{\c&HFFFFFF&}"  # ASS colours are BGR
 LINGER = 0.5  # seconds a chunk stays up into a pause
@@ -1784,9 +1816,10 @@ def _seps(words: list[str]) -> list[str]:
     return seps
 
 
-def captions_ass(chunks: list[list[dict]]) -> str:
+def captions_ass(chunks: list[list[dict]], cuts=(), top=()) -> str:
     """One event per spoken word: its chunk in white with that word in yellow. A chunk pops in and stays up until
-    the next one, at most LINGER s past its last word."""
+    the next one, at most LINGER s past its last word, and gone as its scene fades out (cuts: the scene changes, s).
+    top[k]: scene k's captions at CAPTION_TOP."""
     from clips import ass_time  # not at the top: clips imports this module
     events = []
     for c, nxt in zip(chunks, chunks[1:] + [None]):
@@ -1796,13 +1829,17 @@ def captions_ass(chunks: list[list[dict]]) -> str:
         seps, end, pop = _seps([x["word"] for x in c]), c[-1]["end"] + LINGER, POP
         if nxt:
             end = min(end, nxt[0]["start"])  # never overlaps the next chunk: libass would stack them
+        scene = sum(t <= c[0]["start"] for t in cuts)
+        if scene < len(cuts):  # not over the dip to black, nor into the next picture
+            end = min(end, max(c[-1]["end"], cuts[scene] - FADE / 30))
+        at = CAPTION_TOP if scene < len(top) and top[scene] else CAPTION_AT
         for k, x in enumerate(c):
             stop = c[k + 1]["start"] if k + 1 < len(c) else end
             if stop > x["start"]:
                 text = "".join((YELLOW + w + WHITE if j == k else w) + s
                                for j, (w, s) in enumerate(zip(words, seps)))
                 events.append(f"Dialogue: 0,{ass_time(x['start'])},{ass_time(stop)},Word,,0,0,0,,"
-                              f"{CAPTION_AT}{pop}{text}\n")
+                              f"{at}{pop}{text}\n")
                 pop = ""
     return CAPTIONS_HEAD + "".join(events)
 
@@ -1824,13 +1861,13 @@ def timed_words(job: Path, say, cancelled=None) -> list[dict]:
     return words
 
 
-def burn_captions(job: Path, video: Path, say, cancelled=None, words=None) -> None:
+def burn_captions(job: Path, video: Path, say, cancelled=None, words=None, cuts=(), top=()) -> None:
     """video (the joined clips) with the narration's captions burned in → video.mp4, audio copied. words: the
-    render's timed_words, so Whisper runs once; timed here when not given."""
+    render's timed_words, so Whisper runs once; timed here when not given. cuts, top: as in captions_ass."""
     if words is None:
         words = timed_words(job, say, cancelled)
     subs = job / "captions.ass"
-    subs.write_text(captions_ass(caption_chunks(words)), encoding="utf-8")
+    subs.write_text(captions_ass(caption_chunks(words), cuts, top), encoding="utf-8")
     say("Burning in captions…")
     part = job / "video.part.mp4"  # a killed ffmpeg must not leave a file that looks finished
     proc = run_cmd(["ffmpeg", "-loglevel", "error", "-y", "-i", str(video),
@@ -1849,6 +1886,7 @@ THUMB_FIT = 900  # px a line may span: 1080 less 60 px margins and the outline
 THUMB_Y = 538  # text centre, 28% down: the Shorts buttons cover the bottom, the grid's centre crop keeps 18-38%
 EM = 0.71  # Arial Black's em is 0.71 of its ASS size, which counts ascent + descent
 DIM = "(0.3+0.35*(1-cos(PI*clip((Y-290)/580,0,1))))"  # brightness: x0.3 above 15% down, back to x1 by 45%
+THUMB_CLEAR = 0.37  # below the text (0-1 down): a subject drawn higher is moved down to here, the top filled black
 
 
 def thumbnail_text(job: Path) -> str:
@@ -1893,14 +1931,19 @@ def thumbnail_ass(text: str) -> str:
 
 def make_thumbnail(job: Path, scene: int = 1, text: str | None = None) -> Path:
     """<job>/thumbnail.jpg, 1080x1920: scene `scene`'s image filling the frame, darkened at the top, with the text
-    (default: thumbnail_text) burned in by libass like the captions. A JPEG well under YouTube's 2 MB limit."""
+    (default: thumbnail_text) burned in by libass like the captions; moved down when check_images saw its subject's
+    top above THUMB_CLEAR, so the text never covers its head. A JPEG well under YouTube's 2 MB limit."""
     image = next((p for p in scene_images(job) if p.stem == f"{scene:02d}"), None)
     if image is None:
         raise ValueError(f"scene {scene} has no image")
+    scenes = _scenes(job)["scenes"] if (job / "scenes.json").exists() else []
+    look = fresh_look(scenes[scene - 1], image) if scene <= len(scenes) else None
+    drop = round((THUMB_CLEAR - look["box"][0]) * 1920) if look and look["box"][0] < THUMB_CLEAR else 0
     subs = job / "thumbnail.ass"
     subs.write_text(thumbnail_ass(thumbnail_text(job) if text is None else text), encoding="utf-8")
     proc = subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"scenes/{image.name}", "-vf",
-                           "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,format=gbrp,"
+                           "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+                           + (f"pad=1080:{1920 + drop}:0:{drop},crop=1080:1920:0:0," if drop else "") + "format=gbrp,"
                            f"geq=r='r(X,Y)*{DIM}':g='g(X,Y)*{DIM}':b='b(X,Y)*{DIM}',"
                            "scale=out_range=tv,format=yuv444p,"  # libass's colours come out right only in TV range
                            f"subtitles={subs.name}",  # relative (cwd=job): no Windows drive colon to escape
