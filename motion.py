@@ -44,18 +44,22 @@ def render(folder: Path, out: Path, fps: int = 30, cancelled=None) -> None:
     re-levels audio, and the pipelines already did. Raises on failure; out is only replaced when it worked."""
     silent, part = out.with_suffix(".hf.mp4"), out.with_suffix(".part.mp4")
     env = {**os.environ, "HYPERFRAMES_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1"}
-    with _lock:
-        deadline = time.monotonic() + TIMEOUT
-        try:
-            proc = p.run_cmd([str(CLI), "render", str(folder), "-o", str(silent), "-f", str(fps), "--no-browser-gpu",
-                              "-w", str(WORKERS), "--crf", "18", "--quiet", "--strict"],
-                             lambda: bool(cancelled and cancelled()) or time.monotonic() > deadline,
-                             cwd=HERE, env=env, text=True, encoding="utf-8", errors="replace")
-        except p.Cancelled:
-            silent.unlink(missing_ok=True)
-            if cancelled and cancelled():
-                raise
-            raise RuntimeError(f"HyperFrames took over {TIMEOUT // 60} minutes") from None
+    while not _lock.acquire(timeout=1):  # waiting on the other channel's render: Cancel still works
+        if cancelled and cancelled():
+            raise p.Cancelled("cancelled")
+    deadline = time.monotonic() + TIMEOUT  # held since the loop; released when the render ends, however it ends
+    try:
+        proc = p.run_cmd([str(CLI), "render", str(folder), "-o", str(silent), "-f", str(fps), "--no-browser-gpu",
+                          "-w", str(WORKERS), "--crf", "18", "--quiet", "--strict"],
+                         lambda: bool(cancelled and cancelled()) or time.monotonic() > deadline,
+                         cwd=HERE, env=env, text=True, encoding="utf-8", errors="replace")
+    except p.Cancelled:
+        silent.unlink(missing_ok=True)
+        if cancelled and cancelled():
+            raise
+        raise RuntimeError(f"HyperFrames took over {TIMEOUT // 60} minutes") from None
+    finally:
+        _lock.release()
     if proc.returncode != 0 or not silent.exists():
         silent.unlink(missing_ok=True)
         raise RuntimeError(f"HyperFrames failed: {(proc.stderr or proc.stdout).strip()[-500:]}")
