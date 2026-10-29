@@ -312,7 +312,8 @@ def _advance_skit(job: Path, say) -> None:
             return
     data = skit.load(job)
     if p.get_status(job) == "script_ok":
-        _on_card(job, say, lambda: (say("Drawing the backgrounds…"), skit_video.backgrounds(job, data)),
+        _on_card(job, say, lambda: (say("Drawing the backgrounds…"), skit_video.backgrounds(job, data),
+                                    skit_video.props(job, data)),
                  lambda: (say("Making the voices (Chatterbox)…"), _voice_lines(job, data, cast)))
         log(job, "Backgrounds and voices ready")
         if not _promote(job, "script_ok", "images_ok"):
