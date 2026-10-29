@@ -1188,8 +1188,11 @@ def first_run() -> str:
 
 
 def niche_panel(ch: channels.Channel) -> str:
-    """The channel's niche: what Suggest, Find best and so the daily topics stick to; a skit's script, for skits."""
+    """The channel's niche: what Suggest, Find best and so the daily topics stick to; a skit's script, for skits.
+    runner.weekly_niches rewrites it every Monday; an edit saved here stands until then."""
     lantern = ch.key == channels.DEFAULT
+    last = runner.niche_updated().get(ch.key)
+    last = f"; last on {date.fromisoformat(last):%b %d}".replace(" 0", " ") if last else ""
     return ('<section class="panel niche" aria-labelledby="h-niche"><h2 id="h-niche">Channel niche</h2>'
             '<form method="post" action="/niche">'
             '<textarea id="niche" name="niche" rows="4" maxlength="200" aria-labelledby="h-niche" '
@@ -1197,7 +1200,9 @@ def niche_panel(ch: channels.Channel) -> str:
             f'{esc(read(runner.niche_path(ch.key)).strip())}</textarea>'
             f'<div class="actions"><button class="small">Save niche</button></div>{channel_field()}</form>'
             f'<p class="hint">{"Suggest, Find best and the daily topics stick" if lantern else "Every skit sticks"} '
-            'to this. Empty means the default above.</p></section>')
+            'to this. Empty means the default above.</p>'
+            f'<p class="hint">Updated by itself every Monday from your numbers and this week\'s trends{last}. '
+            'Your own edit stands until then.</p></section>')
 
 
 def scene_grid(job: Path, edit: bool = True) -> str:

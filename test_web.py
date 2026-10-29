@@ -1019,6 +1019,9 @@ def test_channel_niche():
         text = call("GET", "/")[1].decode()
         assert 'action="/niche"' in text and 'name="niche" rows="4" maxlength="200"' in text
         assert f'placeholder="{pipeline.DEFAULT_NICHE}"></textarea>' in text  # empty: the default niche applies
+        assert "Updated by itself every Monday from your numbers and this week's trends. " in text  # not yet
+        (pipeline.JOBS / ".last_niche").write_text('{"lantern": "2026-11-02"}', encoding="utf-8")
+        assert "this week's trends; last on Nov 2. Your own edit" in call("GET", "/")[1].decode()
         resp, _ = call("POST", "/niche", {"niche": " Abandoned  <places>\nand ghost towns "})
         assert resp.status == 303 and resp.getheader("Location") == "/"
         assert runner.NICHE.read_text(encoding="utf-8") == "Abandoned <places> and ghost towns"

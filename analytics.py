@@ -285,3 +285,59 @@ def suggest(vids: list[dict], niche: str, key: str = channels.DEFAULT) -> dict:
     p.JOBS.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps({"key": stamp, "result": result}), encoding="utf-8")
     return result
+
+
+IDENTITY = {"shorts": "narrated stories of US cryptids, urban legends, folklore and true mysteries",
+            "skit": "stickman comedy skits of harmless pranks between roommates and office coworkers, made for adults"}
+NICHE_PROMPT = """You set the niche of a YouTube Shorts channel for """ + p.AUDIENCE + """. It makes {identity},
+and always will: its niche line only narrows or tilts that toward what will do best in the coming week.
+Today is {today:%A, %B %d, %Y}. Weigh the seasons and holidays of the next three weeks (Halloween, Thanksgiving,
+Christmas...): viewers search for them then.
+Its niche line now: {niche}
+Its latest Shorts, best first (views a day compares old and new fairly):
+{table}
+{trending}Write 3 to 5 candidate niche lines, the best first; the current one may be among them if it still fits best.
+Each is one plain line under 180 characters, like the one now, that follows what the best Shorts above show viewers
+want. Advertiser-friendly only: no gore, murders, violent crime, deaths or tragedies.
+For each also give "search": 2 to 4 words someone types on YouTube to find a typical Short in it (a creature's,
+place's or prank's name), and "score": your honest 0 to 100 estimate of how well Shorts in it would do with these
+viewers. Be strict: most score 40 to 75.
+Return only JSON shaped like:
+[{{"niche": "...", "search": "...", "score": 60}}]"""
+
+
+def new_niche(key: str, niche: str, today: date | None = None) -> str:
+    """This week's niche line for that channel (runner.weekly_niches). Gemini writes 3 to 5 from the channel's own
+    numbers, the date and today's top US Google searches; each is scored like a topic (pipeline.blend): Gemini's guess
+    with the views of the top YouTube Shorts on its typical search. The best is returned. Those signals fail soft;
+    a Gemini error, or a reply with no usable line, raises."""
+    ch = channels.get(key)
+    if ch.kind == "skit":
+        import skit
+        default = skit.DEFAULT_NICHE
+    else:
+        default = p.DEFAULT_NICHE
+    channel_id = configured_channel(key)  # none set: no numbers (videos() would read Lantern's instead)
+    now = datetime.now(timezone.utc)
+    table = "\n".join(f"- {v['title']} | {v['per_day']:.0f} views a day | {(now - v['published']).days} days old"
+                      + (f" | format: {p.FORMATS[v.get('format', 'facts')]['label']}" if ch.kind == "shorts" else "")
+                      for v in sorted(videos(channel_id) if channel_id else [], key=lambda v: -v["per_day"])
+                      ) or "- (none yet: no public Short)"
+    hot = p.trending_searches()
+    trending = (f"Today's top US Google searches: {'; '.join(hot)}. Lean toward one only where it fits the channel "
+                "naturally.\n") if hot else ""
+    raw = p.gemini(NICHE_PROMPT.format(identity=IDENTITY[ch.kind], today=today or date.today(),
+                                       niche=niche.strip() or default, table=table, trending=trending), json_mode=True)
+    items = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))
+    picks = []  # (line, search, Gemini's score)
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict) or not isinstance(item.get("niche"), str):
+            continue
+        line, search, guess = " ".join(item["niche"].split()), item.get("search"), item.get("score")
+        if 0 < len(line) <= 200:  # the dashboard's box holds 200
+            picks.append((line, search.strip() if isinstance(search, str) else "",
+                          min(max(guess, 0), 100) if isinstance(guess, (int, float)) else None))
+    if not picks:
+        raise ValueError("Gemini returned no usable niche line")
+    views = p.shorts_views(list(dict.fromkeys(s for _, s, _ in picks if s)))
+    return max(picks, key=lambda c: p.blend(c[2], shorts=views.get(c[1])) or 0)[0]  # ties: Gemini's order

@@ -452,7 +452,7 @@ def test_note():
 
 def test_daily_survives_bad_job():
     # Unfinished jobs resume past a broken one, and no new job starts: the week's batch is made on GitHub.
-    orig = (pipeline.JOBS, runner.TOPICS, runner.advance)
+    orig = (pipeline.JOBS, runner.TOPICS, runner.advance, runner.weekly_niches)
     started = []
     try:
         pipeline.JOBS = Path(tempfile.mkdtemp())
@@ -462,12 +462,56 @@ def test_daily_survives_bad_job():
         runner.TOPICS = pipeline.JOBS / "topics.txt"
         runner.TOPICS.write_text("Next topic\n", encoding="utf-8")
         runner.advance = started.append
+        runner.weekly_niches = lambda: started.append("niches")
         runner.daily()
-        assert started == [todo] and len(runner.jobs()) == 2
+        assert started == [todo, "niches"] and len(runner.jobs()) == 2  # the weekly niche check comes last
         assert runner.TOPICS.read_text(encoding="utf-8") == "Next topic\n"
     finally:
-        pipeline.JOBS, runner.TOPICS, runner.advance = orig
+        pipeline.JOBS, runner.TOPICS, runner.advance, runner.weekly_niches = orig
     assert runner.read_note(bad).startswith("Skipped")
+
+
+def test_niche_rewritten_once_a_week_and_kept_in_history():
+    # Each channel's niche is rewritten once a Monday-to-Sunday week; the line it replaces goes to the history; a
+    # Gemini failure leaves that niche as it was, and it is tried again the next day.
+    import analytics, channels
+    folder = Path(tempfile.mkdtemp())
+    orig = (pipeline.JOBS, runner.NICHE, channels.CHANNELS, analytics.new_niche)
+    pipeline.JOBS, runner.NICHE = folder / "jobs", folder / "niche.txt"
+    channels.CHANNELS = {**channels.CHANNELS, "skits": channels.Channel("skits", "Roommate Wars", "skit", folder / "s",
+                                                                       "SKITS_CHANNEL_ID")}
+    runner.NICHE.write_text("US cryptids", encoding="utf-8")
+    asked = []
+    def new_niche(key, niche, today=None):
+        asked.append((key, niche, today))
+        if key == "skits":
+            raise QuotaError("Gemini free-tier quota hit")
+        return "US cryptids and Thanksgiving folklore"
+    analytics.new_niche = new_niche
+    due = runner.niche_due
+    try:
+        assert due("", date(2026, 11, 2)) and due("junk", date(2026, 11, 2))  # never updated
+        assert due("2026-11-01", date(2026, 11, 2))  # Sunday, then Monday: a new week
+        assert not due("2026-11-02", date(2026, 11, 8)) and due("2026-10-26", date(2026, 11, 2))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            runner.weekly_niches(date(2026, 11, 2))
+        assert "Roommate Wars's weekly niche not updated" in out.getvalue()
+        assert runner.NICHE.read_text(encoding="utf-8") == "US cryptids and Thanksgiving folklore"
+        assert not (folder / "s" / "niche.txt").exists()  # the failed one: untouched
+        history = [json.loads(l) for l in (pipeline.JOBS / ".niche_history.jsonl").read_text("utf-8").splitlines()]
+        assert history == [{"date": "2026-11-02", "channel": "lantern", "old": "US cryptids",
+                            "new": "US cryptids and Thanksgiving folklore"}]
+        assert runner.niche_updated() == {"lantern": "2026-11-02"}
+        with contextlib.redirect_stdout(io.StringIO()):
+            runner.weekly_niches(date(2026, 11, 3))  # Lantern is done this week; skits is retried
+        assert [(k, n) for k, n, _ in asked] == [("lantern", "US cryptids"), ("skits", ""), ("skits", "")]
+        analytics.new_niche = lambda key, niche, today=None: "US cryptids and Thanksgiving folklore"
+        runner.weekly_niches(date(2026, 11, 9))  # the next week: Lantern's line is unchanged, so only skits' is kept
+        assert len((pipeline.JOBS / ".niche_history.jsonl").read_text("utf-8").splitlines()) == 2
+        assert runner.niche_updated() == {"lantern": "2026-11-09", "skits": "2026-11-09"}
+        assert (folder / "s" / "niche.txt").read_text(encoding="utf-8") == "US cryptids and Thanksgiving folklore"
+    finally:
+        pipeline.JOBS, runner.NICHE, channels.CHANNELS, analytics.new_niche = orig
 
 
 def test_archive_deletes_posted_videos_after_30_days():

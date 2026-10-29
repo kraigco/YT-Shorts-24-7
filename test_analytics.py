@@ -1,5 +1,5 @@
 import io, json, os, tempfile, urllib.error
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -219,6 +219,49 @@ def test_suggestions_cached_per_channel():
         assert sorted(f.name for f in pipeline.JOBS.iterdir()) == [".suggestions-skits.json", ".suggestions.json"]
     finally:
         pipeline.JOBS, pipeline.gemini = orig
+
+
+def test_new_niche_from_numbers_trends_and_shorts_demand():
+    # Gemini writes candidate lines from the channel's best Shorts, today's searches and the date; each is scored with
+    # the views of the top Shorts on its search (pipeline.blend), so real demand can beat Gemini's own favourite.
+    import skit
+    orig = (pipeline.gemini, pipeline.trending_searches, pipeline.shorts_views, analytics.videos,
+            {k: os.environ.get(k) for k in ("YOUTUBE_CHANNEL_ID", "SKITS_CHANNEL_ID")})
+    asked, searched, fetched = [], [], []
+    reply = json.dumps([{"niche": "US cryptids", "search": "bigfoot", "score": 70},
+                        {"niche": "Harvest  folklore and\nThanksgiving legends", "search": " harvest legend ", "score": 60},
+                        {"niche": "x" * 201, "search": "x", "score": 100}, "junk", {"niche": 3}])
+    aged = datetime.now(timezone.utc) - timedelta(days=4)
+    try:
+        os.environ["YOUTUBE_CHANNEL_ID"] = "UCx"
+        os.environ.pop("SKITS_CHANNEL_ID", None)
+        analytics.videos = lambda channel_id=None, **kw: fetched.append(channel_id) or [
+            {"title": "Jersey Devil: the 13th child", "per_day": 40.0, "published": aged},
+            {"title": "Mothman: omen", "per_day": 300.0, "published": aged, "format": "pov"}]
+        pipeline.trending_searches = lambda: ["Thanksgiving parade"]
+        pipeline.shorts_views = lambda names: searched.append(names) or {"bigfoot": 10, "harvest legend": 1e6}
+        pipeline.gemini = lambda prompt, json_mode=False: asked.append(prompt) or reply
+        line = analytics.new_niche("lantern", "US cryptids", date(2026, 11, 2))
+        assert line == "Harvest folklore and Thanksgiving legends"  # 1M views a Short beat Gemini's 70
+        assert searched == [["bigfoot", "harvest legend"]]  # the 201-character line was dropped, never measured
+        prompt = asked[0]
+        assert "Monday, November 02, 2026" in prompt and "Its niche line now: US cryptids" in prompt
+        assert prompt.index("Mothman: omen | 300 views a day") < prompt.index("Jersey Devil")  # best first
+        assert "format: POV" in prompt and "Thanksgiving parade" in prompt and "US cryptids, urban legends" in prompt
+        analytics.new_niche("skits", "", date(2026, 11, 2))
+        assert fetched == ["UCx"]  # skits has no channel id yet: no numbers, never Lantern's
+        assert skit.DEFAULT_NICHE in asked[1] and "(none yet" in asked[1] and "format:" not in asked[1]
+        pipeline.gemini = lambda prompt, json_mode=False: json.dumps([{"niche": " "}])
+        try:
+            analytics.new_niche("lantern", "US cryptids")
+            assert False, "no usable line must raise"
+        except ValueError:
+            pass
+    finally:
+        pipeline.gemini, pipeline.trending_searches, pipeline.shorts_views, analytics.videos = orig[:4]
+        for k, v in orig[4].items():
+            os.environ.pop(k, None)
+            if v is not None: os.environ[k] = v
 
 
 if __name__ == "__main__":
