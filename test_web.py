@@ -1321,7 +1321,7 @@ def test_skit_page_shows_lines_and_checks():
         assert f"<b>{first['who']}:</b> {web.esc(first['say'])}" in page and f"{first['face']} · {first['do']}" in page
         assert "deadpan" in page
         results = skit.skit_checks(data)
-        assert len(results) == 7 and not all(ok for ok, _ in results)  # the test scene is too short to pass
+        assert len(results) == 8 and not all(ok for ok, _ in results)  # the test scene is too short to pass
         for ok, msg in results:
             assert web.esc(msg) in page, msg
         assert f'action="/job/{job.name}/rework_skit"' in page and "Rework script" in page
