@@ -95,7 +95,8 @@ def _scrape_feed(channel: str) -> bytes | None:
     for vid in dict.fromkeys(re.findall(r'"videoId":"([A-Za-z0-9_-]{11})"', page)):
         try:
             html = _page(WATCH.format(vid))
-            d = json.loads(re.search(r'"videoDetails":(\{.*?\}),"playerConfig"', html).group(1))
+            start = html.index('"videoDetails":') + len('"videoDetails":')
+            d = json.JSONDecoder().raw_decode(html, start)[0]  # the one object, whatever follows it
             published = re.search(r'"publishDate":"([^"]+)"', html).group(1)
         except (OSError, AttributeError, ValueError):  # a private or changed page is skipped, not the channel
             continue
