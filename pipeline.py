@@ -7,6 +7,7 @@ import math
 import os
 import random
 import re
+import shutil
 import statistics
 import subprocess
 import queue
@@ -1579,7 +1580,22 @@ def render(job: Path, on_step=None, cancelled=None) -> Path:
     joined.unlink()
     # a scene whose key spot was drawn low (where the captions sit) has its captions at the top
     top = [bool(look) and (look.get("point") or [sum(look["box"][::2]) / 2])[0] > LOW for look in looks]
-    burn_captions(job, whooshed, say, cancelled, words, cuts, top)
+    import motion  # not at the top: motion imports this module
+    if motion.ready() and os.environ.get("MOTION", "on") != "off":
+        try:  # the polished captions, title, transitions and end card; plain burned-in captions if they fail
+            import lantern_motion
+            say("Adding motion graphics (about 2-3 minutes)…")
+            motion.render(motion.project(job / "motion", lantern_motion.page(job, words, cuts, top), whooshed),
+                          job / "video.mp4", cancelled=cancelled)
+        except Cancelled:
+            raise
+        except Exception as e:
+            say(f"Motion graphics failed, plain captions instead: {e}")
+            burn_captions(job, whooshed, say, cancelled, words, cuts, top)
+        finally:
+            shutil.rmtree(job / "motion", ignore_errors=True)
+    else:
+        burn_captions(job, whooshed, say, cancelled, words, cuts, top)
     whooshed.unlink(missing_ok=True)
     return job / "video.mp4"
 
