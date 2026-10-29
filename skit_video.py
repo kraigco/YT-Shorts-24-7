@@ -10,8 +10,10 @@ import argparse
 import bisect
 import functools
 import math
+import os
 import random
 import re
+import shutil
 import subprocess
 import zlib
 from pathlib import Path
@@ -21,6 +23,7 @@ import numpy as np
 import scipy.io.wavfile
 from scipy.signal import resample_poly
 
+import motion
 import pipeline
 import sfx
 import stickman
@@ -332,10 +335,15 @@ def caption_font(ctx, size: float) -> None:
     ctx.set_font_size(size)
 
 
+def printable(text: str) -> str:
+    """text without what the caption fonts can't draw (emoji), its spaces evened."""
+    return " ".join("".join(c for c in text if ord(c) < 0x2000 or c in "’‘“”—–…").split())
+
+
 def caption_layout(ctx, text: str, size: float, max_px: float = 1000) -> tuple[list[str], float]:
     """The caption's lines and font size: words wrapped inside max_px, the size cut until 3 lines hold it all.
     Characters the caption font can't draw (emoji) are dropped."""
-    text = " ".join("".join(c for c in text if ord(c) < 0x2000 or c in "’‘“”—–…").split())
+    text = printable(text)
     while True:
         caption_font(ctx, size)
         lines, cur = [], ""
@@ -444,7 +452,7 @@ def _caption(ctx, text: str, size: float, color) -> None:
 
 
 def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[str, Path],
-            times: list[tuple[float, float]], mouths: list[list[int]]):
+            times: list[tuple[float, float]], mouths: list[list[int]], captions: bool = True):
     """Yields each frame's BGRx bytes: the edit's shot through its camera, under the caption of the line heard."""
     lines = skit["lines"]
     edit = cuts(skit, shot_plan(skit, frozenset(prop_images)), times)
@@ -505,7 +513,9 @@ def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[s
             draw_character(ctx, cast[who][0], Pose(ln["face"], do, lt / arrive if do == "walk_in" else lt, mouth,
                                                     blink(who), face), x_me, feet, tall)
         ctx.identity_matrix()
-        _caption(ctx, says[n], REVEAL_SIZE if lines[n].get("reveal") else CAPTION_SIZE, cast[lines[n]["who"]][0].color)
+        if captions:
+            _caption(ctx, says[n], REVEAL_SIZE if lines[n].get("reveal") else CAPTION_SIZE,
+                     cast[lines[n]["who"]][0].color)
         s.flush()
         yield bytes(s.get_data())
 
@@ -548,14 +558,40 @@ def _mix(skit: dict, wavs: list[Path], times: list[tuple[float, float]], seed: s
 
 
 def render_skit(job: Path, skit: dict, cast: dict, wavs: list[Path], say=None,
-                images: dict[str, Path] | None = None, prop_images: dict[str, Path] | None = None) -> Path:
+                images: dict[str, Path] | None = None, prop_images: dict[str, Path] | None = None,
+                cancelled=None) -> Path:
     """job/video.mp4 from the skit and one wav per line. images: location -> background, prop_images: prop -> insert
-    (each drawn when None)."""
+    (each drawn when None). With HyperFrames set up (motion.py) and MOTION not "off", the captions are motion graphics
+    (skit_motion.py) over a caption-free picture; if that fails, the plain captions."""
     say = say or (lambda text: None)
     images = backgrounds(job, skit) if images is None else images
     prop_images = props(job, skit) if prop_images is None else prop_images
     reveal = next((n for n, ln in enumerate(skit["lines"]) if ln.get("reveal")), None)
     times = spans([line_seconds(w) for w in wavs], freeze_after=reveal)
+    video = job / "video.mp4"
+    if motion.ready() and os.environ.get("MOTION", "on") != "off":
+        import skit_motion
+        plain, folder = job / "plain.mp4", job / "motion"
+        try:
+            _encode(job, skit, cast, wavs, times, images, prop_images, say, plain, captions=False)
+            say("Adding the motion graphics…")
+            sting = times[reveal][1] if reveal is not None else None  # _mix's sting, at the reveal line's end
+            motion.project(folder, skit_motion.page(skit, cast, wavs, times, sting), plain)
+            motion.render(folder, video, FPS, cancelled)
+            return video
+        except pipeline.Cancelled:
+            raise
+        except Exception as e:
+            say(f"Motion graphics failed, plain captions instead: {(str(e) or type(e).__name__)[:200]}")
+        finally:
+            plain.unlink(missing_ok=True)
+            shutil.rmtree(folder, ignore_errors=True)
+    return _encode(job, skit, cast, wavs, times, images, prop_images, say, video)
+
+
+def _encode(job: Path, skit: dict, cast: dict, wavs: list[Path], times: list[tuple[float, float]],
+            images: dict[str, Path], prop_images: dict[str, Path], say, video: Path, captions: bool = True) -> Path:
+    """video: the skit's frames (with or without captions) over its mix, leveled."""
     mix, raw = job / "mix.wav", job / "raw.mp4"
     scipy.io.wavfile.write(mix, RATE, (_mix(skit, wavs, times, job.name) * 32767).astype(np.int16))
     say("Drawing the frames…")
@@ -565,7 +601,7 @@ def render_skit(job: Path, skit: dict, cast: dict, wavs: list[Path], say=None,
                            "-shortest", str(raw)],
                           stdin=subprocess.PIPE)
     try:
-        for frame in _frames(skit, cast, images, prop_images, times, [mouth_track(w) for w in wavs]):
+        for frame in _frames(skit, cast, images, prop_images, times, [mouth_track(w) for w in wavs], captions):
             ff.stdin.write(frame)
     finally:
         ff.stdin.close()
@@ -573,7 +609,6 @@ def render_skit(job: Path, skit: dict, cast: dict, wavs: list[Path], say=None,
     if ff.returncode != 0:
         raise RuntimeError("ffmpeg failed encoding the skit")
     say("Leveling the sound…")
-    video = job / "video.mp4"
     pipeline.add_whooshes(raw, [], video)
     raw.unlink()
     mix.unlink()

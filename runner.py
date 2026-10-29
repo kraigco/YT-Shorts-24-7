@@ -323,7 +323,7 @@ def _advance_skit(job: Path, say) -> None:
         if not all((job / "lines" / f"{n:02d}.wav").exists() for n in range(1, len(data["lines"]) + 1)):
             _on_card(job, say, lambda: _voice_lines(job, data, cast))  # a line lost since: voiced on the card again
         wavs = _voice_lines(job, data, cast)
-        skit_video.render_skit(job, data, cast, wavs, say)
+        skit_video.render_skit(job, data, cast, wavs, say, cancelled=lambda: cancelled(job))
         if not _promote(job, "images_ok", "rendered"):  # rejected while rendering
             return
         try:  # a thumbnail that fails never undoes the video
