@@ -10,7 +10,7 @@ import shutil
 import threading
 import time
 import traceback
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import analytics
@@ -409,6 +409,50 @@ def niche_path(key: str = "lantern") -> Path:
     return NICHE if ch.key == channels.DEFAULT else channels.niche_file(ch)
 
 
+def niche_updated() -> dict[str, str]:
+    """Each channel's last weekly niche update, an ISO date, from JOBS/.last_niche."""
+    try:
+        return json.loads((p.JOBS / ".last_niche").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def niche_due(last: str, today: date) -> bool:
+    """Due when the last update (an ISO date; "" for never) was in an earlier Monday-to-Sunday week: so Monday's
+    daily run, or the first one that week the PC is on."""
+    try:
+        return date.fromisoformat(last).isocalendar()[:2] != today.isocalendar()[:2]
+    except ValueError:
+        return True
+
+
+def update_niche(key: str, today: date | None = None) -> None:
+    """Rewrite that channel's niche (analytics.new_niche). The line it replaces goes to JOBS/.niche_history.jsonl
+    first, so nothing typed is lost. A Gemini error raises, leaving the niche as it was."""
+    today, path = today or date.today(), niche_path(key)
+    new = analytics.new_niche(key, " ".join(_lines(path)), today)
+    old = " ".join(_lines(path))  # as it is now: the user may have saved an edit while Gemini worked
+    p.JOBS.mkdir(parents=True, exist_ok=True)
+    if new != old:
+        with open(p.JOBS / ".niche_history.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"date": today.isoformat(), "channel": key, "old": old, "new": new}) + "\n")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(new, encoding="utf-8")
+    (p.JOBS / ".last_niche").write_text(json.dumps({**niche_updated(), key: today.isoformat()}), encoding="utf-8")
+
+
+def weekly_niches(today: date | None = None) -> None:
+    """Each channel's niche, rewritten once a week from its numbers and the week's trends. One that fails (quota,
+    network) is printed and tried again on the next daily run; the others go ahead."""
+    today = today or date.today()
+    for key in channels.CHANNELS:
+        if niche_due(niche_updated().get(key, ""), today):
+            try:
+                update_niche(key, today)
+            except Exception as e:
+                print(f"{channels.get(key).name}'s weekly niche not updated, trying again tomorrow: {e}")
+
+
 def pop_topic(path: Path | None = None) -> str | None:
     path = path or TOPICS
     lines = _lines(path)
@@ -734,10 +778,12 @@ def purge_archive(now: float | None = None) -> None:
 
 
 def daily() -> None:
-    """Every day: delete archived videos past ARCHIVE_DAYS and finish unfinished jobs (e.g. ones a quota stopped).
-    The week's batch is made on GitHub with this PC off (batch.py, .github/workflows/weekly.yml)."""
+    """Every day: delete archived videos past ARCHIVE_DAYS and finish unfinished jobs (e.g. ones a quota stopped);
+    once a week, rewrite each channel's niche. The week's batch is made on GitHub with this PC off (batch.py,
+    .github/workflows/weekly.yml)."""
     purge_archive()
     resume_all()
+    weekly_niches()
 
 
 def daily_due(now: datetime, last: str, daily_time: str) -> bool:
