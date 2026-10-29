@@ -9,9 +9,9 @@ CAST = skit.load_cast(ROOT / "channels" / "skits" / "cast.json")
 
 
 def good() -> tuple[dict, list[float]]:
-    """A 14-line skit that passes every check, with per-line seconds totalling 40 s: each line plus its gap is 2.87 s,
-    every line has a new speaker, and the reveal (line 12) starts at 79%. Line 1 shows the hook sight, the reveal
-    the twist."""
+    """A 14-line skit that passes every check, with per-line seconds totalling 22 s: each line plus its gap is 1.58 s,
+    every line has a new speaker, and the reveal (line 12) starts at 79%. Line 1 jumps with a sound and shows the
+    hook sight, the reveal the twist."""
     says = ["Why is the fridge SCREAMING?", "No idea. Maybe it's hungry.", "Fridges don't get hungry, Jake.",
             "This one does. Open it.", "Okay. Opening it.", "It's screaming LOUDER!", "Say something nice to it.",
             "Nice fridge. Good fridge.", "Now it's crying.", "Ben. What did you do?", "Nothing! I swear!",
@@ -22,12 +22,13 @@ def good() -> tuple[dict, list[float]]:
               "where": "kitchen", "show": "", "reveal": i == 11} for i, (s, f) in enumerate(zip(says, faces))]
     lines[11]["who"] = "Mia"
     lines[0]["show"], lines[11]["show"] = "glowing fridge", "swapped ringtone"
+    lines[0]["do"], lines[0]["sfx"] = "jump", "sting"
     sk = {"title": "The fridge that screamed", "description": "", "tags": [], "thumb": "Why Is It Screaming",
           "locations": {"kitchen": "small kitchen"},
           "props": {"glowing fridge": "close-up of a closed white fridge, a faint glow along its door seal",
                     "swapped ringtone": "close-up of a phone on a kitchen counter, its screen lit"},
           "reveal_key": "swapped ringtone", "lines": lines}
-    return sk, [(40 - 13 * skit.GAP) / 14] * 14
+    return sk, [(22 - 13 * skit.GAP) / 14] * 14
 
 
 def failing(sk: dict, seconds: list[float] | None) -> list[int]:
@@ -103,7 +104,9 @@ def test_each_check_fails_on_its_break():
     sk["lines"][5]["do"] = "shake"  # an action is a change
     assert failing(sk, seconds) == []
     sk, seconds = good()
-    assert failing(sk, [(25 - 13 * skit.GAP) / 14] * 14) == [5]
+    assert failing(sk, [(32 - 13 * skit.GAP) / 14] * 14) == [5]  # most viewers are gone by 10 s: 15 to 25 s
+    assert skit.skit_checks(sk, [(32 - 13 * skit.GAP) / 14] * 14)[4][1] == "Length: 32 s; aim for 15 to 25 s"
+    assert failing(sk, [(12 - 13 * skit.GAP) / 14] * 14) == [5]
     assert failing(sk, [4.3] * 14) == [4, 5]  # 62 s
 
 
@@ -124,6 +127,18 @@ def test_cold_open_shows_the_hook_sight():
     sk["lines"][0]["show"] = "swapped ringtone"  # so does the twist's own prop, by name
     assert failing(sk, seconds) == [1]
     assert "(“swapped” in" in skit.skit_checks(sk, seconds)[0][1]
+
+
+def test_cold_open_moves_with_a_sound():
+    # Half the viewers of a Reel that opened on a still, talking stickman were gone by 0:05: the first second moves.
+    sk, seconds = good()
+    sk["lines"][0]["do"] = "none"
+    assert failing(sk, seconds) == [1]
+    assert skit.skit_checks(sk, seconds)[0][1] == ("Cold open: line 1 stands still or is silent; give it an action "
+                                                   "(jump, fall, shake, hands_up) and a sound effect")
+    sk, seconds = good()
+    sk["lines"][0]["sfx"] = ""
+    assert failing(sk, seconds) == [1]
 
 
 def test_props_shown_check():
@@ -298,6 +313,8 @@ def test_prompt_asks_for_props_and_acted_lines():
                                      "sneak when creeping", "pull when tugging", "push when pushing", "wave to greet"))
     assert "something to aim at" in prompt
     assert "no word of reveal_key" in prompt and "never the mystery thing" in prompt  # the hook sight keeps the secret
+    assert "8 to 11 lines" in prompt and "15 to 25 seconds" in prompt and "14 to 16" not in prompt  # short: one gag
+    assert "Line 1 moves" in prompt
 
 
 def test_suggest_skit_topics():

@@ -75,7 +75,8 @@ The story, in this order:
 1. The cold open, line 1: drop viewers into the middle of the prank or its payoff at its strangest moment, never
    the set-up, a greeting or an introduction. Like: "Jake. Why is the fridge screaming?" It raises one burning
    question the rest of the Short answers, and teases the twist without giving it away: line 1 uses no word of
-   the reveal. Its speaker is shocked, angry or scared, never neutral, and it has a sound effect. Its speaker never
+   the reveal. Its speaker is shocked, angry or scared, never neutral, and it has a sound effect. Line 1 moves:
+   its "do" is jump, fall, shake or hands_up, never none, since a still first second gets swiped. Its speaker never
    says their own name, and no line does: a name in a line is always someone else's.
    Line 1 shows a prop: the hook sight, the strangest visible result of the prank, so viewers see what the line is
    shocked about but never its cause or the twist. For plastic wrap across a doorway, show "an empty-looking hallway
@@ -84,9 +85,9 @@ The story, in this order:
    First write 3 different candidate opening lines in "openings", then use the strongest as line 1: the one a
    viewer scrolling past can't swipe away from, with the most concrete, odd detail.
 2. How it happened: the characters show how it got here by talking and acting, in the moment (no narrator, no
-   "three hours earlier"): what the prankster set up and how the victim walked into it.
+   "three hours earlier"): what the prankster set up and how the victim walked into it, in a line or two.
 3. The escalation: each line raises the stakes or the absurdity. The victim's theories get wilder, the prankster
-   doubles down, someone else gets pulled in. A laugh every two or three lines: the funny is in specific, concrete
+   doubles down. One gag, no side plots. A laugh every two or three lines: the funny is in specific, concrete
    details (never just "something weird"), in the victim overreacting while the prankster plays innocent badly,
    and in a small detail planted early that the reveal pays off.
 4. The big reveal, the reward for staying: the twist the opening promised, such as who really pranked whom, the
@@ -99,8 +100,8 @@ The story, in this order:
    could follow it.
 
 Pace (it is checked strictly):
-- 14 to 16 lines. Every line, line 1 included, is 2 to 7 spoken words: count them, never more than 7. That is 80
-  to 105 words in all, about 30 to 45 seconds.
+- 8 to 11 lines. Every line, line 1 included, is 2 to 7 spoken words: count them, never more than 7. That is 40
+  to 60 words in all, about 15 to 25 seconds: most viewers are gone by 10 seconds, so every line earns its place.
 - Something changes on every line: a different speaker, a different face, or an action. Never give one speaker the
   same face twice in a row with "do": "none".
 - Spoken American English, how people really talk: contractions, interruptions, short punchy lines. Never write a
@@ -289,6 +290,8 @@ def skit_checks(skit: dict, seconds: list[float] | None = None) -> list[tuple[bo
     given = [w for w in key if re.search(rf"\b{w}", f"{sight} {skit.get('props', {}).get(sight, '')}", re.IGNORECASE)]
     cold = ((False, f"Cold open: line 1 has {words} words and a {first['face']} face; keep it to 10 words, shocked, "
                     "angry or scared") if words > 10 or first["face"] == "neutral" else
+            (False, "Cold open: line 1 stands still or is silent; give it an action (jump, fall, shake, hands_up) and a "
+                    "sound effect") if first["do"] == "none" or not first["sfx"] else
             (False, "Cold open: line 1 shows nothing; show the strange sight it is shocked about (a prop), without the "
                     "twist") if not sight else
             (False, f"Cold open: line 1's picture gives the twist away (“{given[0]}” in the hook sight's name or prompt); "
@@ -316,8 +319,9 @@ def skit_checks(skit: dict, seconds: list[float] | None = None) -> list[tuple[bo
                  f"Pattern interrupt: {stretch:.1f} s from line {n} with no new speaker, face or action; keep each "
                  "stretch to 3 s with shorter lines, a face change or an action")
 
-    length = (30 <= total <= 60, f"Length: {total:.0f} s" if 30 <= total <= 60 else
-              f"Length: {total:.0f} s; aim for 30 to 60 s")
+    # Facebook's retention on an early skit: half gone by 5 s, 18% left at 11 s; one-gag Shorts this short do best
+    length = (15 <= total <= 25, f"Length: {total:.0f} s" if 15 <= total <= 25 else
+              f"Length: {total:.0f} s; aim for 15 to 25 s")
 
     shown = sum(bool(l.get("show")) for l in lines)
     props = ((False, "Props: no line shows the prank; add the things the lines name as props, the twist one of them, "
