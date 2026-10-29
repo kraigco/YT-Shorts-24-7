@@ -70,9 +70,9 @@ def test_parse_rejects_unknown_speaker():
 def test_checks_pass_on_a_good_skit():
     sk, seconds = good()
     checks = skit.skit_checks(sk, seconds)
-    assert len(checks) == 7 and all(ok for ok, _ in checks), checks
+    assert len(checks) == 8 and all(ok for ok, _ in checks), checks
     assert skit.estimate_seconds("Hi.") == 0.8 and skit.estimate_seconds(" ".join(["w"] * 13)) == 5.0
-    assert len(skit.skit_checks(sk)) == 7  # estimated seconds when none are given
+    assert len(skit.skit_checks(sk)) == 8  # estimated seconds when none are given
 
 
 def test_each_check_fails_on_its_break():
@@ -159,6 +159,66 @@ def test_no_one_says_their_own_name():
     assert failing(sk, seconds) == []
 
 
+def test_present():
+    lines = [{"who": w, "do": do} for w, do in (("Ben", "none"), ("Mia", "none"), ("Jake", "walk_in"),
+                                                ("Jake", "walk_out"), ("Ben", "none"), ("Jake", "shrug"))]
+    assert skit.present({"lines": lines}) == [{"Ben", "Mia"}, {"Ben", "Mia"}, {"Ben", "Mia", "Jake"},
+                                              {"Ben", "Mia", "Jake"}, {"Ben", "Mia"}, {"Ben", "Mia", "Jake"}]
+
+
+def test_aim_check():
+    sk, seconds = good()
+    assert skit.skit_checks(sk, seconds)[7] == (True, "Every action has something to act on")
+    sk["lines"][4]["do"] = "pull"
+    assert failing(sk, seconds) == [8]
+    assert skit.skit_checks(sk, seconds)[7][1] == ("Line 5: Ben does pull at nothing we can see; show the thing as a "
+                                                   "prop on that line, or pick another action")
+    sk["lines"][4]["show"] = "glowing fridge"
+    sk["lines"][2]["do"] = "point"  # at Jake, who is here
+    assert failing(sk, seconds) == []
+    sk, seconds = good()
+    sk["lines"][1]["do"] = sk["lines"][11]["do"] = "walk_in"  # Ben is alone on line 1
+    sk["lines"][0]["do"] = "point"  # at the prop it shows
+    assert failing(sk, seconds) == []
+    sk["lines"][0]["show"] = ""
+    assert failing(sk, seconds) == [1, 8]
+    assert skit.skit_checks(sk, seconds)[7][1] == ("Line 1: Ben points at no one; show the prop or bring someone in "
+                                                   "first")
+    sk, seconds = good()
+    sk["lines"][2]["do"] = "walk_in"
+    assert failing(sk, seconds) == [8]
+    assert skit.skit_checks(sk, seconds)[7][1] == ("Line 3: Ben walks in but is already here; walk_in only when "
+                                                   "someone arrives")
+    sk["lines"][2]["do"], sk["lines"][1]["do"], sk["lines"][3]["do"] = "none", "walk_out", "walk_in"  # back again
+    assert failing(sk, seconds) == []
+
+
+def test_parse_guesses_show():
+    """Before the reveal a line naming the doorway shows the doorway that isn't the twist, nor a prop with a reveal_key
+    word; a cast name in a prop never matches; Gemini's own show stays; after the reveal the twist is fair game."""
+    twist = "plastic wrap in the doorway"
+    says = [("Ben", "Why is the doorway shiny?", ""), ("Jake", "Ben, come here.", ""), ("Jake", "Wrap? What wrap?", ""),
+            ("Ben", "This doorway hates me.", "doorway wrap roll"), ("Mia", "I wrapped it.", twist),
+            ("Ben", "That doorway got me.", "")]
+    raw = json.dumps({"title": "T", "reveal_key": "plastic wrap", "lines": [
+        {"who": w, "say": s, "show": show, "reveal": w == "Mia"} for w, s, show in says],
+        "props": {twist: "a", "doorway wrap roll": "b", "Ben's shiny doorway": "c"}})
+    assert [l["show"] for l in skit.parse_skit(raw, CAST)["lines"]] == [
+        "Ben's shiny doorway", "", "", "doorway wrap roll", twist, twist]
+    # the fixture's order, hook sight first: a reveal Gemini left bare gets the twist it names, never the mystery,
+    # and one naming no twist stays bare so the props check still flags it
+    for say, want in (("He stretched plastic wrap over the doorway.", twist), ("It was me, shiny boy.", "")):
+        raw = json.dumps({"title": "T", "reveal_key": "plastic wrap", "props": {"shiny doorway": "a", twist: "b"},
+                          "lines": [{"who": "Ben", "say": "Why is the doorway shiny?", "show": "shiny doorway"},
+                                    {"who": "Mia", "say": say, "reveal": True}]})
+        assert skit.parse_skit(raw, CAST)["lines"][1]["show"] == want, say
+    # whole words of 4+ letters, plural or not: "can" is no "can't", "fan" no "fantastic"
+    raw = json.dumps({"title": "T", "props": {"soda can": "a", "desk fan": "b"}, "lines": [
+        {"who": "Jake", "say": s} for s in ("Can you even read?", "I can't believe this.", "Fantastic.",
+                                           "The sodas are gone.", "Who moved my desk?")]})
+    assert [l["show"] for l in skit.parse_skit(raw, CAST)["lines"]] == ["", "", "", "soda can", "desk fan"]
+
+
 def test_parse_keeps_props_and_show():
     raw = json.dumps({"title": "T", "props": {"glued stapler": "a stapler", "wrap": 5, "c": "x", "d": "y"},
                       "lines": [{"who": "Ben", "say": "a", "show": "glued stapler"}, {"who": "Ben", "say": "b",
@@ -180,7 +240,7 @@ def test_parse_tidies_say():
 
 
 def test_write_skit_uses_gemini():
-    sk, _ = good()
+    sk = skit.parse_skit(json.dumps(good()[0]), CAST)  # as parse_skit leaves it, the lines that name the fridge show it
     asked = []
     orig = pipeline.gemini
     try:
@@ -235,6 +295,7 @@ def test_prompt_asks_for_props_and_acted_lines():
     assert "hook sight" in prompt and "own name" in prompt
     assert all(d in prompt for d in ("laugh when cracking up", "think when scheming", "cross_arms when unimpressed",
                                      "sneak when creeping", "pull when tugging", "push when pushing", "wave to greet"))
+    assert "something to aim at" in prompt
 
 
 def test_suggest_skit_topics():

@@ -53,6 +53,16 @@ def test_blink_and_facing_change_pixels():
     assert snapshot(C, Pose(facing=-1)) != base
 
 
+def test_wave_hand_clear_of_the_head():
+    # through the whole swing the fist (radius 0.05) never touches the head (radius R, its outline half outside)
+    from stickman import ARM, HEAD_Y, OUTLINE, R, SHOULDER, _angles
+    for k in range(48):
+        (up, lo), _ = _angles("wave", k / 48)[0]
+        hx = ARM * (np.sin(np.radians(up)) + np.sin(np.radians(lo)))
+        hy = SHOULDER + ARM * (np.cos(np.radians(up)) + np.cos(np.radians(lo)))
+        assert np.hypot(hx, hy - HEAD_Y) > R * (1 + OUTLINE / 2) + 0.05, (k, hx, hy)
+
+
 def test_accessories_differ():
     shots = [snapshot(Character("X", a, (0.2, 0.5, 0.85)), Pose()) for a in (*ACCESSORIES, "none")]
     assert len(set(shots)) == len(shots)

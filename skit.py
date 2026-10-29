@@ -120,7 +120,9 @@ Each line gives:
   the biggest shock, shake with panic or rage, laugh when cracking up at the victim, think when scheming or puzzling
   it out, cross_arms when unimpressed or waiting, sneak when creeping in to set up or slip away, pull when tugging
   at something stuck, push when pushing against something, wave to greet or taunt, none when the face says it all.
-  Exactly one of: {actions}.
+  point, pull and push need something to aim at: point at someone already in the room or at the prop the line
+  shows; pull and push always show the thing pulled or pushed as that line's prop. walk_in only for someone who
+  isn't already there. Exactly one of: {actions}.
 - "sfx": one on line 1, one on the reveal and 1 to 3 on other big beats; most lines have "" for none. Exactly one
   of: {sfx}.
 - "where": one of the location names.
@@ -197,6 +199,16 @@ def _tidy(say: str) -> str:
     return re.sub(r"^\W*[a-z]", lambda m: m.group().upper(), re.sub(r"\bi\b", "I", say.strip()))
 
 
+def _named(say: str, props, secret: set, names: set) -> str:
+    """The first prop, secrets aside, a word of whose name the line says: a whole word of 4+ letters, plural or not, no
+    filler or cast name (so "soda can" is never "can't" and "desk fan" never "fantastic")."""
+    for prop in props:
+        words = [w for w in re.findall(r"[a-z]{4,}", prop.lower()) if w not in FILLER and w not in names]
+        if prop not in secret and any(re.search(rf"\b{w}(?:e?s)?\b", say, re.IGNORECASE) for w in words):
+            return prop
+    return ""
+
+
 def parse_skit(raw: str, cast: dict) -> dict:
     """Gemini's skit JSON, checked and filled in. An unknown face, tone, action, sound effect, place or prop falls
     back, since a stickman can always be drawn and voiced; a missing title, no lines, a line with no words or a speaker
@@ -223,6 +235,14 @@ def parse_skit(raw: str, cast: dict) -> dict:
                       "tone": _pick(line.get("tone"), TONES, "normal"), "do": _pick(line.get("do"), ACTIONS, "none"),
                       "sfx": _pick(line.get("sfx"), SFX, ""), "where": _pick(line.get("where"), places, first),
                       "show": _pick(line.get("show"), props, ""), "reveal": line.get("reveal") is True})
+    at = next((i for i, l in enumerate(lines) if l["reveal"]), len(lines))
+    key = [w for w in re.findall(r"[a-z]{3,}", str(data.get("reveal_key", "")).lower()) if w not in FILLER]
+    twist = [p for p in props if any(re.search(rf"\b{k}", p, re.IGNORECASE) for k in key)]
+    secret = set(twist) | ({lines[at]["show"]} if at < len(lines) else set())
+    names = {w for name in cast for w in re.findall(r"[a-z]{3,}", name.lower())}
+    for i, l in enumerate(lines):  # a thing a line names is shown even when Gemini left "show" empty; the reveal only
+        # ever shows the twist, else nothing, so the props check still flags it
+        l["show"] = l["show"] or _named(l["say"], twist if i == at else props, secret if i < at else set(), names)
     for k in ("description", "thumb", "reveal_key"):
         data[k] = data[k].strip() if isinstance(data.get(k), str) else ""
     tags = data.get("tags")
@@ -235,10 +255,25 @@ def estimate_seconds(text: str) -> float:
     return max(0.8, len(text.split()) / WORDS_PER_SECOND)
 
 
+def present(skit: dict) -> list[set[str]]:
+    """Who is in the room on each line: everyone from the start but those whose first line is a walk_in, who arrive on
+    it; a walk_out leaves after its line; anyone who speaks is back (Gemini forgets entrances)."""
+    first = {}
+    for ln in skit["lines"]:
+        first.setdefault(ln["who"], ln["do"])
+    here, out = {w for w, do in first.items() if do != "walk_in"}, []
+    for ln in skit["lines"]:
+        here.add(ln["who"])
+        out.append(set(here))
+        if ln["do"] == "walk_out":
+            here.discard(ln["who"])
+    return out
+
+
 def skit_checks(skit: dict, seconds: list[float] | None = None) -> list[tuple[bool, str]]:
     """The Short's rules, (passed, message) each: cold open, reveal, subscribe, pattern interrupt, length, props
-    shown, own name. seconds is each line's length (estimated from its words when None); lines are GAP apart. Skits
-    saved before props have no "props" or "show" keys."""
+    shown, own name, aimed actions. seconds is each line's length (estimated from its words when None); lines are
+    GAP apart. Skits saved before props have no "props" or "show" keys."""
     lines = skit["lines"]
     seconds = [estimate_seconds(l["say"]) for l in lines] if seconds is None else seconds
     starts = [sum(seconds[:i]) + GAP * i for i in range(len(lines))]
@@ -294,7 +329,21 @@ def skit_checks(skit: dict, seconds: list[float] | None = None) -> list[tuple[bo
     name = ((True, "No one says their own name") if own is None else
             (False, f"Line {own + 1}: {lines[own]['who']} says their own name; give the line to someone else or drop "
                     "the name"))
-    return [cold, reveal, subscribe, interrupt, length, props, name]
+
+    here = present(skit)
+
+    def aimless(i: int, l: dict) -> str:
+        if l["do"] in ("pull", "push") and not l.get("show"):
+            return (f"Line {i + 1}: {l['who']} does {l['do']} at nothing we can see; show the thing as a prop on that "
+                    "line, or pick another action")
+        if l["do"] == "point" and not l.get("show") and not here[i] - {l["who"]}:
+            return f"Line {i + 1}: {l['who']} points at no one; show the prop or bring someone in first"
+        if l["do"] == "walk_in" and i and l["who"] in here[i - 1]:
+            return f"Line {i + 1}: {l['who']} walks in but is already here; walk_in only when someone arrives"
+        return ""
+    miss = next((m for i, l in enumerate(lines) if (m := aimless(i, l))), "")
+    aim = (not miss, miss or "Every action has something to act on")
+    return [cold, reveal, subscribe, interrupt, length, props, name, aim]
 
 
 def write_skit(topic: str, cast: dict, niche: str) -> dict:

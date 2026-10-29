@@ -130,8 +130,8 @@ def _angles(action, t):
         arms, feet = ((70, 70), (62, 62)), ((0, 0), (-0.17, 0))
     elif action == "push":  # the back leg in line with the body
         arms, feet = ((110, 110), (100, 100)), ((0.2, 0), (0, 0))
-    elif action == "wave":  # the forearm swings three times a second
-        arms = ((WAVE, 150 + 25 * math.sin(6 * math.pi * t)), arms[1])
+    elif action == "wave":  # the forearm swings three times a second, the hand always clear of the head
+        arms = ((WAVE, 125 + 25 * math.sin(6 * math.pi * t)), arms[1])
     if action == "fall":
         legs = ((35, 35), legs[1])
     if feet:  # the feet stay planted however the body tips
@@ -343,7 +343,7 @@ def draw_character(ctx: "cairo.Context", who: Character, pose: Pose, x: float, y
         e = math.radians(WAVE)
         for rr in (1.3, 1.55):
             ctx.new_sub_path()
-            ctx.arc(ARM * math.sin(e), SHOULDER + ARM * math.cos(e), ARM * rr, math.radians(-70), math.radians(-25))
+            ctx.arc(ARM * math.sin(e), SHOULDER + ARM * math.cos(e), ARM * rr, math.radians(-60), math.radians(-10))
         ctx.set_line_width(0.012)
         ctx.stroke()
     ctx.restore()
