@@ -154,7 +154,7 @@ def job_format(job: Path) -> str:
     return fmt if fmt in FORMATS else "facts"
 
 
-SCRIPT_PROMPT = """Write a 60-75 word spoken "{format[label]}" script about: {topic}
+SCRIPT_PROMPT = """Write a 55-68 word spoken "{format[label]}" script about: {topic}
 It is the narration for a vertical short video for """ + AUDIENCE + """, about 25 seconds spoken: count the
 words, never more than 75.
 {format[shape]}
@@ -169,7 +169,7 @@ words, never more than 75.
   Never spend a sentence of the first half defining the creature or story ("The X is a legendary..."): the clues
   show what it is.
 - About halfway, one re-hook line of 6 words or fewer may raise the question again with a new detail from this
-  story; never a stock line like "But wait" or "It gets worse". Skip it if it would break 75 words.
+  story; never a stock line like "But wait" or "It gets worse". Skip it if it would break 68 words.
 - The reveal comes last before the take, the reward for staying to the end: the strangest documented detail, the
   one that answers the hook's question (where the record has no answer, the likeliest explanation, except in
   Theories).
@@ -636,10 +636,10 @@ def names_early(text: str, name: str) -> bool:
 
 
 def script_fits(script: str, name: str = "") -> bool:
-    """60-75 words, a hook of 7 words or fewer that isn't a weak opener, the story's name in the first two sentences
+    """55-68 words, a hook of 7 words or fewer that isn't a weak opener, the story's name in the first two sentences
     and a subscribe line that ends it."""
     hook = split_sentences(script)[0]
-    return (60 <= len(script.split()) <= 75 and len(hook.split()) <= 7 and not WEAK_HOOK.match(hook)
+    return (55 <= len(script.split()) <= 68 and len(hook.split()) <= 7 and not WEAK_HOOK.match(hook)
             and not GIVEAWAY.search(hook) and names_early(script, name) and asks_to_subscribe(script))
 
 
@@ -672,7 +672,7 @@ def fact_check(script: str, brief: str, name: str = "") -> str:
         return checked
     claims = [str(p.get("claim", "")).lower() for p in problems]
     notes = "".join(f'- Unsupported "{p.get("claim", "")}": {p.get("fix", "")}. Keep it corrected.\n' for p in problems)
-    notes += ("- Fit the brief again: 60 to 75 words, a hook of 7 words or fewer, the name in the first two "
+    notes += ("- Fit the brief again: 55 to 68 words, a hook of 7 words or fewer, the name in the first two "
               "sentences, a subscribe line to end.")
     try:
         refit = gemini(REWRITE.format(notes=notes, script=checked, brief=brief)).strip()
@@ -1683,7 +1683,7 @@ CHECK_PARTS = ("script", "script", "description", "script", "script", "title", "
 
 def viral_checks(job: Path) -> list[tuple[bool, str]]:
     """What a finished Short can be checked for before posting, (passed, message) each: a hook heard within 3 s, the
-    story's name early in the script and in the description's first line, 60-75 words, an ending that asks to
+    story's name early in the script and in the description's first line, 55-68 words, an ending that asks to
     subscribe, the title checks, ad-safe words.
     After youtube-agent-skill's hook rules (MIT)."""
     data = _scenes(job)
@@ -1724,9 +1724,9 @@ def viral_checks(job: Path) -> list[tuple[bool, str]]:
              f"Say “{name.strip()}” in the first two sentences"),
             (found, "Description opens with the name people search" if found else
              f"Start the description with “{name.strip()}”: search reads its first line most"),
-            (60 <= n <= 75, f"Length: {n} words, {seconds:.0f} s, short enough to watch twice" if 60 <= n <= 75 else
-             f"Length: {n} words, {seconds:.0f} s; aim for 60 to 75 words (24 to 30 s), like the cryptid Shorts that "
-             "reach a million views"),
+            (55 <= n <= 68, f"Length: {n} words, {seconds:.0f} s, short enough to watch twice" if 55 <= n <= 68 else
+             f"Length: {n} words, {seconds:.0f} s; aim for 55 to 68 words (22 to 27 s): Shorts past 30 s lose half their "
+             "viewers before the reveal"),
             (asks, "Ends with a subscribe ask" if asks else "No subscribe ask at the end: close with one line under 12 "
              "words that says Subscribe (not Follow), with a reason from this story and no promise of a part 2 or a "
              "date"),

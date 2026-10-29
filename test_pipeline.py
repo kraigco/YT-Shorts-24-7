@@ -158,8 +158,8 @@ def test_viral_check_hook_and_end():
                     "Subscribe for more lighthouse mysteries from the cold and stormy North Atlantic sea."):
             ok, msg = check(FITS.replace("Subscribe for more lighthouse mysteries.", end), 4)
             assert not ok and "says Subscribe (not Follow)" in msg, end
-        assert check(FITS + " word" * 12, 3) == (False, "Length: 76 words, 30 s; aim for 60 to 75 words (24 to 30 s), "
-                                                       "like the cryptid Shorts that reach a million views")
+        assert check(FITS + " word" * 5, 3) == (False, "Length: 69 words, 28 s; aim for 55 to 68 words (22 to 27 s): Shorts "
+                                                      "past 30 s lose half their viewers before the reveal")
 
 
 def test_rework_fixes_only_what_failed():
@@ -187,7 +187,7 @@ def test_rework_fixes_only_what_failed():
             assert rework_script(job) == named and len(prompts) == 4 and "Mothman article." not in prompts[3]
         finally:
             pipeline.gemini, pipeline.source_text = orig
-        for note in ("7 words or fewer", "Say “Mothman” in the first two sentences", "60-75 word", script,
+        for note in ("7 words or fewer", "Say “Mothman” in the first two sentences", "55-68 word", script,
                      "Mothman article."):  # the rewrite is grounded in the article too
             assert note in prompts[1], note
         assert "checks pass" not in prompts[1] and "description" not in prompts[1]  # only the script's own notes
@@ -1614,9 +1614,9 @@ def test_voice_source():
         assert pipeline.voice_source() == str(pipeline.ROOT / "pipeline.py")
     finally:
         os.environ.pop("VOICE_FILE") if orig is None else os.environ.__setitem__("VOICE_FILE", orig)
-    # 60-75 words: about 24-30 s at the narrator's 150 words a minute, the length of the cryptid Shorts that reach
-    # a million views (24-30 s, measured Oct 2026); ours ran 45-51 s
-    assert "60-75 word" in SCRIPT_PROMPT and "under 40 characters" in TITLE_RULES
+    # 55-68 words: about 22-27 s at the narrator's 150 words a minute. Studio, Oct 30 2026: our 27-28 s Shorts kept
+    # 65-67% of each view, the 31 s one 48%, the 43-45 s ones 38-42%
+    assert "55-68 word" in SCRIPT_PROMPT and "under 40 characters" in TITLE_RULES
 
 
 def test_scenes_carry_thumbnail_words():
@@ -1678,12 +1678,12 @@ def test_script_hooks_vary():
 
 
 def test_script_fits_and_retries():
-    # Gemini can't count words: a script past 75 words, a hook past 7 words or a weak opener, or a bad last line is
+    # Gemini can't count words: a script past 68 words, a hook past 7 words or a weak opener, or a bad last line is
     # asked for again, at most 3 times in all; the last try is kept when none fits.
     import pipeline
     assert script_fits(FITS)
     hook, end = "Three keepers vanished in one night.", "Subscribe for more lighthouse mysteries."
-    for bad in (FITS + " word" * 12, FITS.replace("word word ", "", 3),
+    for bad in (FITS + " word" * 5, FITS.replace("word word ", "", 5),
                 FITS.replace(hook, "Three lighthouse keepers vanished in one night without trace."),
                 FITS.replace(hook, "Three keepers vanished from Flannan Isles one night."),
                 FITS.replace(hook, "Mt. St. Helens miners fought off nine-foot ape-men one July night."),
@@ -1806,7 +1806,7 @@ def test_script_follows_its_format():
         pipeline.gemini, pipeline.source_text = orig
     assert len(seen) == len(pipeline.FORMATS)  # each fits at once
     for prompt, f in zip(seen, pipeline.FORMATS.values()):
-        assert f["shape"] in prompt and f'"{f["label"]}" script' in prompt and "60-75 word" in prompt
+        assert f["shape"] in prompt and f'"{f["label"]}" script' in prompt and "55-68 word" in prompt
         assert "own take" in prompt and "asks viewers to subscribe" in prompt
     assert "exactly three facts" in seen[0] and "exactly three facts" not in seen[2] and "second person" in seen[2]
 
