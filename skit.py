@@ -144,8 +144,10 @@ Also write:
   one of the props, and line 1's hook sight is another, its own entry whenever the twist's prop would give it away.
   The hook sight's name and prompt use no word of reveal_key: name it for how it looks ("lumpy bed", "staring porch
   ornament"), never for what it really is.
-- a title under 40 characters, so the Shorts feed shows all of it: a curiosity hook the video pays off, like "He
-  thought his chair was haunted"; no clickbait, all caps, emojis or hype words like insane or shocking.
+- a title under 40 characters, so the Shorts feed shows all of it: a curiosity hook the video pays off, a question
+  or an odd sight from the victim's side, like "Why is the floor crunching?" or "He fought the hallway door";
+  never the word "prank" (it gives the game away and reads like a list), no clickbait, all caps, emojis or hype
+  words like insane or shocking.
 - a description: 2 or 3 plain sentences saying what the prank is, in the words people search ("roommate prank",
   "funny prank"), without giving away the reveal, then a short question viewers will want to answer in the
   comments. No hashtags.
