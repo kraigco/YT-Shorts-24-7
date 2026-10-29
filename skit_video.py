@@ -1,10 +1,12 @@
 """Roommate Wars renderer: a skit (skit.py) and one wav per line become a vertical Short. Our code draws the stickmen
-(stickman.py) over one AI-drawn background per location, with captions in the speaker's color, original sound effects
-(sfx.py) and the comedy music, then pipeline.add_whooshes levels it to -14 LUFS like the Lantern Shorts.
+(stickman.py) over one AI-drawn background per location, cutting to an AI-drawn insert of the prop a line shows, with
+captions in the speaker's color, original sound effects (sfx.py) and the comedy music, then pipeline.add_whooshes
+levels it to -14 LUFS like the Lantern Shorts.
 
 `python skit_video.py --scene channels/skits/test_scene.json --voices out/voice-trial/pocket --out out/test-scene-pocket`
 renders the test scene from ready-made line wavs (01.wav, 02.wav, ...); without --voices the lines are spoken first."""
 import argparse
+import functools
 import math
 import random
 import subprocess
@@ -18,16 +20,25 @@ from scipy.signal import resample_poly
 
 import pipeline
 import sfx
-from stickman import Pose, draw_character
+import stickman
+from stickman import SHOULDER, Pose, draw_character
 
 FPS, W, H, GAP, FREEZE, MIN_LINE = 24, 1080, 1920, 0.15, 0.5, 0.4
 STYLE = "Flat simple 2D cartoon background, muted colors, clean thick outlines, empty scene with no people, vertical."
+PROP_STYLE = ("Flat simple 2D cartoon illustration, muted colors, clean thick outlines, a close-up insert shot of one "
+              "object, no people, no text or lettering, vertical.")
 BACKDROP = (0x5B / 255, 0x65 / 255, 0x77 / 255)  # when a location has no image
 CAPTION_SIZE, REVEAL_SIZE, CAPTION_Y, CAPTION_FONT = 96, 134, 1190, "Arial Black"
-WHOLE_BODY = {"walk_in", "walk_out", "fall", "jump"}  # actions that need a two-shot
-# Close-up: the head sits above the caption (head 520-1030 px, caption around 1190). Two-shot: whole bodies.
+# Actions that get a two-shot when someone else is in the skit: pointing needs its target in frame, the rest the body.
+WHOLE_BODY = {"walk_in", "walk_out", "fall", "jump", "point", "sneak", "pull", "push"}
+# Close-up: the head sits above the caption (head 520-1030 px, caption around 1190). Two-shot: whole bodies, the arms
+# (a point, a push) above a 2-line caption. Insert: the speaker beside the prop, his arms at its height, 0.45 H.
 CLOSE_FEET, CLOSE_TALL, FACE_Y = 1.12 * H, 0.85 * H, 0.4 * H
-TWO_FEET, TWO_TALL, FALL_TALL = 0.86 * H, 0.42 * H, 0.36 * H
+TWO_FEET, TWO_TALL, FALL_TALL, TWO_X = 0.8 * H, 0.42 * H, 0.36 * H, 0.2 * W
+INSERT_ARMS, INSERT_X = 0.45 * H, 0.32 * W  # TWO_X, INSERT_X: feet from the centre, unless a reach needs other room
+ZOOM, MARGIN, CLEAR = 1.25, 20, 40  # the reveal's snap zoom; px kept from the edges, between figures and off the prop
+# The zoom's centre per shot: the face, or the arms, which so stay above the caption.
+ZOOM_Y = {"close": FACE_Y, "insert": INSERT_ARMS, "two": TWO_FEET + SHOULDER * TWO_TALL}
 RATE = 44100
 BGM_VOLUME = 0.3  # as the Lantern Shorts: the music sits well under the voices
 # Shouted lines and stings peak far above the talk; squeezing them first lets add_whooshes' limiter reach -14 LUFS
@@ -79,18 +90,72 @@ def mouth_track(wav: Path, fps: int = FPS) -> list[int]:
     return [2 if r > 0.5 * peak else 1 if r > 0.15 * peak else 0 for r in rms]
 
 
-def shot_plan(skit: dict) -> list[dict]:
-    """Per line: a close-up of the speaker, or a two-shot with the last other speaker when the action needs the whole
-    body; the reveal gets the snap zoom."""
+def home_sides(skit: dict) -> dict[str, int]:
+    """Each speaker's side of the room, -1 left or 1 right, by first line: left, right, left, ... A character stands on
+    it and looks across the room from it in every shot, so the cuts read as one conversation."""
+    sides = {}
+    for ln in skit["lines"]:
+        sides.setdefault(ln["who"], 1 if len(sides) % 2 else -1)
+    return sides
+
+
+def shot_plan(skit: dict, shown: frozenset = frozenset()) -> list[dict]:
+    """Per line: an insert of the prop it shows when that prop has an image (named in shown), else a two-shot with the
+    last other speaker when the action needs the whole body, else a close-up of the speaker; the reveal gets the snap
+    zoom."""
     plan, others = [], [ln["who"] for ln in skit["lines"]]
     for n, ln in enumerate(skit["lines"]):
         before = [w for w in others[:n][::-1] if w != ln["who"]]
         after = [w for w in others[n + 1:] if w != ln["who"]]
         partner = (before or after or [None])[0]
-        two = ln["do"] in WHOLE_BODY and partner is not None
-        plan.append({"kind": "two" if two else "close", "who": ln["who"], "with": partner if two else None,
-                     "zoom": bool(ln.get("reveal"))})
+        prop = ln.get("show", "")
+        kind = "insert" if prop in shown else "two" if ln["do"] in WHOLE_BODY and partner is not None else "close"
+        plan.append({"kind": kind, "who": ln["who"], "with": partner if kind == "two" else None,
+                     "prop": prop if kind == "insert" else None, "zoom": bool(ln.get("reveal"))})
     return plan
+
+
+@functools.cache
+def reach(who: stickman.Character, action: str) -> tuple[float, float]:
+    """How far `who` reaches in front of and behind his feet doing `action`, in heights, the most over two seconds of
+    it: measured by drawing him, so whatever stickman.py draws (a push's arms, a pull's lean) is framed right."""
+    s = cairo.ImageSurface(cairo.FORMAT_A8, 400, 240)
+    ctx = cairo.Context(s)
+    for k in range(24):
+        stickman.draw_character(ctx, who, Pose("shocked", action, k / 12, 2), 200, 220, 100)
+    s.flush()
+    ink = np.flatnonzero(np.frombuffer(s.get_data(), np.uint8).reshape(240, s.get_stride())[:, :400].any(axis=0))
+    return (ink[-1] + 1 - 200) / 100, (200 - ink[0]) / 100
+
+
+def _blocking(shot: dict, do: str, side: int, lt: float, seconds: float, me, you=None):
+    """A whole-body shot's (speaker's x, his facing, partner's x, feet y, height). Each stands on his side facing the
+    centre, where the partner or the prop is; by what each reaches, both stay in frame through the reveal's zoom and
+    apart, an insert's speaker off the prop; whoever doesn't fit is drawn smaller."""
+    insert = shot["kind"] == "insert"
+    half = (W / 2 - MARGIN) / (ZOOM if shot["zoom"] else 1)
+    (f, b), (pf, pb) = reach(me, "none" if do == "fall" else do), reach(you, "none") if you else (0.0, 0.0)
+    if do == "fall":  # lying down he is a whole height long: he falls backward, his feet sliding to end centred on the
+        # floor, the partner clear of them
+        start = W / 2 + side * min(INSERT_X, half - b * FALL_TALL) if insert else W / 2
+        x = start + (W / 2 - side * FALL_TALL / 2 - start) * min(lt / 0.5, 1) ** 2
+        return x, -side, W / 2 - side * min(0.38 * W, half - pb * FALL_TALL), TWO_FEET, FALL_TALL
+    if insert:  # the prop stands in the middle
+        tall = min(TWO_TALL, (half - CLEAR) / (f + b))
+        d_me, d_you = max(f * tall + CLEAR, min(INSERT_X, half - b * tall)), 0.0
+    else:
+        tall = min(TWO_TALL, (2 * half - CLEAR) / (f + b + pf + pb))
+        d_me, d_you = min(TWO_X, half - b * tall), min(TWO_X, half - pb * tall)
+        short = (f + pf) * tall + CLEAR - d_me - d_you
+        if short > 0:  # too close: the partner steps back as far as the frame lets him, then the speaker
+            step = min(short, half - pb * tall - d_you)
+            d_me, d_you = d_me + short - step, d_you + step
+    x, face = W / 2 + side * d_me, -side
+    if do == "walk_in":  # in from his own edge
+        x += side * (1 - min(lt / 0.8, 1)) * 0.6 * W
+    elif do == "walk_out":  # turns and leaves by it
+        x, face = x + side * min(lt / max(seconds, 0.1), 1) * 0.7 * W, side
+    return x, face, W / 2 - side * d_you, INSERT_ARMS - SHOULDER * tall if insert else TWO_FEET, tall
 
 
 def caption_font(ctx, size: float) -> None:
@@ -129,17 +194,27 @@ def background_for(where: str, images: dict[str, Path]) -> Path | None:
     return images.get(where) or next(iter(images.values()), None)
 
 
-def backgrounds(job: Path, skit: dict) -> dict[str, Path]:
-    """One AI-drawn background per location, job/backgrounds/<name>.png, drawn once (pipeline.draw: this PC or
-    Cloudflare, as the Settings switch says)."""
+def _drawn(folder: Path, style: str, prompts: dict[str, str]) -> dict[str, Path]:
+    """One AI image per name, folder/<name>.png, drawn once (pipeline.draw: this PC or Cloudflare, as the Settings
+    switch says)."""
     out = {}
-    for name, prompt in skit.get("locations", {}).items():
-        path = job / "backgrounds" / f"{pipeline.slugify(name) or 'place'}.png"
+    for name, prompt in prompts.items():
+        path = folder / f"{pipeline.slugify(name)}.png"
         if not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(pipeline.draw(f"{STYLE} {prompt}", None))
+            folder.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(pipeline.draw(f"{style} {prompt}", None))
         out[name] = path
     return out
+
+
+def backgrounds(job: Path, skit: dict) -> dict[str, Path]:
+    """One AI-drawn background per location, job/backgrounds/<name>.png."""
+    return _drawn(job / "backgrounds", STYLE, skit.get("locations", {}))
+
+
+def props(job: Path, skit: dict) -> dict[str, Path]:
+    """One AI-drawn insert per prop the lines show (the plastic wrap, the glued stapler), job/props/<name>.png."""
+    return _drawn(job / "props", PROP_STYLE, skit.get("props", {}))
 
 
 def _cover(path: Path | None) -> cairo.ImageSurface:
@@ -183,9 +258,10 @@ def _caption(ctx, text: str, size: float, color) -> None:
     ctx.fill()
 
 
-def _frames(skit: dict, cast: dict, images: dict[str, Path], times: list[tuple[float, float]], mouths: list[list[int]]):
+def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[str, Path],
+            times: list[tuple[float, float]], mouths: list[list[int]]):
     """Yields each frame's BGRx bytes."""
-    lines, plan = skit["lines"], shot_plan(skit)
+    lines, plan, sides = skit["lines"], shot_plan(skit, frozenset(prop_images)), home_sides(skit)
     total = times[-1][1]
     covers = {}
     blinks = {name: _blinks(name, total) for name in cast}
@@ -200,39 +276,33 @@ def _frames(skit: dict, cast: dict, images: dict[str, Path], times: list[tuple[f
         ln, shot = lines[n], plan[n]
         for ln2 in lines[:n]:
             last_face[ln2["who"]] = ln2["face"]
-        where = ln.get("where", "")
-        if where not in covers:
-            covers[where] = _cover(background_for(where, images))
+        insert = shot["kind"] == "insert"
+        bg = prop_images[shot["prop"]] if insert else background_for(ln.get("where", ""), images)
+        if bg not in covers:
+            covers[bg] = _cover(bg)
         ctx.identity_matrix()
-        if shot["zoom"]:  # the reveal: a snap zoom on the speaker's face
-            z = 1 + 0.25 * min(lt / 0.2, 1)
-            ctx.translate(W / 2, FACE_Y)
+        if shot["zoom"]:  # the reveal: a snap zoom
+            z, cy = 1 + (ZOOM - 1) * min(lt / 0.2, 1), ZOOM_Y[shot["kind"]]
+            ctx.translate(W / 2, cy)
             ctx.scale(z, z)
-            ctx.translate(-W / 2, -FACE_Y)
-        ctx.set_source_surface(covers[where], 0, 0)
+            ctx.translate(-W / 2, -cy)
+        ctx.set_source_surface(covers[bg], 0, 0)
         ctx.paint()
         frame = int(lt * FPS)
         mouth = mouths[n][frame] if t <= b and frame < len(mouths[n]) else 0
         blink = lambda who: any(0 <= t - s0 < 3 / FPS for s0 in blinks.get(who, ()))
-        if shot["kind"] == "two":
-            partner = shot["with"]
-            face_me = 1 if ln["who"] < partner else -1  # a stable side for each pair; the speaker faces the partner
-            x_me, x_you, tall = W / 2 - face_me * 0.2 * W, W / 2 + face_me * 0.2 * W, TWO_TALL
-            if ln["do"] == "walk_in":
-                x_me -= (1 - min(lt / 0.8, 1)) * 0.6 * W * face_me
-            elif ln["do"] == "walk_out":
-                x_me -= min(lt / max(b - a, 0.1), 1) * 0.7 * W * face_me
-                face_me = -face_me
-            elif ln["do"] == "fall":  # lying down he is a whole height long: centre him, keep the partner clear
-                tall, x_you = FALL_TALL, W / 2 + face_me * 0.38 * W
-                x_me = W / 2 + face_me * FALL_TALL / 2 * min(lt / 0.5, 1) ** 2  # falls backward, centred on the floor
-            draw_character(ctx, cast[partner][0], Pose(last_face.get(partner, "neutral"), "none", lt, 0,
-                                                        blink(partner), -face_me), x_you, TWO_FEET, tall)
-            draw_character(ctx, cast[ln["who"]][0], Pose(ln["face"], ln["do"], lt, mouth, blink(ln["who"]), face_me),
-                           x_me, TWO_FEET, tall)
+        who, side = ln["who"], sides[ln["who"]]
+        if shot["kind"] == "close":  # looking across the room, from his own side
+            draw_character(ctx, cast[who][0], Pose(ln["face"], ln["do"], lt, mouth, blink(who), -side),
+                           W / 2, CLOSE_FEET, CLOSE_TALL)
         else:
-            draw_character(ctx, cast[ln["who"]][0], Pose(ln["face"], ln["do"], lt, mouth, blink(ln["who"]),
-                                                         -1 if n % 2 else 1), W / 2, CLOSE_FEET, CLOSE_TALL)
+            partner = shot["with"]
+            x_me, face, x_you, feet, tall = _blocking(shot, ln["do"], side, lt, b - a, cast[who][0],
+                                                      cast[partner][0] if partner else None)
+            if partner:  # he faces the speaker from the other side, even when it's his home side too
+                draw_character(ctx, cast[partner][0], Pose(last_face.get(partner, "neutral"), "none", lt, 0,
+                                                            blink(partner), side), x_you, feet, tall)
+            draw_character(ctx, cast[who][0], Pose(ln["face"], ln["do"], lt, mouth, blink(who), face), x_me, feet, tall)
         ctx.identity_matrix()
         _caption(ctx, ln["say"], REVEAL_SIZE if ln.get("reveal") else CAPTION_SIZE, cast[ln["who"]][0].color)
         s.flush()
@@ -275,10 +345,12 @@ def _mix(skit: dict, wavs: list[Path], times: list[tuple[float, float]], seed: s
 
 
 def render_skit(job: Path, skit: dict, cast: dict, wavs: list[Path], say=None,
-                images: dict[str, Path] | None = None) -> Path:
-    """job/video.mp4 from the skit and one wav per line. images: location -> background (drawn when None)."""
+                images: dict[str, Path] | None = None, prop_images: dict[str, Path] | None = None) -> Path:
+    """job/video.mp4 from the skit and one wav per line. images: location -> background, prop_images: prop -> insert
+    (each drawn when None)."""
     say = say or (lambda text: None)
     images = backgrounds(job, skit) if images is None else images
+    prop_images = props(job, skit) if prop_images is None else prop_images
     reveal = next((n for n, ln in enumerate(skit["lines"]) if ln.get("reveal")), None)
     times = spans([line_seconds(w) for w in wavs], freeze_after=reveal)
     mix, raw = job / "mix.wav", job / "raw.mp4"
@@ -290,7 +362,7 @@ def render_skit(job: Path, skit: dict, cast: dict, wavs: list[Path], say=None,
                            "-shortest", str(raw)],
                           stdin=subprocess.PIPE)
     try:
-        for frame in _frames(skit, cast, images, times, [mouth_track(w) for w in wavs]):
+        for frame in _frames(skit, cast, images, prop_images, times, [mouth_track(w) for w in wavs]):
             ff.stdin.write(frame)
     finally:
         ff.stdin.close()
@@ -305,12 +377,14 @@ def render_skit(job: Path, skit: dict, cast: dict, wavs: list[Path], say=None,
     return video
 
 
-def skit_thumbnail(job: Path, skit: dict, cast: dict, images: dict[str, Path] | None = None) -> Path:
-    """job/thumbnail.jpg: the reveal's speaker close up, with the reveal face, on its location, and the skit's 2 to 4
-    thumb words big in the top third."""
+def skit_thumbnail(job: Path, skit: dict, cast: dict, images: dict[str, Path] | None = None,
+                   prop_images: dict[str, Path] | None = None) -> Path:
+    """job/thumbnail.jpg: the reveal's speaker close up, with the reveal face, on the prop the reveal shows (else its
+    location), and the skit's 2 to 4 thumb words big in the top third."""
     images = backgrounds(job, skit) if images is None else images
+    prop_images = props(job, skit) if prop_images is None else prop_images
     ln = next((x for x in skit["lines"] if x.get("reveal")), skit["lines"][-1])
-    s = _cover(background_for(ln.get("where", ""), images))
+    s = _cover(prop_images.get(ln.get("show", "")) or background_for(ln.get("where", ""), images))
     ctx = cairo.Context(s)
     draw_character(ctx, cast[ln["who"]][0], Pose(ln["face"], "none", 0, 2), W / 2, 1.3 * H, 0.95 * H)
     lines, size = caption_layout(ctx, skit.get("thumb", "").upper(), 150, 980)
@@ -349,9 +423,9 @@ def main(argv: list[str] | None = None) -> int:
         (args.out / "lines").mkdir(exist_ok=True)
         wavs = [voices.speak(ln["say"], cast[ln["who"]][1], ln["face"], args.out / "lines" / f"{n:02d}.wav",
                              ln["tone"]) for n, ln in enumerate(skit["lines"], 1)]
-    images = backgrounds(args.out, skit)
-    print(render_skit(args.out, skit, cast, wavs, print, images))
-    print(skit_thumbnail(args.out, skit, cast, images))
+    images, prop_images = backgrounds(args.out, skit), props(args.out, skit)
+    print(render_skit(args.out, skit, cast, wavs, print, images, prop_images))
+    print(skit_thumbnail(args.out, skit, cast, images, prop_images))
     return 0
 
 

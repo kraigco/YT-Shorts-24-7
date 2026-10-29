@@ -1,4 +1,4 @@
-import json, subprocess, tempfile
+import itertools, json, math, subprocess, tempfile
 from pathlib import Path
 
 import cairo
@@ -8,6 +8,7 @@ import scipy.io.wavfile
 import pipeline
 import skit as sk
 import skit_video as sv
+from stickman import Pose
 
 CAST = sk.load_cast(Path(__file__).parent / "channels" / "skits" / "cast.json")
 
@@ -17,6 +18,23 @@ def wav(path: Path, *parts: tuple[float, float], rate: int = 24000) -> Path:
     x = np.concatenate([a * np.sin(2 * np.pi * 220 * np.arange(int(s * rate)) / rate) for s, a in parts])
     scipy.io.wavfile.write(path, rate, (x * 32767).astype(np.int16))
     return path
+
+
+def solid_png(path: Path, rgb=(1.0, 0.6, 0.0)) -> Path:
+    s = cairo.ImageSurface(cairo.FORMAT_RGB24, 90, 160)
+    ctx = cairo.Context(s)
+    ctx.set_source_rgb(*rgb)
+    ctx.paint()
+    s.write_to_png(str(path))
+    return path
+
+
+def rgb_at(video: Path, seconds: float, x: int, y: int) -> np.ndarray:
+    """One pixel of the frame at seconds; 0 reads a still image, which a seek leaves empty."""
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", *(["-ss", str(seconds)] if seconds else []), "-i", str(video),
+                          "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(1920, 1080, 3)[y, x].astype(int)
 
 
 def line(who, say, face="neutral", do="none", reveal=False, where="kitchen", sfx=""):
@@ -88,6 +106,112 @@ def test_shot_plan():
     assert plan[2]["zoom"] and plan[2]["kind"] == "close"
 
 
+def test_shot_plan_cuts_to_the_prop_shown():
+    skit = {"props": {"wrap": "plastic wrap over a doorway", "stapler": "a stapler in jelly"},
+            "lines": [dict(line("Ben", "Who wrapped the door?", "shocked", "point"), show="wrap"),
+                      line("Jake", "Not me.", do="point"), line("Ben", "Hmm."),
+                      dict(line("Mia", "Me. And your stapler.", "smug", reveal=True), show="stapler"),
+                      dict(line("Jake", "What's that?"), show="sofa")]}  # a prop not in the skit: no insert
+    plan = sv.shot_plan(skit, frozenset({"wrap", "stapler"}))
+    assert [p["kind"] for p in plan] == ["insert", "two", "close", "insert", "close"], plan
+    assert plan[0]["prop"] == "wrap" and plan[0]["with"] is None and plan[3]["zoom"] and plan[3]["prop"] == "stapler"
+    assert plan[1]["with"] == "Ben"  # pointing needs whom he points at in frame
+    assert [p["kind"] for p in sv.shot_plan(skit)] == ["two", "two", "close", "close", "close"]  # no images yet
+
+
+def test_home_sides_by_first_line():
+    skit = {"lines": [line("Mia", "a"), line("Ben", "b"), line("Mia", "c"), line("Jake", "d"), line("Mr. Grumble", "e")]}
+    assert sv.home_sides(skit) == {"Mia": -1, "Ben": 1, "Jake": -1, "Mr. Grumble": 1}
+
+
+def drawn(skit: dict, prop_images: dict | None = None) -> list[list[tuple]]:
+    """Per line, its first frame's characters as (name, facing, x), in drawing order (the speaker last)."""
+    calls, frames, orig = [], [], sv.draw_character
+    sv.draw_character = lambda ctx, who, pose, x, y, tall: calls.append((who.name, pose.facing, round(x)))
+    try:
+        times = sv.spans([0.5] * len(skit["lines"]))
+        for _ in sv._frames(skit, CAST, {}, prop_images or {}, times, [[0]] * len(times)):
+            frames.append(calls[:])
+            calls.clear()
+    finally:
+        sv.draw_character = orig
+    return [frames[math.ceil(a * sv.FPS - 1e-6)] for a, _ in times]
+
+
+def test_close_ups_face_across_from_home_side():
+    # Ben speaks first (left, so he looks right), Jake second (right, looking left), whatever the line's number
+    skit = {"lines": [line("Ben", "a"), line("Jake", "b"), line("Jake", "c"), line("Ben", "d")]}
+    assert [f[0][:2] for f in drawn(skit)] == [("Ben", 1), ("Jake", -1), ("Jake", -1), ("Ben", 1)]
+
+
+def test_two_shot_on_home_sides_facing_each_other():
+    skit = {"lines": [line("Ben", "a"), line("Jake", "b", do="point"), line("Mia", "c"), line("Ben", "d"),
+                      line("Mia", "e", do="point")]}
+    where = lambda frame: [(name, facing, "left" if x < sv.W / 2 else "right") for name, facing, x in frame]
+    frames = drawn(skit)
+    assert where(frames[1]) == [("Ben", 1, "left"), ("Jake", -1, "right")], frames[1]  # Jake points across at Ben
+    # Mia and Ben both start on the left: Mia keeps hers, Ben takes the right
+    assert where(frames[4]) == [("Ben", -1, "right"), ("Mia", 1, "left")], frames[4]
+
+
+def test_insert_shows_only_the_speaker_facing_the_prop():
+    skit = {"props": {"phone": "a phone"}, "lines": [line("Ben", "a"), dict(line("Jake", "b", do="point"), show="phone")]}
+    phone = solid_png(Path(tempfile.mkdtemp()) / "phone.png")
+    (name, facing, x), = drawn(skit, {"phone": phone})[1]
+    assert (name, facing) == ("Jake", -1) and x > sv.W / 2  # on his side, pointing at it
+
+
+def ink(who, pose: Pose, x: float, feet: float, tall: float, zoom_y: float | None) -> np.ndarray:
+    """Where one figure inks, drawn for real at half size, through the reveal's zoom when zoom_y."""
+    s = cairo.ImageSurface(cairo.FORMAT_A8, sv.W // 2, sv.H // 2)
+    ctx = cairo.Context(s)
+    ctx.scale(0.5, 0.5)
+    if zoom_y is not None:
+        ctx.translate(sv.W / 2, zoom_y)
+        ctx.scale(sv.ZOOM, sv.ZOOM)
+        ctx.translate(-sv.W / 2, -zoom_y)
+    sv.stickman.draw_character(ctx, who, pose, x, feet, tall)
+    s.flush()
+    return np.frombuffer(s.get_data(), np.uint8).reshape(sv.H // 2, s.get_stride())[:, :sv.W // 2] > 0
+
+
+def test_whole_body_shots_stay_in_frame_and_apart():
+    # every action (a push's arms, a pull's lean, ...): in frame through the reveal's zoom, clear of the partner and of
+    # an insert's prop. Mia's ponytail sticks out behind, Jake's cap in front: the widest pair.
+    mia, jake = CAST["Mia"][0], CAST["Jake"][0]
+    actions = set(sv.stickman.ACTIONS) | {"pull", "push", "sneak", "laugh", "wave"}
+    for action, kind, zoom in itertools.product(sorted(actions - {"walk_in", "walk_out"}), ("two", "insert"),
+                                                (False, True)):
+        shot, zoom_y = {"kind": kind, "zoom": zoom}, sv.ZOOM_Y[kind] if zoom else None
+        for lt in (1.0,) if action == "fall" else (0.0, 0.3, 0.6, 1.1):  # a fall: lying down
+            x, face, x_you, feet, tall = sv._blocking(shot, action, -1, lt, 2.0, mia, jake if kind == "two" else None)
+            figures = [ink(mia, Pose("shocked", action, lt, 2, False, face), x, feet, tall, zoom_y)]
+            if kind == "two":
+                figures.append(ink(jake, Pose("neutral", "none", lt, 0, False, -1), x_you, feet, tall, zoom_y))  # at her
+            cols = [np.flatnonzero(a.any(axis=0)) for a in figures]
+            for a, c in zip(figures, cols):
+                rows = np.flatnonzero(a.any(axis=1))
+                assert 0 < c[0] and c[-1] < sv.W // 2 - 1 and 0 < rows[0] and rows[-1] < sv.H // 2 - 1, (
+                    action, kind, zoom, lt, c[[0, -1]], rows[[0, -1]])
+            if kind == "two" and action != "fall":  # lying down he may reach her feet
+                assert cols[0][-1] < cols[1][0], (action, zoom, lt, cols[0][-1], cols[1][0])
+            elif kind == "insert":  # the prop's middle stays clear (a fall lies below it, under the caption)
+                assert not figures[0][int(0.15 * sv.H):int(0.3 * sv.H), sv.W // 4 - 10:sv.W // 4 + 10].any(), (
+                    action, zoom, lt)
+
+
+def test_props_drawn_once_named_by_slug():
+    job, prompts, orig = Path(tempfile.mkdtemp()), [], pipeline.draw
+    pipeline.draw = lambda prompt, ref: prompts.append(prompt) or b"png"
+    try:
+        skit = {"props": {"Glued Stapler!": "a stapler glued to a desk"}}
+        assert sv.props(job, skit) == sv.props(job, skit) == {"Glued Stapler!": job / "props" / "glued-stapler.png"}
+        assert sv.props(job, {"lines": []}) == {}  # skits from before props
+    finally:
+        pipeline.draw = orig
+    assert prompts == [f"{sv.PROP_STYLE} a stapler glued to a desk"], prompts
+
+
 def test_caption_wraps_inside_frame():
     ctx = cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 10, 10))
     text = 'He said "SUPERCALIFRAGILISTICX" was the password 😂 and then he left'
@@ -109,12 +233,14 @@ def test_missing_location_uses_first_then_backdrop():
 def test_render_small_skit():
     d = Path(tempfile.mkdtemp()) / "a job"
     d.mkdir()
-    skit = {"lines": [line("Ben", "Why is the fridge screaming?", "shocked", "shake", sfx="sting"),
-                      line("Jake", "It was me all along.", "laughing", "fall", reveal=True),
+    skit = {"props": {"phone": "a phone ringing"},
+            "lines": [line("Ben", "Why is the fridge screaming?", "shocked", "shake", sfx="sting"),
+                      dict(line("Jake", "It was me all along.", "laughing", "fall", reveal=True), show="phone"),
                       line("Mia", "Subscribe!", "smug", "point")]}
     wavs = [wav(d / "0.wav", (0.3, 0.9), (0.6, 0.15)),  # a shout, then talk: peaks far above the average, as real lines
             wav(d / "1.wav", (1.0, 0.4)), wav(d / "2.wav", (0.6, 0.4))]
-    video = sv.render_skit(d, skit, CAST, wavs, images={})
+    phone = {"phone": solid_png(d / "phone.png")}
+    video = sv.render_skit(d, skit, CAST, wavs, images={}, prop_images=phone)
     probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
                                        "stream=width,height,r_frame_rate:format=duration", "-of", "json", str(video)],
                                       capture_output=True, text=True, check=True).stdout)
@@ -129,6 +255,11 @@ def test_render_small_skit():
     blue = np.array([int(c * 255) for c in CAST["Ben"][0].color])
     assert (np.abs(frame - blue).sum(axis=2) < 60).sum() > 500  # Ben's caption, in his color, from frame 1
     assert not (d / "raw.mp4").exists() and not (d / "mix.wav").exists()
+    orange = np.array([255, 153, 0])
+    reveal = sv.spans([sv.line_seconds(w) for w in wavs], freeze_after=1)[1]
+    assert np.abs(rgb_at(video, sum(reveal) / 2, 540, 960) - orange).sum() < 60  # the reveal cuts to the phone
+    thumb = sv.skit_thumbnail(d, skit, CAST, images={}, prop_images=phone)
+    assert np.abs(rgb_at(thumb, 0, 40, 1500) - orange).sum() < 60  # on the phone the reveal shows
 
 
 if __name__ == "__main__":
