@@ -9,7 +9,8 @@ from pathlib import Path
 import cairo
 
 FACES = ("neutral", "angry", "shocked", "laughing", "smug", "scared")
-ACTIONS = ("none", "walk_in", "walk_out", "point", "facepalm", "shrug", "hands_up", "jump", "fall", "shake")
+ACTIONS = ("none", "walk_in", "walk_out", "point", "facepalm", "shrug", "hands_up", "jump", "fall", "shake",
+           "laugh", "think", "cross_arms", "sneak", "pull", "push", "wave")
 ACCESSORIES = ("cap", "glasses", "ponytail", "mustache")
 
 
@@ -39,6 +40,7 @@ LW, R = 0.045, 0.155  # limb width, head radius
 HEAD_Y, SHOULDER, HIP, ARM, LEG = R - 1, -0.62, -0.36, 0.16, 0.18
 FX, EYE_Y, MOUTH_Y = 0.15, 0.0, 0.48  # features shift toward the facing side
 OUTLINE = 0.12  # head outline: 6% of the head's diameter
+WAVE = 115  # the waving upper arm's angle
 
 
 def _limb(ctx, x, y, a1, a2, length):
@@ -75,9 +77,29 @@ def _fill_stroke(ctx, color, width):
     ctx.stroke()
 
 
+def _reach(x, y, tx, ty, length):
+    """(upper, lower) angles that end a two-segment limb from (x, y) at (tx, ty), the joint bent toward the facing side."""
+    a = math.degrees(math.atan2(tx - x, ty - y))
+    b = math.degrees(math.acos(min(math.hypot(tx - x, ty - y) / (2 * length), 1)))
+    return a + b, a - b
+
+
+def _tilt(action, t):
+    """(lean, drop): degrees the body tips around the feet, positive toward the facing side, and how far it sinks."""
+    if action == "laugh":  # doubled over, bobbing four times a second
+        return 13 + 2 * math.sin(8 * math.pi * t), 0
+    if action == "pull":  # leaning back, tugging twice a second
+        return -20 + 3 * math.sin(4 * math.pi * t), 0
+    if action == "push":
+        return 20, 0
+    if action == "sneak":  # hunched and crouched 8% lower
+        return 12, 0.08
+    return 0, 0
+
+
 def _angles(action, t):
     """(front arm, back arm), (front leg, back leg), each (upper, lower) angle."""
-    arms, legs = ((22, 14), (-22, -14)), ((8, 8), (-8, -8))
+    arms, legs, feet = ((22, 14), (-22, -14)), ((8, 8), (-8, -8)), None
     if action in ("walk_in", "walk_out"):  # one stride per leg a second = 2 steps a second
         s = 28 * math.sin(2 * math.pi * t)
         legs = ((s, s + min(0, s) * 1.1), (-s, -s - max(0, s) * 1.1))  # the leg behind bends at the knee
@@ -94,8 +116,29 @@ def _angles(action, t):
         arms, legs = ((120, 145), (-120, -145)), ((50, -10), (-20, -70))
     elif action == "shake":
         arms, legs = ((35, 150), (-35, -150)), ((14, 14), (-14, -14))
+    elif action == "laugh":  # holding the belly
+        arms, feet = ((67, -42), (54, -38)), ((0.15, 0), (0.03, 0))
+    elif action == "think":  # a hand at the chin, the other arm across the waist under that elbow
+        arms = ((68, 210), (-20, 85))
+    elif action == "cross_arms":  # forearms folded across the chest
+        arms = ((50, -100), (-50, 100))
+    elif action == "sneak":  # paws up, a knee raised high once a second, each foot in turn
+        k = math.cos(math.pi * t)
+        arms = ((110, 20), (95, 10))
+        feet = tuple((x + (0.22 - x) * p, -0.1 * p) for x, p in ((0.16, max(k, 0)), (0, max(-k, 0))))
+    elif action == "pull":  # arms straight out at shoulder height, the front leg braced
+        arms, feet = ((70, 70), (62, 62)), ((0, 0), (-0.17, 0))
+    elif action == "push":  # the back leg in line with the body
+        arms, feet = ((110, 110), (100, 100)), ((0.2, 0), (0, 0))
+    elif action == "wave":  # the forearm swings three times a second
+        arms = ((WAVE, 150 + 25 * math.sin(6 * math.pi * t)), arms[1])
     if action == "fall":
         legs = ((35, 35), legs[1])
+    if feet:  # the feet stay planted however the body tips
+        lean, drop = _tilt(action, t)
+        r = math.radians(lean)
+        hip = (-HIP * math.sin(r), HIP * math.cos(r) + drop)
+        legs = tuple(tuple(a + lean for a in _reach(*hip, *f, LEG)) for f in feet)
     return arms, legs
 
 
@@ -265,6 +308,11 @@ def draw_character(ctx: "cairo.Context", who: Character, pose: Pose, x: float, y
         a = math.pi / 2 * min(max(t, 0) / 0.5, 1) ** 2
         ctx.translate(0, -R * math.sin(a))
         ctx.rotate(-a)
+    elif action == "push":  # straining
+        ctx.translate(0.004 * math.sin(t * 83), 0)
+    lean, drop = _tilt(action, t)
+    ctx.translate(0, drop)
+    ctx.rotate(math.radians(lean))
     ctx.set_line_cap(cairo.LINE_CAP_ROUND)
     ctx.set_line_join(cairo.LINE_JOIN_ROUND)
     ctx.set_source_rgb(*INK)
@@ -278,7 +326,10 @@ def draw_character(ctx: "cairo.Context", who: Character, pose: Pose, x: float, y
     ctx.set_line_width(LW)
     for a in arms[::-1]:
         hand = _limb(ctx, 0, SHOULDER, *a, ARM)
-    if action == "facepalm":  # the palm over the face
+        if action in ("pull", "push"):  # hands gripping or flat against it
+            ctx.arc(*hand, 0.04, 0, 2 * math.pi)
+            ctx.fill()
+    if action in ("facepalm", "think", "wave"):  # the palm over the face, under the chin, waving
         ctx.arc(*hand, 0.05, 0, 2 * math.pi)
         ctx.fill()
     if action == "shake":  # tremble marks either side of the head
@@ -286,6 +337,13 @@ def draw_character(ctx: "cairo.Context", who: Character, pose: Pose, x: float, y
             for rr in (1.35, 1.6):
                 ctx.new_sub_path()
                 ctx.arc(0, HEAD_Y, R * rr, s - 0.35, s + 0.35)
+        ctx.set_line_width(0.012)
+        ctx.stroke()
+    if action == "wave":  # swish marks over the swinging hand
+        e = math.radians(WAVE)
+        for rr in (1.3, 1.55):
+            ctx.new_sub_path()
+            ctx.arc(ARM * math.sin(e), SHOULDER + ARM * math.cos(e), ARM * rr, math.radians(-70), math.radians(-25))
         ctx.set_line_width(0.012)
         ctx.stroke()
     ctx.restore()

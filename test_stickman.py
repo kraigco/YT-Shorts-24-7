@@ -25,6 +25,18 @@ def test_every_face_and_action_shows():
         assert snapshot(C, Pose(action=a, t=0.3)) != base, a
 
 
+def test_every_action_draws_at_any_time_either_way():
+    for a in ACTIONS:
+        for t in (0, 0.3, 1.7):
+            for facing in (1, -1):
+                b = snapshot(C, Pose(action=a, t=t, facing=facing))
+                alpha = np.frombuffer(b, np.uint8).reshape(800, 400, 4)[..., 3]
+                assert (alpha > 0).sum() > 5000, (a, t, facing)
+                assert not alpha[790:].any(), (a, t, facing)  # nothing sinks below the feet at y 760
+                if a in ACTIONS[10:]:
+                    assert b != snapshot(C, Pose(t=t, facing=facing)), (a, t, facing)
+
+
 def dark_in_head(b: bytes) -> int:
     px = np.frombuffer(b, np.uint8).reshape(800, 400, 4)[40:270, 85:315]  # head box; ARGB32 is B, G, R, A in memory
     return int(((px[..., 3] > 200) & (px[..., 2] < 80)).sum())
