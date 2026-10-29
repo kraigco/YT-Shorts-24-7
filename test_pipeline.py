@@ -1524,6 +1524,12 @@ def test_prompts_add_commentary_and_an_opening_frame():
     assert "Scene 1" in SCENES_PROMPT and "opening frame" in SCENES_PROMPT
 
 
+def test_script_prompt_bans_ai_tells():
+    # Humanizer's strongest tells (github.com/blader/humanizer): narration that sounds machine-written gets swiped.
+    script = SCRIPT_PROMPT.format(topic="x", hook="a warning", format=FORMATS["facts"])
+    assert "not X but Y" in script and "Let that sink in" in script and "delve" in script and "no dashes" in script
+
+
 def test_script_is_three_facts_and_a_subscribe_ask():
     # The list format: hook, three countable facts (the third the reveal), the narrator's take, then one line asking
     # to subscribe (YouTube's button), never to follow, never promising a part 2.

@@ -175,6 +175,11 @@ words, never more than 75.
 - Stick to documented facts; say "legend says", "witnesses reported" or "some claim" for anything unproven. The
   topic's hook is only a teaser: where it conflicts with the documented story, follow the documented story.
 - Plain narration only: no headings, emojis, scene directions or speaker labels.
+- Sound like a person telling it, never like AI: no "not X but Y" contrast ("It's not just a legend, it's a
+  warning"), no line that only restates the one before ("Let that sink in"), no deep-sounding sayings ("At its
+  core"), no run-ups ("Here's the thing", "Honestly?"), no dashes, no list of three just for rhythm, and never the
+  words delve, testament, tapestry, pivotal, crucial, intricate, vibrant or nestled. Say "is" and "has", never
+  "serves as" or "stands as".
 - No health, financial or legal advice.
 - Advertiser-friendly, so it earns full ads: state deaths and injuries plainly and briefly, never in graphic detail
   (no blood, bodies, wounds or how someone suffered); no profanity, sexual content, drugs, self-harm or cruelty;
