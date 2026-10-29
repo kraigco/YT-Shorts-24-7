@@ -43,7 +43,7 @@ NOTE_LIMIT = 1500
 SCHEDULER_INTERVAL = 30  # seconds between scheduler checks
 STALE = "rerender"  # marker file: an image or the music changed after the video was made
 REMADE = ("scenes.json", "scenes", "narration.wav", "narration.tmp.wav", "words.json", "clips", "video.mp4", "caption.txt",
-          STALE)
+          "comment.txt", STALE)
 CANCELLED_NOTE = "Cancelled. Press Retry to pick up where it stopped, or Reject."
 SUGGESTING = threading.Event()  # set while Gemini suggests topics; one request at a time
 SUGGEST_ERROR: list[str] = []  # the last suggestion failure, until the home page shows it
@@ -500,7 +500,32 @@ def kit(job: Path) -> tuple[list[Path], str]:
         title = skit.load(job)["title"]
     else:
         title = p.post_title(job)
-    return [f for f in (job / "video.mp4", job / "thumbnail.jpg") if f.exists()], f"{title}\n\n{p.caption(job)}\n\n"
+    comment = (job / "comment.txt").read_text(encoding="utf-8").strip() if (job / "comment.txt").exists() else ""
+    return ([f for f in (job / "video.mp4", job / "thumbnail.jpg") if f.exists()],
+            f"{title}\n\n{p.caption(job)}\n\n" + (f"Pinned comment: {comment}\n\n" if comment else ""))
+
+
+COMMENT_PROMPT = """Write the first comment the channel itself posts and pins under this Short, to get viewers talking.
+One line under 120 characters: a question or playful choice viewers want to answer, about this video. At most one
+emoji; no hashtags, no links, no asking to like or subscribe, and not the description's own closing question.
+Return only JSON shaped like: {{"comment": "..."}}
+
+Post:
+{post}"""
+
+
+def pin_comment(job: Path) -> str:
+    """The comment to pin under the post (comment.txt): Gemini writes it once from the post's title and description,
+    so the comments open with a question. "" for clips, or before there is a video."""
+    saved = job / "comment.txt"
+    if saved.exists():
+        return saved.read_text(encoding="utf-8").strip()
+    post = "" if clips.is_clip(job) else kit(job)[1]
+    if not post:
+        return ""
+    text = " ".join(str(json.loads(p.gemini(COMMENT_PROMPT.format(post=post), json_mode=True))["comment"]).split())
+    saved.write_text(text[:150], encoding="utf-8")
+    return text[:150]
 
 
 def export_kit(job: Path) -> None:
@@ -611,7 +636,7 @@ def rework_skit(job: Path) -> None:
         niche = " ".join(_lines(niche_path("skits"))) or skit.DEFAULT_NICHE
         data = skit.rework_skit(skit.load(job), (job / "topic.txt").read_text(encoding="utf-8"), _skit_cast(), niche)
         (job / "skit.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        for name in ("lines", "video.mp4", "thumbnail.jpg", "caption.txt"):
+        for name in ("lines", "video.mp4", "thumbnail.jpg", "caption.txt", "comment.txt"):
             path = job / name
             shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
         p.set_status(job, "script_ok")
@@ -642,7 +667,14 @@ def upload_youtube(job: Path) -> None:
         _release(job)
 
 
-def _phone_copy(job: Path) -> None:
+def _phone_copy(job: Path, pin: bool = True) -> None:
+    """The phone kit, after the pinned comment is written (pin: the caller is a background job; a page request isn't,
+    and never waits on Gemini)."""
+    try:  # Gemini down never undoes a finished video; the next rework or rewrite tries again
+        if pin:
+            pin_comment(job)
+    except Exception as e:
+        log(job, f"Pinned comment not written: {e}")
     try:  # a full OneDrive must never undo a finished video
         export_kit(job)
     except Exception as e:

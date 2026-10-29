@@ -1342,6 +1342,21 @@ def test_skit_page_shows_lines_and_checks():
         assert started[-1] == (runner.rework_skit, job) and len(started) == 2
 
 
+def test_pinned_comment_to_copy():
+    scene = pipeline.ROOT / "channels" / "skits" / "test_scene.json"
+    with dashboard() as (call, started, port), skits_folder():
+        lantern, sk = new_job("The Mothman"), new_job("The fridge prank", channel="skits")
+        (lantern / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
+        (sk / "skit.json").write_text(scene.read_text(encoding="utf-8"), encoding="utf-8")
+        for job in (lantern, sk):
+            (job / "video.mp4").write_bytes(b"v")
+            set_status(job, "rendered")
+            assert "Pinned comment" not in call("GET", f"/job/{job.name}")[1].decode()  # none yet: nothing shown
+            (job / "comment.txt").write_text("Would <you> fall for it?", encoding="utf-8")
+            page = call("GET", f"/job/{job.name}")[1].decode()
+            assert "Pinned comment" in page and "Would &lt;you&gt; fall for it?</textarea>" in page
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:

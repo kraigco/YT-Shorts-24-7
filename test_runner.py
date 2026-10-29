@@ -7,6 +7,13 @@ import pipeline
 import runner
 from pipeline import QuotaError, get_status, new_job, set_status
 
+
+def _offline(prompt, json_mode=False, images=()):
+    raise RuntimeError("no Gemini in these tests")
+
+
+pipeline.gemini = _offline  # a finished video's pinned comment never reaches the real Gemini; a test that needs one stubs it
+
 GOOD = {"title": "T", "hashtags": ["a", "b"],
         "scenes": [{"narration": f"n{i}", "image_prompt": f"p{i}"} for i in range(6)]}
 
@@ -926,6 +933,23 @@ def test_skit_suggest_appends_to_its_own_list():
             skit.suggest_skit_topics = orig[1]
         else:
             del skit.suggest_skit_topics
+
+
+def test_pinned_comment_written_once():
+    # The first comment the channel pins under its own post, to start the comments: Gemini writes it once from the
+    # post's title and description; the phone kit carries it, and a new script's video gets a new one.
+    job = tmp_job("rendered")
+    (job / "scenes.json").write_text(json.dumps({**GOOD, "title": "Mothman: the bridge", "caption": "Cap."}))
+    (job / "video.mp4").write_bytes(b"v")
+    asked, orig = [], pipeline.gemini
+    pipeline.gemini = lambda prompt, json_mode=False: asked.append(prompt) or '{"comment": " Would you\\n cross it? "}'
+    try:
+        assert runner.pin_comment(job) == runner.pin_comment(job) == "Would you cross it?"
+    finally:
+        pipeline.gemini = orig
+    assert len(asked) == 1 and "Mothman: the bridge" in asked[0] and "Cap." in asked[0]
+    assert "Pinned comment: Would you cross it?" in runner.kit(job)[1]
+    assert "comment.txt" in runner.REMADE
 
 
 if __name__ == "__main__":

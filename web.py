@@ -1268,7 +1268,7 @@ def post_panel(job: Path, data: dict) -> str:
             f'<input id="title" type="text" name="title" required maxlength="100" value="{esc(title)}">{checks(title)}'
             f'{copy_label("post", "Description")}'
             f'<textarea id="post" name="description" rows="14">{esc(text)}</textarea>'
-            f'<p class="meta words after">{words} words · aim for 150–250 so search has words to match</p>'
+            f'<p class="meta words after">{words} words · aim for 150–250 so search has words to match</p>{pinned(job)}'
             '<div class="actions"><button class="small">Save text</button>'
             f'<button class="small" formaction="/job/{job.name}/describe">Rewrite description</button></div>'
             f'{ad_check(title, text, p.narration_text(job))}'
@@ -1377,8 +1377,16 @@ def skit_post_panel(job: Path, data: dict) -> str:
     return (f'<section class="panel watch"><div>{video(job)}{downloads(job)}</div><div><h2>Ready to post</h2>'
             f'{copy_label("title", "Title")}<input id="title" type="text" readonly value="{esc(data["title"])}">'
             f'{checks(data["title"])}{copy_label("post", "Description")}'
-            f'<textarea id="post" readonly rows="8">{esc(p.caption(job))}</textarea>'
+            f'<textarea id="post" readonly rows="8">{esc(p.caption(job))}</textarea>{pinned(job)}'
             f'<p class="hint after">{best_time()}</p></div></section>{cover}')
+
+
+def pinned(job: Path) -> str:
+    """The comment to post first under the video and pin (runner.pin_comment), with its Copy button; nothing until
+    Gemini has written it."""
+    comment = read(job / "comment.txt").strip()
+    return (f'{copy_label("comment", "Pinned comment")}<textarea id="comment" readonly rows="2">{esc(comment)}</textarea>'
+            '<p class="hint">Post it as the first comment from the channel, then pin it.</p>') if comment else ""
 
 
 def upload_offer(job: Path, actions: list[str], work: list[str]) -> None:
@@ -1602,7 +1610,7 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
     if action == "youtube" and token_path(channels.job_channel(job)).exists() and not (job / "youtube.txt").exists():
         runner.start(runner.upload_youtube, job)  # minutes for a big file: progress shows on the page
     if action in ("save_post", "thumbnail", "drop"):  # the phone copy follows every edit to what gets posted
-        runner._phone_copy(job)
+        runner._phone_copy(job, pin=False)
 
 
 class Handler(BaseHTTPRequestHandler):
