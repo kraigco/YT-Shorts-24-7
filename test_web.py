@@ -271,7 +271,7 @@ def test_analytics_page():
         with dashboard() as (call, started, port):
             runner.TOPICS.write_text("Bigfoot: already queued\n", encoding="utf-8")
             assert 'class="strip"' not in call("GET", "/")[1].decode()  # no channel set: no strip
-            web.analytics.configured_channel = lambda: "UCx"
+            web.analytics.configured_channel = lambda key="lantern": "UCx"
             home = call("GET", "/")[1].decode()
             strip = home.split('class="strip"')[1].split("</section>")[0]  # home's top strip, from the cache
             assert "9,500" in strip and strip.index("New one") < strip.index("Old &lt;hit&gt;") and ">1.1x<" in strip
@@ -1355,6 +1355,26 @@ def test_pinned_comment_to_copy():
             (job / "comment.txt").write_text("Would <you> fall for it?", encoding="utf-8")
             page = call("GET", f"/job/{job.name}")[1].decode()
             assert "Pinned comment" in page and "Would &lt;you&gt; fall for it?</textarea>" in page
+
+
+def test_each_channel_tops_home_with_its_own_numbers():
+    from datetime import datetime, timezone
+    vids = {"UClantern": [{"id": "a", "title": "Skin-walkers", "url": "https://youtube.com/shorts/a", "views": 9000,
+                           "likes": 9, "per_day": 2800.0, "published": datetime(2026, 10, 29, tzinfo=timezone.utc)}],
+            "UCskits": [{"id": "s", "title": "Candy bowl", "url": "https://youtube.com/shorts/s", "views": 1201,
+                         "likes": 5, "per_day": 600.0, "published": datetime(2026, 10, 28, tzinfo=timezone.utc)}]}
+    orig = (web.analytics.videos, web.analytics.configured_channel)
+    web.analytics.configured_channel = lambda key="lantern": {"lantern": "UClantern", "skits": "UCskits"}[key]
+    web.analytics.videos = lambda channel_id=None, **kw: vids[channel_id]
+    try:
+        with dashboard() as (call, started, port), skits_folder():
+            lantern = call("GET", "/")[1].decode().split('class="strip"')[1].split("</section>")[0]
+            skits = call("GET", "/", Cookie=SKITS)[1].decode().split('class="strip"')[1].split("</section>")[0]
+            assert "Skin-walkers" in lantern and "Candy bowl" not in lantern and 'href="/analytics"' in lantern
+            assert "Candy bowl" in skits and "1,201" in skits and "Skin-walkers" not in skits
+            assert 'href="/analytics"' not in skits  # the full analytics page is Lantern's
+    finally:
+        web.analytics.videos, web.analytics.configured_channel = orig
 
 
 if __name__ == "__main__":

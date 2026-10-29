@@ -711,14 +711,18 @@ def formats_panel(scores: list[dict]) -> str:
             f'<ul class="formats">{rows}</ul></section>')
 
 
-def channel_strip() -> str:
+def channel_strip(ch: channels.Channel | None = None) -> str:
     """Home's top strip: the channel at a glance (views, the road to 10M, the top 3 Shorts with their outlier
-    scores) from the cached feed, so home never waits on YouTube; the full page is one click away."""
-    if not analytics.configured_channel():
+    scores) from the cached feed, so home never waits on YouTube. Each channel shows its own; the full page, one
+    click away, is Lantern Tales'."""
+    ch = ch or channels.get(channels.DEFAULT)
+    channel_id = analytics.configured_channel(ch.key)
+    if not channel_id:
         return ""
-    vids = analytics.videos(cached_only=True)
+    heading = '<a href="/analytics">Channel</a>' if ch.key == channels.DEFAULT else "Channel"
+    vids = analytics.videos(channel_id=channel_id, cached_only=True)
     if not vids:
-        return ('<section class="strip" aria-label="Channel"><h2><a href="/analytics">Channel</a></h2><p class="hint">'
+        return (f'<section class="strip" aria-label="Channel"><h2>{heading}</h2><p class="hint">'
                 'Your Shorts’ views show here once one is public.</p></section>')
     s = analytics.summary(vids)
     reach = min(1.0, math.log10(max(s["views"], 1)) / 7)
@@ -730,8 +734,10 @@ def channel_strip() -> str:
         f'{outlier(v["per_day"] / usual) if len(vids) > 1 else "<span></span>"}'
         f'<span class="bar" aria-hidden="true"><i style="width:{max(v["per_day"] / peak, 0.02):.0%}"></i></span>'
         f'<span class="nums"><b>{v["per_day"]:,.0f}</b>/day</span></li>' for v in top)
-    return (f'<section class="strip" aria-label="Channel"><div class="strip-head"><h2><a href="/analytics" '
-            f'title="Full analytics: formats, tips and each Short\'s scorecard">Channel</a></h2>'
+    if ch.key == channels.DEFAULT:
+        heading = ('<a href="/analytics" title="Full analytics: formats, tips and each Short\'s scorecard">Channel'
+                   '</a>')
+    return (f'<section class="strip" aria-label="Channel"><div class="strip-head"><h2>{heading}</h2>'
             f'<p><b>{s["views"]:,}</b> views · <b>{s["count"]}</b> Short{"" if s["count"] == 1 else "s"}</p>'
             f'<div class="mini-road" role="img" aria-label="{s["views"]:,} of 10,000,000 views"><i style="width:'
             f'{reach:.1%}"></i><span class="road-lamp" style="left:{reach:.1%}"></span></div>'
@@ -1135,11 +1141,11 @@ def home(clip_error: str = "", picked: bool = False) -> str:
                       "Nothing running. A story runs here by itself from script to video, captions included.")
              + column("done", "Done", finished, 'Posted videos move to the <a href="/archive">archive</a>.', folded,
                       tools=pick_bar(picked) if finished or rejected else ""))
-    lantern = ch.key == channels.DEFAULT  # Find best, clips and the channel strip are Lantern's for now
+    lantern = ch.key == channels.DEFAULT  # Find best and clips are Lantern's for now
     board = f'<div class="board">{board}</div>' if rows or not lantern else first_run()
     rail = niche_panel(ch) + topics_panel(ch, nudge=bool(rows)) + (clip_panel(clip_error) if lantern else "")
     # No auto-refresh on home, since it would wipe half-typed input; the exception is the few seconds Gemini suggests topics.
-    return page(f'<h1 class="sr">Jobs</h1><div class="studio"><div>{channel_strip() if lantern else ""}'
+    return page(f'<h1 class="sr">Jobs</h1><div class="studio"><div>{channel_strip(ch)}'
                 f'{start_form(ch)}{board}</div>'
                 f'<aside class="rail" aria-label="Plan">{rail}</aside></div>',
                 refresh=3 if runner.SUGGESTING.is_set() else 0)
