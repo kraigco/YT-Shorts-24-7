@@ -296,7 +296,8 @@ Also write, all in American English for """ + AUDIENCE + """:
 - """ + TITLE_RULES + """;
 - a caption: the post's description. """ + DESCRIPTION_RULES + """;
 - 3 to 5 hashtags without the # sign: the story's name first, then its place or state, then broad ones these
-  viewers follow and search (like cryptids, folklore, mystery);
+  viewers follow and search that fit this story's kind: cryptids only for a creature, otherwise history, folklore,
+  unsolved mysteries or the like (never a tag the video isn't about: YouTube counts that as misleading);
 - the background music's mood, exactly one of: """ + "; ".join(f"{m} ({fits})" for m, fits in MOODS.items()) + """;
 - thumbnail text: 2 to 4 words in big letters on the thumbnail that make people tap, taken from what the narration
   itself says (the creature, the place or the story's strangest true detail, in the script's own words), so the
