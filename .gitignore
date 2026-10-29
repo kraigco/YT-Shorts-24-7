@@ -17,3 +17,4 @@ youtube_token.json
 tools/local_image/
 out/
 .venv-voices/
+tools/hyperframes/node_modules/

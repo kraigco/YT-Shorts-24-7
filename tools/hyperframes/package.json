@@ -1,0 +1,8 @@
+{
+  "name": "shorts-motion",
+  "private": true,
+  "description": "HyperFrames, pinned: the captions and motion graphics over every Short (motion.py)",
+  "dependencies": {
+    "hyperframes": "0.8.216"
+  }
+}
