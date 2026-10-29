@@ -205,6 +205,18 @@ def test_parse_guesses_show():
         "props": {twist: "a", "doorway wrap roll": "b", "Ben's shiny doorway": "c"}})
     assert [l["show"] for l in skit.parse_skit(raw, CAST)["lines"]] == [
         "Ben's shiny doorway", "", "", "doorway wrap roll", twist, twist]
+    # the fixture's order, hook sight first: a reveal Gemini left bare gets the twist it names, never the mystery,
+    # and one naming no twist stays bare so the props check still flags it
+    for say, want in (("He stretched plastic wrap over the doorway.", twist), ("It was me, shiny boy.", "")):
+        raw = json.dumps({"title": "T", "reveal_key": "plastic wrap", "props": {"shiny doorway": "a", twist: "b"},
+                          "lines": [{"who": "Ben", "say": "Why is the doorway shiny?", "show": "shiny doorway"},
+                                    {"who": "Mia", "say": say, "reveal": True}]})
+        assert skit.parse_skit(raw, CAST)["lines"][1]["show"] == want, say
+    # whole words of 4+ letters, plural or not: "can" is no "can't", "fan" no "fantastic"
+    raw = json.dumps({"title": "T", "props": {"soda can": "a", "desk fan": "b"}, "lines": [
+        {"who": "Jake", "say": s} for s in ("Can you even read?", "I can't believe this.", "Fantastic.",
+                                           "The sodas are gone.", "Who moved my desk?")]})
+    assert [l["show"] for l in skit.parse_skit(raw, CAST)["lines"]] == ["", "", "", "soda can", "desk fan"]
 
 
 def test_parse_keeps_props_and_show():

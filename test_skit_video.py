@@ -110,15 +110,20 @@ def test_shot_plan():
 def test_shot_plan_cuts_to_the_prop_shown():
     skit = {"props": {"wrap": "plastic wrap over a doorway", "stapler": "a stapler in jelly"},
             "lines": [dict(line("Ben", "Who wrapped the door?", "shocked", "point"), show="wrap"),
-                      line("Jake", "Not me.", do="point"), line("Ben", "Hmm."),
+                      line("Jake", "Not me. You!", do="point"), line("Ben", "Hmm."),
                       dict(line("Mia", "Me. And your stapler.", "smug", reveal=True), show="stapler"),
                       dict(line("Jake", "What's that?"), show="sofa")]}  # a prop not in the skit: no insert
     plan = sv.shot_plan(skit, frozenset({"wrap", "stapler"}))
     assert [p["kind"] for p in plan] == ["insert", "two", "med", "insert", "med"], plan
     assert plan[0]["prop"] == "wrap" and plan[0]["with"] is None and plan[3]["prop"] == "stapler"
+    assert plan[3]["with"] == "Ben"  # the hook's victim is alone with it; later inserts keep who is there
     assert plan[0]["move"] == "hook" and plan[3]["move"] == "snap"
-    assert plan[1]["with"] == "Ben"  # pointing needs whom he points at in frame
-    assert [p["kind"] for p in sv.shot_plan(skit)] == ["two", "two", "med", "two", "med"]  # no images yet
+    assert plan[1]["with"] == "Ben"  # pointing at him needs him in frame
+    # no images yet: Ben points at the door he names, off into the room, not at Jake
+    assert [p["kind"] for p in sv.shot_plan(skit)] == ["med", "two", "med", "two", "med"]
+    # a point at a thing he names, not at someone he talks to, aims off into the room: never at a roommate
+    things = {"lines": [line("Ben", "a"), line("Jake", "The copy machine said hello!", "shocked", "point")]}
+    assert sv.shot_plan(things)[1]["kind"] == "med"
 
 
 def test_home_sides_by_first_line():
@@ -147,8 +152,8 @@ def test_close_ups_face_across_from_home_side():
 
 
 def test_two_shot_on_home_sides_facing_each_other():
-    skit = {"lines": [line("Ben", "a"), line("Jake", "b", do="point"), line("Mia", "c"), line("Ben", "d"),
-                      line("Mia", "e", do="point")]}
+    skit = {"lines": [line("Ben", "a"), line("Jake", "You b", do="point"), line("Mia", "c"), line("Ben", "d"),
+                      line("Mia", "You e", do="point")]}
     where = lambda frame: [(name, facing, "left" if x < sv.W / 2 else "right") for name, facing, x in frame]
     frames = drawn(skit)
     assert where(frames[1]) == [("Ben", 1, "left"), ("Jake", -1, "right")], frames[1]  # Jake points across at Ben
@@ -156,11 +161,20 @@ def test_two_shot_on_home_sides_facing_each_other():
     assert where(frames[4]) == [("Ben", 1, "left"), ("Mia", -1, "right")], frames[4]
 
 
-def test_insert_shows_only_the_speaker_facing_the_prop():
-    skit = {"props": {"phone": "a phone"}, "lines": [line("Ben", "a"), dict(line("Jake", "b", do="point"), show="phone")]}
-    phone = solid_png(Path(tempfile.mkdtemp()) / "phone.png")
-    (name, facing, x), = drawn(skit, {"phone": phone})[1]
-    assert (name, facing) == ("Jake", -1) and x > sv.W / 2  # on his side, pointing at it
+def test_insert_keeps_the_pair_on_their_marks():
+    # cut in on the prop's picture, the pair stand where the two-shot had them (no one vanishes or jumps); the hook's
+    # victim is alone with it
+    skit = {"props": {"phone": "a phone", "hole": "a hole"},
+            "lines": [dict(line("Ben", "a", "shocked"), show="hole"), dict(line("Jake", "b", do="point"), show="phone"),
+                      line("Ben", "c", do="shrug"), line("Jake", "You!", do="point")]}
+    d = Path(tempfile.mkdtemp())
+    frames = drawn(skit, {"phone": solid_png(d / "phone.png"), "hole": solid_png(d / "hole.png")})
+    assert [f[:2] for f in frames[0]] == [("Ben", 1)]
+    (ben, bf, bx), (jake, jf, jx) = frames[1]
+    assert (ben, bf, jake, jf) == ("Ben", 1, "Jake", -1) and bx < sv.W / 2 < jx  # Jake faces the phone, Ben him
+    assert frames[1] == frames[3], frames  # the two-shot's marks, which the insert's camera only cuts in on
+    m, _ = sv.view({"kind": "insert"}, 0.0, 1.0, 0.0, 0.0, 0.0)
+    assert abs(m.transform_distance(1, 0)[0] - sv.INSERT_Z) < 1e-9 and m.transform_point(0, sv.ZOOM_Y)[1] == sv.ZOOM_Y
 
 
 def ink(who, pose: Pose, x: float, feet: float, tall: float, m: cairo.Matrix | None = None) -> np.ndarray:
@@ -195,7 +209,7 @@ def hands(action: str, lt: float, facing: int, x: float, feet: float, tall: floa
 def test_walk_in_stops_once_in():
     # she walks in from her edge, then stands: no walking on the spot through the rest of the line
     calls, frames, orig = [], [], sv.draw_character
-    sv.draw_character = lambda ctx, who, pose, x, y, tall: calls.append((who.name, pose.action))
+    sv.draw_character = lambda ctx, who, pose, x, y, tall: calls.append((who.name, pose.action, pose.t))
     try:
         times = sv.spans([1.0, 1.5])
         for _ in sv._frames({"lines": [line("Ben", "a"), line("Mia", "b", do="walk_in")]}, CAST, {}, {}, times,
@@ -204,21 +218,25 @@ def test_walk_in_stops_once_in():
             calls.clear()
     finally:
         sv.draw_character = orig
-    at = lambda s: frames[round((times[1][0] + s) * sv.FPS)]
+    at = lambda s: frames[round((times[1][0] + s) * sv.FPS)][:2]
     assert at(0.4) == ("Mia", "walk_in") and at(sv.SNAP_AFTER["walk_in"]) == at(1.4) == ("Mia", "none"), frames
+    # her last stride ends with her legs together, so standing still doesn't pop them
+    last = [t for _, do, t in frames if do == "walk_in"][-1]
+    assert abs(math.sin(2 * math.pi * last)) < 0.35, last
 
 
 def test_whole_body_shots_stay_in_frame_and_apart():
-    # every action (a push's arms, a pull's lean, ...): in frame through the reveal's zoom, clear of the partner and of
-    # an insert's prop, the gesturing hands above the caption. Mia's ponytail sticks out behind, Jake's cap in front:
-    # the widest pair. A pull or push mimes alone, never at a roommate.
+    # every action (a push's arms, a pull's lean, ...), in a two-shot or cut in on an insert: in frame through the
+    # reveal's zoom, clear of the partner, the gesturing hands above the caption. Mia's ponytail sticks out behind,
+    # Jake's cap in front: the widest pair. A pull or push mimes alone, never at a roommate.
     mia, jake = CAST["Mia"][0], CAST["Jake"][0]
     actions = set(sv.stickman.ACTIONS) | {"pull", "push", "sneak", "laugh", "wave"}
     for action, kind, zoom in itertools.product(sorted(actions - {"walk_in", "walk_out"}), ("two", "insert"),
                                                 (False, True)):
-        shot = {"kind": kind, "zmax": sv.ZOOM if zoom else 1.0}
-        m, _ = sv.view(shot, 0.0, shot["zmax"], 0.0, 0.0, 0.0)  # zoomed about ZOOM_Y
-        pair = kind == "two" and action not in ("pull", "push")
+        z = sv.ZOOM if zoom else 1.0
+        shot = {"kind": kind, "zmax": z * (sv.INSERT_Z if kind == "insert" else 1.0)}  # as cuts() sets it
+        m, _ = sv.view(shot, 0.0, z, 0.0, 0.0, 0.0)  # zoomed about ZOOM_Y
+        pair = action not in ("pull", "push")
         for lt in (1.0,) if action == "fall" else (0.0, 0.3, 0.6, 1.1):  # a fall: lying down
             x, face, x_you, feet, tall = sv._blocking(shot, action, -1, lt, 2.0, mia, jake if pair else None)
             figures = [ink(mia, Pose("shocked", action, lt, 2, False, face), x, feet, tall, m)]
@@ -230,10 +248,7 @@ def test_whole_body_shots_stay_in_frame_and_apart():
                 assert 0 < c[0] and c[-1] < sv.W // 2 - 1 and 0 < rows[0] and rows[-1] < sv.H // 2 - 1, (
                     action, kind, zoom, lt, c[[0, -1]], rows[[0, -1]])
             if pair and action != "fall":  # lying down he may reach her feet
-                assert cols[0][-1] < cols[1][0], (action, zoom, lt, cols[0][-1], cols[1][0])
-            elif kind == "insert":  # the prop's middle stays clear (a fall lies below it, under the caption)
-                assert not figures[0][int(0.15 * sv.H):int(0.3 * sv.H), sv.W // 4 - 10:sv.W // 4 + 10].any(), (
-                    action, zoom, lt)
+                assert cols[0][-1] < cols[1][0], (action, kind, zoom, lt, cols[0][-1], cols[1][0])
             if action in GESTURES:
                 y = max(m.transform_point(*h)[1] for h in hands(action, lt, face, x, feet, tall))
                 assert y <= HAND_Y, (action, kind, zoom, lt, y)
@@ -246,7 +261,7 @@ def test_singles_stay_in_frame_above_the_caption():
     cases = ([("med", 0, a) for a in sv.CLOSE_OK | sv.CHEST | {"point"}] + [("close", 0, a) for a in sv.CLOSE_OK]
              + [("close", 1, a) for a in sv.SNAP_OK])
     for (kind, e, action), side, who in itertools.product(cases, (-1, 1), (CAST["Mia"][0], CAST["Jake"][0])):
-        shot = {"kind": kind, "side": side}
+        shot = {"kind": kind, "side": side, "do": action}
         for z, tilt, sh, lt in itertools.product((1.0,) if e else (1.0, sv.PUSH_MAX), (False, True),
                                                  (0, -sv.SHAKE_PX, sv.SHAKE_PX), (0, .1, .2, .3, .45, .6, .9, 1.3)):
             x, feet, tall, facing = sv.place(shot, e, z)
@@ -305,6 +320,8 @@ def test_caption_wraps_inside_frame():
     sv.caption_font(ctx, size)
     assert all(ctx.text_extents(t).x_advance < 1000 for t in lines), lines
     assert "😂" not in "".join(lines)  # the caption font has no emoji: dropped, not drawn as boxes
+    assert sv.capitalized("Subscribe, or mia pranks you. mr. grumble! Miami.", CAST) == (
+        "Subscribe, or Mia pranks you. Mr. Grumble! Miami.")  # cast names as the cast spells them
 
 
 def test_missing_location_uses_first_then_backdrop():
@@ -367,7 +384,10 @@ def test_shot_rules():
          {"kind": "two", "with": "Jake"}),  # med twice, arms too wide for a close: the wide
         (base + [L("Ben", "c", "angry"), L("Jake", "d", "angry"), L("Ben", "e"), L("Jake", "f", "angry")], 5,
          {"kind": "two"}),  # a wide after three singles
-        (base + [L("Mia", "c", "smug", reveal=True), L("Ben", "d", "angry")], 3, {"kind": "med"}),  # after his snap
+        (base + [L("Mia", "c", "smug", reveal=True), L("Ben", "d", "angry")], 3, {"kind": "two"}),  # not his face again
+        # a wide after three singles counts an insert he is alone in
+        ([wrap("Ben", "a", "shocked"), L("Jake", "b"), wrap("Ben", "c", do="pull"), L("Jake", "d", "angry"),
+          L("Ben", "e", "angry"), L("Jake", "f", "angry")], 5, {"kind": "two"}),
         ([wrap("Ben", "a", "shocked"), wrap("Ben", "b", "angry")], 1, {"kind": "close", "prop": None}),  # prop, face
         (base + [L("Ben", "c", do="sneak")], 2, {"kind": "two", "move": "push"}),
         (base + [L("Mia", "c", "smug", "walk_in", reveal=True)], 2, {"kind": "two", "move": "snap", "snap_at": 0.8}),
@@ -391,7 +411,7 @@ def test_shot_rules():
 
 def test_no_partner_before_he_walks_in():
     skit = {"lines": [line("Ben", "a", "shocked", "point"), line("Ben", "b", "angry"), line("Mia", "c", do="walk_in"),
-                      line("Ben", "d", do="point")]}
+                      line("Ben", "You d", do="point")]}
     plan = sv.shot_plan(skit)
     assert [p["partner"] for p in plan] == [None, None, "Ben", "Mia"], plan
     assert plan[0]["kind"] == "med" and plan[3]["kind"] == "two" and plan[3]["with"] == "Mia"
@@ -413,12 +433,35 @@ def test_cuts():
     edit = sv.cuts(skit, sv.shot_plan(skit), [(0, 1), (1.15, 2.15), (2.3, 3.3), (3.45, 3.95), (4.1, 5.1)])
     assert [(round(s, 6), c["kind"], c["line"]) for s, c in edit] == [
         (0, "med", 0), (1.15, "two", 1), (2.05, "close", 2), (3.45, "close", 3), (4.1, "close", 4)], edit
-    # a fall cuts to his face on the floor FLOOR_AT in, when there is time for it
+    # a take J-cuts in, but its snap still lands on his shout; a reveal never J-cuts
+    take = {"lines": [L("Ben", "a", "shocked"), L("Jake", "b", do="shrug"), L("Ben", "c", do="shrug"),
+                      dict(L("Jake", "d", "angry"), tone="shout")]}
+    times = sv.spans([2.0] * 4)
+    s, c = sv.cuts(take, sv.shot_plan(take), times)[-1]
+    assert c["move"] == "snap" and abs(s - (times[3][0] - sv.LEAD)) < 1e-9 and abs(c["snap_at"] - sv.LEAD) < 1e-9
+    assert sv.camera(c, sv.LEAD - 0.01)[0] == 0.0  # still wide open until the voice
+    times = sv.spans([2.0] * 3, freeze_after=2)
+    for where, reactor in (("attic", None), ("office", "Jake")):
+        # alone in the attic, her reveal close J-cuts no more; in the office the reactor is Jake, who is there, not
+        # Ben, whose lines are all in the kitchen
+        rev = {"lines": [L("Ben", "a", "shocked"), L("Jake", "b", do="shrug", where="office"),
+                         L("Mia", "c", "smug", reveal=True, where=where)]}
+        edit = sv.cuts(rev, sv.shot_plan(rev), times)
+        assert next(s for s, c in edit if c["line"] == 2) == times[2][0], edit
+        assert next((c["who"] for _, c in edit if c.get("react")), None) == reactor, edit
+    # a fall cuts to his face on the floor as he lands, the landing's shake on it, when there is time for it
     fall = {"lines": [L("Ben", "a", "shocked", "fall", sfx="bonk")]}
     edit = sv.cuts(fall, sv.shot_plan(fall), [(0.0, 1.2)])
-    assert [s for s, _ in edit] == [0.0, sv.FLOOR_AT] and edit[1][1]["floor"] and edit[1][1]["kind"] == "close"
-    assert edit[0][1]["shake"] == [sv.FALL_LAND] and edit[1][1]["shake"] == [] and edit[1][1]["line"] == 0
-    assert len(sv.cuts(fall, sv.shot_plan(fall), [(0.0, 1.1)])) == 1
+    assert [s for s, _ in edit] == [0.0, sv.FALL_LAND] and edit[1][1]["floor"] and edit[1][1]["kind"] == "close"
+    assert edit[0][1]["shake"] == [] and edit[1][1]["shake"] == [0.0] and edit[1][1]["line"] == 0
+    short = sv.cuts(fall, sv.shot_plan(fall), [(0.0, 0.9)])
+    assert len(short) == 1 and short[0][1]["shake"] == [sv.FALL_LAND]  # no time: the wide shakes as he lands
+    # a wide held past SPLIT cuts to his face halfway, his arms' action left out of the close
+    push = {"props": {"x": "x"}, "lines": [L("Ben", "a"), dict(L("Jake", "b", "angry", "push"), show="x")]}
+    edit = sv.cuts(push, sv.shot_plan(push, frozenset({"x"})), sv.spans([1.0, 4.0]))
+    (s1, c1), (s2, c2) = edit[1:]
+    assert c1["kind"] == "insert" and (c2["kind"], c2["who"], c2["do"]) == ("close", "Jake", "none")
+    assert abs(s2 - (s1 + 2.0)) < 1e-9 and len(sv.cuts(push, sv.shot_plan(push), sv.spans([1.0, 2.9]))) == 2
 
     def hook(do: str, seconds: float) -> list[tuple[float, dict]]:
         s = {"lines": [dict(L("Ben", "a", "shocked", do), show="x")]}
@@ -427,7 +470,7 @@ def test_cuts():
     assert [(round(s, 6), c["kind"], c["move"], c["tilt"]) for s, c in hook("none", 4.0)] == [
         (0, "insert", "hook", False), (2.2, "close", "snap", True)]
     assert hook("none", 1.75)[1][0] == 1.0 and hook("jump", 2.0)[1][1]["move"] == "snap"
-    assert hook("shake", 2.0)[1][1]["move"] == "" and len(hook("point", 4.0)) == len(hook("none", 1.6)) == 1
+    assert hook("shake", 2.0)[1][1]["move"] == "" and len(hook("point", 2.9)) == len(hook("none", 1.6)) == 1
     # the reveal: on the sting, line 1's victim shocked, snapping in, shaking, mouth shut
     rev = {"lines": [L("Ben", "a", "shocked"), L("Jake", "b"), L("Mia", "c", "smug", reveal=True), L("Ben", "d")]}
     times = sv.spans([1.0] * 4, freeze_after=2)
@@ -484,17 +527,20 @@ def test_camera_scene_edit():
     edit = sv.cuts(skit, sv.shot_plan(skit, frozenset(skit["props"])), times)
     got = [(s, "floor" if c.get("floor") else "react" if c.get("react") else c["kind"], c["who"], c["move"])
            for s, c in edit]
-    want = [(0.0, "insert", "Ben", "hook"), (0.7, "floor", "Ben", ""), (2.854, "two", "Jake", ""),
+    want = [(0.0, "insert", "Ben", "hook"), (0.5, "floor", "Ben", ""), (2.854, "two", "Jake", ""),
             (4.305, "insert", "Ben", ""), (6.593, "close", "Jake", ""), (8.824, "close", "Ben", ""),
-            (11.213, "med", "Jake", ""), (13.169, "insert", "Ben", "push"), (17.309, "med", "Jake", ""),
-            (19.843, "close", "Ben", "push"), (22.563, "insert", "Mia", "snap"), (24.638, "react", "Ben", "snap"),
-            (25.288, "med", "Ben", "push")]
+            (11.213, "med", "Jake", ""), (13.169, "insert", "Ben", "push"), (15.164, "close", "Ben", ""),
+            (17.309, "two", "Jake", ""), (19.843, "close", "Ben", "push"), (22.563, "insert", "Mia", "snap"),
+            (24.638, "react", "Ben", "snap"), (25.288, "two", "Ben", "push")]
     assert len(got) == len(want) and all(abs(g[0] - w[0]) < 1e-3 and g[1:] == w[1:] for g, w in zip(got, want)), got
     shots = [c for _, c in edit]
-    assert shots[0]["shake"] == [sv.FALL_LAND] and shots[2]["with"] == "Ben" and shots[4]["line"] == 3
-    assert [c["tilt"] for c in shots] == [i == 5 for i in range(13)]  # Ben's shake
-    assert shots[10]["snap_at"] == 0.8 and shots[10]["side"] == 1  # Mia walks in from the right, then the snap
-    assert (shots[11]["face"], shots[11]["shake"], shots[11]["side"]) == ("shocked", [0.0], -1)
+    assert shots[0]["shake"] == [] and shots[1]["shake"] == [0.0]  # he lands on the floor take, shaking
+    assert shots[2]["with"] == "Ben" and shots[3]["with"] == "Jake" and shots[4]["line"] == 3  # the pair stays
+    assert shots[8]["do"] == "none" and shots[13]["with"] == "Mia"  # the push's face; the pair after the reveal
+    assert [c["tilt"] for c in shots] == [i == 5 for i in range(14)]  # Ben's shake
+    assert shots[11]["snap_at"] == 0.8 and shots[11]["side"] == 1  # Mia walks in from the right, then the snap
+    assert shots[11]["with"] == "Ben"  # her reveal shares the frame with the victim
+    assert (shots[12]["face"], shots[12]["shake"], shots[12]["side"]) == ("shocked", [0.0], -1)
 
 
 def test_mix_lands_a_falls_bonk():

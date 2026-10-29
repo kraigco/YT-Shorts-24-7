@@ -11,6 +11,7 @@ import bisect
 import functools
 import math
 import random
+import re
 import subprocess
 import zlib
 from pathlib import Path
@@ -28,31 +29,34 @@ from stickman import R, SHOULDER, Pose, draw_character
 
 FPS, W, H, GAP, FREEZE, MIN_LINE = 24, 1080, 1920, 0.15, 0.5, 0.4
 STYLE = ("Flat simple 2D cartoon background, muted colors, clean thick outlines, empty scene with no people, "
-         "vertical. Seen at standing eye level from across the room, the floor filling the lower third.")
+         "vertical. Seen at standing eye level from across a wide room, the floor filling the lower third from wall to "
+         "wall, the near floor open and empty, all furniture back against the walls.")
 PROP_STYLE = ("Flat simple 2D cartoon illustration, muted colors, clean thick outlines, a close-up insert shot of one "
               "object, no people, no text or lettering, vertical. The object large in the upper half of the picture.")
 BACKDROP = (0x5B / 255, 0x65 / 255, 0x77 / 255)  # when a location has no image
 CAPTION_SIZE, REVEAL_SIZE, CAPTION_Y, CAPTION_FONT = 96, 134, 1190, "Arial Black"
 # Faces and gesturing hands stay above a 3-line caption (top 1039 px; 983 on the reveal's), legs may pass behind it.
-# Two-shot: whole bodies, the arms (a point, a push) at the shoulder line 900. Insert: the speaker beside the prop, his
-# arms at its height, 0.45 H.
+# Two-shot: whole bodies, the arms (a point, a push) at the shoulder line 900. Insert: the same marks on the prop's
+# picture, cut in INSERT_Z closer, so the feet stay on the floor and the cut reads as a new camera, not a jump.
 TWO_FEET = 1400                     # was 0.8 H: the shoulder (point/push arm) line at 900, above every caption
-TWO_TALL, FALL_TALL, TWO_X = 0.42 * H, 0.36 * H, 0.2 * W
-INSERT_ARMS, INSERT_X = 0.45 * H, 0.32 * W  # TWO_X, INSERT_X: feet from the centre, unless a reach needs other room
-# The two-shot/insert snap zoom (was 1.25: x BG_WIDE = 1.27, under the raster's 1.3); px kept from the edges, between
-# figures and off the prop.
-ZOOM, MARGIN, CLEAR = 1.2, 20, 40
-ZOOM_Y = {"insert": TWO_FEET, "two": TWO_FEET + SHOULDER * TWO_TALL}   # the line a zoom holds still
+TWO_TALL, FALL_TALL, TWO_X = 0.42 * H, 0.36 * H, 0.2 * W  # TWO_X: feet from the centre, unless a reach needs room
+# The two-shot/insert snap zoom (was 1.25: x BG_WIDE = 1.27, under the raster's 1.3); an insert's cut-in; px kept from
+# the edges and between figures.
+ZOOM, INSERT_Z, MARGIN, CLEAR = 1.2, 1.3, 20, 40
+ZOOM_Y = TWO_FEET + SHOULDER * TWO_TALL  # the shoulder line, which every two-shot/insert zoom holds still
 HEAD = -stickman.HEAD_Y             # 0.845: head centre above the feet, in heights
 # A single's size: (zoom on TWO_TALL, head y, look room x W); a snap ends at "snap".
-SIZES = {"med": (1.45, 560, 0.10), "close": (2.0, 700, 0.03), "snap": (2.6, 620, 0.0)}
+SIZES = {"med": (1.45, 560, 0.10), "close": (2.0, 700, 0.08), "snap": (2.6, 620, 0.02)}
+SHAKE_LOOK = 0.03                   # a shaking close's look room: its tremble marks need both sides
 FLOOR_X = 0.2                       # floor take: the lying head off centre behind him, x W
+FLOOR_TOP, FLOOR_FADE = 920, 60     # floor take: the floor's colour fades in under the head (its bottom at 950)
 BG_WIDE, BG_SINGLE = 1.06, {"med": 1.25, "close": 1.3, "floor": 1.5}  # background zooms: sharp wides, soft singles
 BG_SIDE, PARALLAX = 0.3 * W, 0.3    # a single's background centred on his side of the room; its share of his zoom
 SNAP_S, SNAP_AFTER = 4 / FPS, {"walk_in": 0.8, "jump": 0.6, "fall": 0.5}  # a snap's length; it waits for the move
 PUSH_RATE, PUSH_MAX, PUSH_AFTER, HOOK_PUSH = 0.035, 1.10, 2.4, 0.10
 TILT, MAX_TILTS, SHAKE_PX, SHAKE_S, FALL_LAND = 5, 2, 22, 0.3, 0.5
-LEAD, MIN_CUT, FLOOR_AT, MIN_TAKE, HOOK_MIN = 0.25, 0.6, 0.7, 0.5, 1.7  # J-cut lead; takes' times, all seconds
+# J-cut lead; takes' times (the floor take lands with the body), and a wide held longer than SPLIT cuts to his face
+LEAD, MIN_CUT, FLOOR_AT, MIN_TAKE, HOOK_MIN, SPLIT = 0.25, 0.6, FALL_LAND, 0.5, 1.7, 3.0
 MOVING = {"walk_in", "walk_out", "fall", "jump", "sneak"}  # whole-body actions: a two-shot
 STILL = MOVING - {"sneak"}          # a two-shot that holds still while the body moves
 CHEST = {"shrug", "cross_arms", "laugh", "wave"}  # arms at the chest: a medium
@@ -130,9 +134,9 @@ def screen_side(sides: dict[str, int], who: str, partner: str | None) -> int:
 
 def shot_plan(skit: dict, shown: frozenset = frozenset()) -> list[dict]:
     """Per line, by code alone: an insert of the prop it shows when that prop has an image (named in shown); a two-shot
-    for whole-body actions, a point at someone or the reveal; else a close-up for a face beat, a medium for the rest,
-    varied so a cut never jumps on one face, with a wide to establish and after three singles. Then its move (snap,
-    push, the hook's push-in), Dutch tilt and shakes."""
+    for whole-body actions, a point at someone the line talks to or the reveal; else a close-up for a face beat, a
+    medium for the rest, varied so a cut never jumps on one face, with a wide to establish and after three singles. Then
+    its move (snap, push, the hook's push-in), Dutch tilt and shakes."""
     lines, here, sides, plan, tilts = skit["lines"], present(skit), home_sides(skit), [], 0
     for n, ln in enumerate(lines):
         who, do, face, reveal = ln["who"], ln["do"], ln["face"], ln.get("reveal", False)
@@ -140,26 +144,31 @@ def shot_plan(skit: dict, shown: frozenset = frozenset()) -> list[dict]:
         partner = next((l["who"] for l in lines[:n][::-1] + lines[n + 1:] if l["who"] != who
                         and l["who"] in here[n] and l.get("where") == ln.get("where")), None)
         prop = ln.get("show", "")
+        # a point at someone the line talks to; at a thing it names, it aims off into the room, never at a roommate
+        wide = partner if do != "point" or partner and re.search(
+            rf"\b(?:you(?:r|rs|rself|'re)?|{re.escape(partner)})\b", ln.get("say", ""), re.IGNORECASE) else None
         if prop in shown and (reveal or not prev or prev["prop"] != prop):
             kind = "insert"
-        elif do in MOVING or do in ("pull", "push") or (partner and (do == "point" or reveal)):
+        elif do in MOVING or do in ("pull", "push") or (partner and reveal) or (do == "point" and wide):
             kind = "two"
         elif reveal:
             kind = "close" if do in SNAP_OK else "med"
         else:
             kind = "close" if do in CLOSE_OK and (do in FACE_BEATS or face != "neutral") else "med"
-            if partner and n and (n == 1 or ln.get("where") != lines[n - 1].get("where")):
+            if wide and n and (n == 1 or ln.get("where") != lines[n - 1].get("where")):
                 kind = "two"                                                     # establishing
             elif prev and prev["who"] == who and prev["kind"] == "insert":
                 kind = "close" if do in CLOSE_OK else "med"                      # the prop, then his face
             elif prev and prev["who"] == who and prev["kind"] == kind:           # jump cut: change size
-                kind = "med" if kind == "close" else "close" if do in CLOSE_OK else "two" if partner else "med"
-            if partner and kind != "two" and len(plan) >= 3 and all(p["kind"] in ("close", "med") for p in plan[-3:]):
+                kind = "med" if kind == "close" else "close" if do in CLOSE_OK else "two" if wide else "med"
+            if wide and kind != "two" and len(plan) >= 3 and all(
+                    p["kind"] in ("close", "med") or (p["kind"] == "insert" and not p["with"]) for p in plan[-3:]):
                 kind = "two"                                                     # a wide after three singles
-            if n and lines[n - 1].get("reveal") and prev["reactor"] == who and kind == "close":
-                kind = "med"
-        reactor = ((lines[0]["who"] if lines[0]["who"] != who and lines[0]["who"] in here[n] else partner)
-                   if reveal else None)
+            if n and lines[n - 1].get("reveal") and prev["reactor"] == who:      # not his reaction's face again
+                kind = "two" if wide else "med"
+        first = lines[0]["who"]  # the victim reacts if he is in the reveal's room, else whoever is
+        reactor = ((first if first != who and first in here[n] and any(
+            l["who"] == first and l.get("where") == ln.get("where") for l in lines) else partner) if reveal else None)
         if reveal:
             move = "snap" if kind == "close" or (kind in ("two", "insert") and do != "walk_out") else ""
         elif n == 0:
@@ -172,37 +181,48 @@ def shot_plan(skit: dict, shown: frozenset = frozenset()) -> list[dict]:
         tilt = (kind in ("close", "med") and (n == 0 or do == "shake" or face == "scared") and tilts < MAX_TILTS
                 and not (prev and prev["tilt"]))
         tilts += tilt
-        plan.append({"kind": kind, "who": who, "side": screen_side(sides, who, partner), "partner": partner,
-                     "reactor": reactor, "with": partner if kind == "two" and do not in ("pull", "push") else None,
+        plan.append({"kind": kind, "who": who, "do": do, "side": screen_side(sides, who, partner), "partner": partner,
+                     "reactor": reactor,  # the partner stays in an insert, but the hook's victim is alone with it
+                     "with": partner if (kind == "two" or kind == "insert" and n) and do not in ("pull", "push")
+                     else None,
                      "prop": prop if kind == "insert" else None, "move": move, "snap_at": SNAP_AFTER.get(do, 0.0),
                      "tilt": tilt, "shake": [FALL_LAND] if do == "fall" else [0.0] if ln.get("sfx") in HITS else []})
     return plan
 
 
 def cuts(skit: dict, plan: list[dict], times: list[tuple[float, float]]) -> list[tuple[float, dict]]:
-    """The edit in time order, (start s, shot): each line's shot (a J-cut starts it LEAD early), a fall's floor take,
-    line 1's take on the victim, the reveal's reaction on the sting. shot["line"] is the line it acts."""
+    """The edit in time order, (start s, shot): each line's shot (a J-cut starts it LEAD early), a fall's floor take as
+    he lands, line 1's take on the victim, a long wide's cut to his face, the reveal's reaction on the sting.
+    shot["line"] is the line it acts."""
     lines, sides, out = skit["lines"], home_sides(skit), []
     for n, (ln, shot, (a, b)) in enumerate(zip(lines, plan, times)):
         start = a
         if (n and shot["kind"] == "close" and ln["do"] == "none" and ln["who"] != lines[n - 1]["who"]
-                and not lines[n - 1].get("reveal") and a - LEAD - out[-1][0] >= MIN_CUT):
+                and not ln.get("reveal") and not lines[n - 1].get("reveal") and a - LEAD - out[-1][0] >= MIN_CUT):
             start = a - LEAD
-        shot = {**shot, "line": n, "dur": b - a, "shake": [s + a - start for s in shot["shake"]]}
+        # a J-cut's snap and shakes still land on the voice
+        shot = {**shot, "line": n, "dur": b - a, "snap_at": shot["snap_at"] + (a - start),
+                "shake": [s + (a - start) for s in shot["shake"]]}
         if not shot["move"] and b - start >= PUSH_AFTER and not (shot["kind"] == "two" and ln["do"] in STILL):
             shot["move"] = "push"
-        shot["zmax"] = {"snap": ZOOM, "push": PUSH_MAX, "hook": 1 + HOOK_PUSH}.get(shot["move"], 1.0)
+        shot["zmax"] = ({"snap": ZOOM, "push": PUSH_MAX, "hook": 1 + HOOK_PUSH}.get(shot["move"], 1.0)
+                        * (INSERT_Z if shot["kind"] == "insert" else 1.0))
         out.append((start, shot))
         single = {**shot, "kind": "close", "with": None, "prop": None, "move": "", "snap_at": 0.0, "tilt": False,
                   "shake": [], "zmax": 1.0}
-        if ln["do"] == "fall" and b - a >= FLOOR_AT + MIN_TAKE:
-            out.append((a + FLOOR_AT, {**single, "floor": True}))
+        if ln["do"] == "fall" and b - a >= FLOOR_AT + MIN_TAKE:  # the landing's shake plays on his face
+            shot["shake"] = []
+            out.append((a + FLOOR_AT, {**single, "floor": True, "shake": [0.0]}))
         elif n == 0 and shot["kind"] == "insert" and ln["do"] in HOOK_TAKE and b - a >= HOOK_MIN:
             out.append((a + min(max(0.55 * (b - a), 1.0), b - a - 0.6),
                         {**single, "move": "snap" if ln["do"] in SNAP_OK | {"jump"} else "", "tilt": True}))
+        elif (shot["kind"] in ("two", "insert") and ln["do"] not in MOVING and not ln.get("reveal")
+              and b - start > SPLIT):  # no dead spot: halfway, his face (what his arms do aside, in a close)
+            out.append((start + (b - start) / 2, {**single, "kind": "close" if ln["face"] != "neutral" else "med",
+                                                  "do": ln["do"] if ln["do"] in CLOSE_OK else "none"}))
         if shot["reactor"]:
             r = shot["reactor"]
-            out.append((b, {**single, "who": r, "side": screen_side(sides, r, ln["who"]), "react": True,
+            out.append((b, {**single, "who": r, "do": "none", "side": screen_side(sides, r, ln["who"]), "react": True,
                             "face": "shocked" if r == lines[0]["who"] else "smug", "move": "snap", "shake": [0.0]}))
     return out
 
@@ -229,15 +249,16 @@ def camera(shot: dict, st: float) -> tuple[float, float, float, float, float]:
 
 
 def view(shot: dict, e: float, z: float, deg: float, dx: float, dy: float) -> tuple[cairo.Matrix, cairo.Matrix]:
-    """(stage, background) matrices: a two-shot/insert's stage zoomed z about its ZOOM_Y line with the background on
-    it at BG_WIDE (one transform: feet stay on the floor, hands on the prop); a single's frame tilted about the centre,
-    its soft background zoomed about the speaker's side (the centre when tilted, the bottom on a floor take)."""
+    """(stage, background) matrices: a two-shot/insert's stage zoomed z (an insert's INSERT_Z more) about the ZOOM_Y
+    line with the background on it at BG_WIDE (one transform: feet stay on the floor, hands on the prop); a single's
+    frame tilted about the centre, its soft background zoomed about the speaker's side (the centre when tilted, near the
+    bottom on a floor take, shake room under it)."""
     m = cairo.Matrix()
     if shot["kind"] in ("two", "insert"):
-        ay = ZOOM_Y[shot["kind"]]
-        m.translate(W / 2 + dx, ay + dy)
+        z *= INSERT_Z if shot["kind"] == "insert" else 1.0
+        m.translate(W / 2 + dx, ZOOM_Y + dy)
         m.scale(z, z)
-        m.translate(-W / 2, -ay)
+        m.translate(-W / 2, -ZOOM_Y)
         bz, at = BG_WIDE, (W / 2, H / 2)
     else:
         m.translate(W / 2 + dx, H / 2 + dy)
@@ -246,7 +267,7 @@ def view(shot: dict, e: float, z: float, deg: float, dx: float, dy: float) -> tu
         base = SIZES[shot["kind"]][0]
         zoom, floor = (base + (SIZES["snap"][0] - base) * e) * z, shot.get("floor")
         bz = BG_SINGLE["floor" if floor else shot["kind"]] * (1 + PARALLAX * (zoom / base - 1))
-        at = (W / 2 if deg else W / 2 + shot["side"] * BG_SIDE, H if floor else 0.45 * H)
+        at = (W / 2 if deg else W / 2 + shot["side"] * BG_SIDE, H - 2 * SHAKE_PX if floor else 0.45 * H)
     b = cairo.Matrix(*m)
     b.translate(*at)
     b.scale(bz, bz)
@@ -258,6 +279,7 @@ def place(shot: dict, e: float, z: float) -> tuple[float, float, float, int]:
     """A single's speaker: (x, feet y, height, facing), his head at the size's spot; lying on a floor take."""
     zoom, hy, look = (u + (v - u) * e for u, v in zip(SIZES[shot["kind"]], SIZES["snap"]))
     tall, facing = TWO_TALL * zoom * z, -shot["side"]
+    look = min(look, SHAKE_LOOK) if shot.get("do") == "shake" else look  # room for the tremble marks either side
     if shot.get("floor"):
         hx = W / 2 - facing * FLOOR_X * W
         return hx + facing * HEAD * tall, hy + R * tall, tall, facing
@@ -278,33 +300,31 @@ def reach(who: stickman.Character, action: str) -> tuple[float, float]:
 
 
 def _blocking(shot: dict, do: str, side: int, lt: float, seconds: float, me, you=None):
-    """A whole-body shot's (speaker's x, his facing, partner's x, feet y, height). Each stands on his side facing the
-    centre, where the partner or the prop is; by what each reaches, both stay in frame through the shot's most zoom
-    (zmax: a snap, a push) and apart, an insert's speaker off the prop; whoever doesn't fit is drawn smaller."""
-    insert = shot["kind"] == "insert"
+    """A whole-body shot's (speaker's x, his facing, partner's x, feet y, height), a two-shot's or an insert's alike.
+    Each stands on his side facing the centre, where the partner or the prop is; by what each reaches, both stay in
+    frame through the shot's most zoom (zmax: an insert's cut-in, a snap, a push) and apart; whoever doesn't fit is drawn
+    smaller, further back: his shoulders stay on the ZOOM_Y line, so his arms and face stay clear of the caption."""
     half = (W / 2 - MARGIN) / shot.get("zmax", 1.0)
     (f, b), (pf, pb) = reach(me, "none" if do == "fall" else do), reach(you, "none") if you else (0.0, 0.0)
-    if do == "fall":  # lying down he is a whole height long: he falls backward, his feet sliding to end centred on the
-        # floor, the partner clear of them
-        start = W / 2 + side * min(INSERT_X, half - b * FALL_TALL) if insert else W / 2
-        x = start + (W / 2 - side * FALL_TALL / 2 - start) * min(lt / 0.5, 1) ** 2
-        return x, -side, W / 2 - side * min(0.38 * W, half - pb * FALL_TALL), TWO_FEET, FALL_TALL
-    if insert:  # the prop stands in the middle
-        tall = min(TWO_TALL, (half - CLEAR) / (f + b))
-        d_me, d_you = max(f * tall + CLEAR, min(INSERT_X, half - b * tall)), 0.0
-    else:
-        tall = min(TWO_TALL, (2 * half - CLEAR) / (f + b + pf + pb))
-        d_me, d_you = min(TWO_X, half - b * tall), min(TWO_X, half - pb * tall)
-        short = (f + pf) * tall + CLEAR - d_me - d_you
-        if short > 0:  # too close: the partner steps back as far as the frame lets him, then the speaker
-            step = min(short, half - pb * tall - d_you)
-            d_me, d_you = d_me + short - step, d_you + step
+    if do == "fall":  # from the middle, his raised hands on whatever stopped him, he falls backward, a whole height
+        # long lying down: his feet slide to end centred on the floor, the partner clear of them
+        tall = min(FALL_TALL, 2 * half / 1.1)
+        x = W / 2 - side * tall / 2 * min(lt / 0.5, 1) ** 2
+        return x, -side, W / 2 - side * min(0.38 * W, half - pb * tall), TWO_FEET, tall
+    tall = min(TWO_TALL, (2 * half - CLEAR) / (f + b + pf + pb))
+    d_me, d_you = min(TWO_X, half - b * tall), min(TWO_X, half - pb * tall)
+    short = (f + pf) * tall + CLEAR - d_me - d_you
+    if short > 0:  # too close: the partner steps back as far as the frame lets him, then the speaker
+        step = min(short, half - pb * tall - d_you)
+        d_me, d_you = d_me + short - step, d_you + step
     x, face = W / 2 + side * d_me, -side
     if do == "walk_in":  # in from his own edge
         x += side * (1 - min(lt / 0.8, 1)) * 0.6 * W
     elif do == "walk_out":  # turns and leaves by it
         x, face = x + side * min(lt / max(seconds, 0.1), 1) * 0.7 * W, side
-    return x, face, W / 2 - side * d_you, INSERT_ARMS - SHOULDER * tall if insert else TWO_FEET, tall
+    elif do == "sneak":  # creeps in on the partner (or the prop) from further out, onto his mark
+        x += side * (1 - min(lt / max(seconds, 0.1), 1)) * min(0.08 * W, max(half - b * tall - d_me, 0.0))
+    return x, face, W / 2 - side * d_you, ZOOM_Y - SHOULDER * tall, tall
 
 
 def caption_font(ctx, size: float) -> None:
@@ -384,6 +404,20 @@ def _cover(path: Path | None, soft: bool = False) -> cairo.ImageSurface:
     return s
 
 
+def _floor_rgb(cover: cairo.ImageSurface) -> tuple[float, float, float]:
+    """The floor's colour: the median of the picture's bottom 5% (carpet between a chair's legs, not the legs)."""
+    px = np.frombuffer(cover.get_data(), np.uint8).reshape(H, cover.get_stride())[-H // 20:, :W * 4].reshape(-1, 4)
+    b, g, r = np.median(px[:, :3], axis=0) / 255
+    return r, g, b
+
+
+def capitalized(text: str, cast) -> str:
+    """text with each cast name spelled as the cast spells it: "mia pranks you" is "Mia pranks you"."""
+    for name in cast:
+        text = re.sub(rf"\b{re.escape(name)}\b", lambda _: name, text, flags=re.IGNORECASE)
+    return text
+
+
 def _blinks(name: str, total: float) -> list[float]:
     """Blink start times, every 2 to 5 s, the same on every render."""
     rng, t, out = random.Random(zlib.crc32(name.encode())), 0.0, []
@@ -416,7 +450,8 @@ def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[s
     edit = cuts(skit, shot_plan(skit, frozenset(prop_images)), times)
     starts = [s0 for s0, _ in edit]
     total = times[-1][1]
-    covers = {}
+    covers, floors = {}, {}
+    says = [capitalized(ln["say"], cast) for ln in lines]
     blinks = {name: _blinks(name, total) for name in cast}
     last_face = {}
     s = cairo.ImageSurface(cairo.FORMAT_RGB24, W, H)
@@ -444,10 +479,19 @@ def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[s
         ctx.set_matrix(stage)
         blink = lambda who: any(0 <= t - s0 < 3 / FPS for s0 in blinks.get(who, ()))
         who, side = shot["who"], shot["side"]
+        if shot.get("floor"):  # floor under the fallen face, whatever furniture stands at the picture's bottom
+            if path not in floors:
+                floors[path] = _floor_rgb(covers[path, single])
+            ctx.rectangle(-SHAKE_PX, FLOOR_TOP, W + 2 * SHAKE_PX, H - FLOOR_TOP + SHAKE_PX)
+            g = cairo.LinearGradient(0, FLOOR_TOP, 0, FLOOR_TOP + FLOOR_FADE)
+            g.add_color_stop_rgba(0, *floors[path], 0)
+            g.add_color_stop_rgba(1, *floors[path], 1)
+            ctx.set_source(g)
+            ctx.fill()
         if single:  # looking across the room, from his side of the frame
             x, feet, tall, facing = place(shot, e, z)
             pose = (Pose(shot["face"], "none", st, 0, blink(who), facing) if shot.get("react") else
-                    Pose(ln["face"], ln["do"], lt, mouth, blink(who), facing))
+                    Pose(ln["face"], shot["do"], lt, mouth, blink(who), facing))
             draw_character(ctx, cast[who][0], pose, x, feet, tall)
         else:
             partner = shot["with"]
@@ -456,11 +500,12 @@ def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[s
             if partner:  # he faces the speaker from the other side
                 draw_character(ctx, cast[partner][0], Pose(last_face.get(partner, "neutral"), "none", lt, 0,
                                                             blink(partner), side), x_you, feet, tall)
-            do = "none" if ln["do"] == "walk_in" and lt >= SNAP_AFTER["walk_in"] else ln["do"]  # in: he stops walking
-            draw_character(ctx, cast[who][0], Pose(ln["face"], do, lt, mouth, blink(who), face), x_me, feet, tall)
+            arrive = SNAP_AFTER["walk_in"]  # in: he stops walking, on a stride he ends with his feet together
+            do = "none" if ln["do"] == "walk_in" and lt >= arrive else ln["do"]
+            draw_character(ctx, cast[who][0], Pose(ln["face"], do, lt / arrive if do == "walk_in" else lt, mouth,
+                                                    blink(who), face), x_me, feet, tall)
         ctx.identity_matrix()
-        _caption(ctx, lines[n]["say"], REVEAL_SIZE if lines[n].get("reveal") else CAPTION_SIZE,
-                 cast[lines[n]["who"]][0].color)
+        _caption(ctx, says[n], REVEAL_SIZE if lines[n].get("reveal") else CAPTION_SIZE, cast[lines[n]["who"]][0].color)
         s.flush()
         yield bytes(s.get_data())
 

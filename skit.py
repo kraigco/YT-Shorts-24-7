@@ -199,11 +199,12 @@ def _tidy(say: str) -> str:
     return re.sub(r"^\W*[a-z]", lambda m: m.group().upper(), re.sub(r"\bi\b", "I", say.strip()))
 
 
-def _named(say: str, props: dict, secret: set, names: set) -> str:
-    """The first prop, secrets aside, a word of whose name the line says (3+ letters, no filler or cast name)."""
+def _named(say: str, props, secret: set, names: set) -> str:
+    """The first prop, secrets aside, a word of whose name the line says: a whole word of 4+ letters, plural or not, no
+    filler or cast name (so "soda can" is never "can't" and "desk fan" never "fantastic")."""
     for prop in props:
-        words = [w for w in re.findall(r"[a-z]{3,}", prop.lower()) if w not in FILLER and w not in names]
-        if prop not in secret and any(re.search(rf"\b{w}", say, re.IGNORECASE) for w in words):
+        words = [w for w in re.findall(r"[a-z]{4,}", prop.lower()) if w not in FILLER and w not in names]
+        if prop not in secret and any(re.search(rf"\b{w}(?:e?s)?\b", say, re.IGNORECASE) for w in words):
             return prop
     return ""
 
@@ -236,11 +237,12 @@ def parse_skit(raw: str, cast: dict) -> dict:
                       "show": _pick(line.get("show"), props, ""), "reveal": line.get("reveal") is True})
     at = next((i for i, l in enumerate(lines) if l["reveal"]), len(lines))
     key = [w for w in re.findall(r"[a-z]{3,}", str(data.get("reveal_key", "")).lower()) if w not in FILLER]
-    secret = {lines[at]["show"]} if at < len(lines) else set()
-    secret |= {p for p in props if any(re.search(rf"\b{k}", p, re.IGNORECASE) for k in key)}
+    twist = [p for p in props if any(re.search(rf"\b{k}", p, re.IGNORECASE) for k in key)]
+    secret = set(twist) | ({lines[at]["show"]} if at < len(lines) else set())
     names = {w for name in cast for w in re.findall(r"[a-z]{3,}", name.lower())}
-    for i, l in enumerate(lines):  # a thing a line names is shown even when Gemini left "show" empty
-        l["show"] = l["show"] or _named(l["say"], props, secret if i < at else set(), names)
+    for i, l in enumerate(lines):  # a thing a line names is shown even when Gemini left "show" empty; the reveal only
+        # ever shows the twist, else nothing, so the props check still flags it
+        l["show"] = l["show"] or _named(l["say"], twist if i == at else props, secret if i < at else set(), names)
     for k in ("description", "thumb", "reveal_key"):
         data[k] = data[k].strip() if isinstance(data.get(k), str) else ""
     tags = data.get("tags")
