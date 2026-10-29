@@ -1,7 +1,9 @@
 """Channel analytics for the dashboard, kept simple: each recent Short's views and likes from YouTube's public RSS
 feed (no key, no sign-in), and Gemini's tips and next topics drawn from them.
 
-The feed lists the latest 15 uploads. A channel with no public video yet answers 404 or 500: read as no videos.
+The feed lists the latest 15 uploads. A channel with no public video yet answers 404 or 500: read as no videos. Some
+days the feed answers 404 to every try even with Shorts up; then the channel's /shorts page and each Short's watch page
+give the same numbers.
 """
 import json
 import os
@@ -58,6 +60,8 @@ def _fetch(channel: str, cached_only: bool = False) -> bytes | None:
                 continue
         if body:
             break
+    if body is None:
+        body = _scrape_feed(channel)
     if body is None and hit and hit[1]:  # all failed: keep the last good numbers, try again in a minute
         _feed[channel] = (time.time() - CACHE_SECONDS + 60, hit[1])
         return hit[1]
@@ -65,6 +69,47 @@ def _fetch(channel: str, cached_only: bool = False) -> bytes | None:
     if body:
         _record(body)
     return body
+
+
+WATCH = "https://www.youtube.com/watch?v={}"
+SHORTS_PAGE = "https://www.youtube.com/channel/{}/shorts"
+BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36",
+           "Accept-Language": "en-US,en;q=0.9"}
+
+
+def _page(url: str) -> str:
+    with urllib.request.urlopen(urllib.request.Request(url, headers=BROWSER), timeout=20) as resp:
+        return resp.read().decode("utf-8", "replace")
+
+
+def _scrape_feed(channel: str) -> bytes | None:
+    """The channel's Shorts as a feed body, built from its /shorts page and each Short's watch page (title, views,
+    likes, published, description), for the days the real feed answers 404 to everything. The same shape as the
+    feed, so _parse, _record and the cache need no changes. None when the channel page is unreachable.
+    ponytail: one page per Short (the /shorts page lists about 15), at most every 30 minutes like the feed."""
+    try:
+        page = _page(SHORTS_PAGE.format(channel))
+    except OSError:
+        return None
+    feed = ET.Element(f"{{{NS['a']}}}feed")
+    for vid in dict.fromkeys(re.findall(r'"videoId":"([A-Za-z0-9_-]{11})"', page)):
+        try:
+            html = _page(WATCH.format(vid))
+            d = json.loads(re.search(r'"videoDetails":(\{.*?\}),"playerConfig"', html).group(1))
+            published = re.search(r'"publishDate":"([^"]+)"', html).group(1)
+        except (OSError, AttributeError, ValueError):  # a private or changed page is skipped, not the channel
+            continue
+        likes = re.search(r'"likeCount":"(\d+)"', html)
+        e = ET.SubElement(feed, f"{{{NS['a']}}}entry")
+        ET.SubElement(e, f"{{{NS['yt']}}}videoId").text = vid
+        ET.SubElement(e, f"{{{NS['a']}}}title").text = d.get("title", "")
+        ET.SubElement(e, f"{{{NS['a']}}}published").text = published
+        group = ET.SubElement(e, f"{{{NS['media']}}}group")
+        ET.SubElement(group, f"{{{NS['media']}}}description").text = d.get("shortDescription", "")
+        community = ET.SubElement(group, f"{{{NS['media']}}}community")
+        ET.SubElement(community, f"{{{NS['media']}}}starRating", count=likes.group(1) if likes else "0")
+        ET.SubElement(community, f"{{{NS['media']}}}statistics", views=str(d.get("viewCount", 0)))
+    return ET.tostring(feed) if len(feed) else None
 
 
 def _record(body: bytes) -> None:

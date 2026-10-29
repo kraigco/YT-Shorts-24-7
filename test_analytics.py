@@ -63,7 +63,8 @@ def test_no_feed_means_no_videos():
     orig = os.environ.pop("YOUTUBE_CHANNEL_ID", None)
     try:
         assert analytics.videos("UCx", now=NOW) == [] and analytics.videos(now=NOW) == []
-        assert len(calls) == 2 * analytics.TRIES and calls[-1].endswith("playlist_id=UUSHx")  # then the Shorts one
+        assert len(calls) == 2 * analytics.TRIES + 1 and calls[-2].endswith("playlist_id=UUSHx")  # then the Shorts one
+        assert calls[-1].full_url.endswith("/channel/UCx/shorts")  # last, the channel page, which failed too
         # a feed that worked before and fails now keeps its last numbers instead of going blank
         analytics._feed["UCz"] = (0.0, FEED.encode())
         assert len(analytics.videos("UCz", now=NOW)) == 2
@@ -73,6 +74,37 @@ def test_no_feed_means_no_videos():
     finally:
         restore()
         if orig is not None: os.environ["YOUTUBE_CHANNEL_ID"] = orig
+
+
+def test_feed_down_reads_the_pages_instead():
+    # Some days the feed answers 404 to every try with Shorts up. Then the channel's /shorts page lists them and each
+    # watch page has the numbers, read into the feed's shape: the cache, the views log and the formats work the same.
+    pages = {"https://www.youtube.com/channel/UCx/shorts":
+                 '"videoId":"abc12345678" "videoId":"abc12345678" "videoId":"gone4567890"',
+             "https://www.youtube.com/watch?v=abc12345678":
+                 '{"videoDetails":{"videoId":"abc12345678","title":"Mothman: omen","shortDescription":'
+                 '"Point Pleasant.\\n\\nFormat: POV","viewCount":"755"},"playerConfig":{}} "likeCount":"24" '
+                 '"publishDate":"2026-10-26T18:27:34-07:00"',
+             "https://www.youtube.com/watch?v=gone4567890": "a private video: no details on its page"}
+    calls, restore = stub_feed(FEED)
+    def urlopen(url, timeout=None):
+        calls.append(url)
+        if isinstance(url, str):  # the feeds
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        return io.BytesIO(pages[url.full_url].encode())
+    analytics.urllib.request.urlopen = urlopen
+    try:
+        vids = analytics.videos("UCx", now=NOW)
+        n = len(calls)
+        assert analytics.videos("UCx", now=NOW) == vids and len(calls) == n  # cached like the feed
+        log = analytics.history()
+    finally:
+        restore()
+    assert [v["id"] for v in vids] == ["abc12345678"]  # the private one is skipped, not the channel
+    v = vids[0]
+    assert v["title"] == "Mothman: omen" and v["views"] == 755 and v["likes"] == 24 and v["format"] == "pov"
+    assert v["published"].tzinfo is not None and 1700 < v["per_day"] < 1750  # 755 views in about 10.5 hours
+    assert log["abc12345678"][0][1] == 755  # logged for the scorecards, like a feed fetch
 
 
 def test_each_fetch_logs_views_and_curves_read_them():
