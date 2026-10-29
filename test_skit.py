@@ -10,18 +10,23 @@ CAST = skit.load_cast(ROOT / "channels" / "skits" / "cast.json")
 
 def good() -> tuple[dict, list[float]]:
     """A 14-line skit that passes every check, with per-line seconds totalling 40 s: each line plus its gap is 2.87 s,
-    every line has a new speaker, and the reveal (line 12) starts at 79%."""
+    every line has a new speaker, and the reveal (line 12) starts at 79%. Line 1 shows the hook sight, the reveal
+    the twist."""
     says = ["Why is the fridge SCREAMING?", "No idea. Maybe it's hungry.", "Fridges don't get hungry, Jake.",
             "This one does. Open it.", "Okay. Opening it.", "It's screaming LOUDER!", "Say something nice to it.",
-            "Nice fridge. Good fridge.", "Now it's crying.", "Jake. What did you do?", "Nothing! I swear!",
+            "Nice fridge. Good fridge.", "Now it's crying.", "Ben. What did you do?", "Nothing! I swear!",
             "Relax. I swapped your ringtone.", "Wait. I'm the fridge?", "Subscribe, or Mia pranks YOU next!"]
     faces = ["shocked", "smug", "angry", "laughing", "scared", "shocked", "smug", "scared", "shocked", "angry",
              "scared", "smug", "shocked", "laughing"]
     lines = [{"who": "Jake" if i % 2 else "Ben", "say": s, "face": f, "tone": "normal", "do": "none", "sfx": "",
-              "where": "kitchen", "reveal": i == 11} for i, (s, f) in enumerate(zip(says, faces))]
+              "where": "kitchen", "show": "", "reveal": i == 11} for i, (s, f) in enumerate(zip(says, faces))]
     lines[11]["who"] = "Mia"
+    lines[0]["show"], lines[11]["show"] = "glowing fridge", "swapped ringtone"
     sk = {"title": "The fridge that screamed", "description": "", "tags": [], "thumb": "Why Is It Screaming",
-          "locations": {"kitchen": "small kitchen"}, "reveal_key": "swapped ringtone", "lines": lines}
+          "locations": {"kitchen": "small kitchen"},
+          "props": {"glowing fridge": "close-up of a closed white fridge, a faint glow along its door seal",
+                    "swapped ringtone": "close-up of a phone on a kitchen counter, its screen lit"},
+          "reveal_key": "swapped ringtone", "lines": lines}
     return sk, [(40 - 13 * skit.GAP) / 14] * 14
 
 
@@ -37,12 +42,13 @@ def test_parse_fills_defaults():
 ```"""
     sk = skit.parse_skit(raw, CAST)
     assert sk["lines"][0] == {"who": "Jake", "say": "Hi.", "face": "neutral", "tone": "normal", "do": "none",
-                              "sfx": "", "where": "kitchen", "reveal": False}
+                              "sfx": "", "where": "kitchen", "show": "", "reveal": False}
     assert sk["lines"][1] == {"who": "Mia", "say": "Bye.", "face": "smug", "tone": "normal", "do": "point",
-                              "sfx": "bonk", "where": "hall", "reveal": True}
+                              "sfx": "bonk", "where": "hall", "show": "", "reveal": True}
     assert sk["title"] == "T" and sk["description"] == "" and sk["tags"] == [] and sk["thumb"] == ""
     bare = skit.parse_skit('{"title": "T", "lines": [{"who": "Ben", "say": "Hm."}]}', CAST)  # no locations at all
     assert bare["locations"] == {} and bare["lines"][0]["where"] == "" and bare["reveal_key"] == ""
+    assert bare["props"] == {} and bare["lines"][0]["show"] == ""
     for broken in ('{"title": "T", "lines": []}', '{"lines": [{"who": "Ben", "say": "Hm."}]}', "[]", "not json",
                    '{"title": "T", "lines": [{"who": "Ben", "say": " "}]}'):
         try:
@@ -64,9 +70,9 @@ def test_parse_rejects_unknown_speaker():
 def test_checks_pass_on_a_good_skit():
     sk, seconds = good()
     checks = skit.skit_checks(sk, seconds)
-    assert len(checks) == 5 and all(ok for ok, _ in checks), checks
+    assert len(checks) == 7 and all(ok for ok, _ in checks), checks
     assert skit.estimate_seconds("Hi.") == 0.8 and skit.estimate_seconds(" ".join(["w"] * 13)) == 5.0
-    assert len(skit.skit_checks(sk)) == 5  # estimated seconds when none are given
+    assert len(skit.skit_checks(sk)) == 7  # estimated seconds when none are given
 
 
 def test_each_check_fails_on_its_break():
@@ -77,8 +83,8 @@ def test_each_check_fails_on_its_break():
     sk["lines"][0]["face"] = "neutral"
     assert failing(sk, seconds) == [1]
     sk, seconds = good()
-    sk["lines"][11]["reveal"], sk["lines"][7]["reveal"] = False, True  # starts at 50%
-    assert failing(sk, seconds) == [2]
+    sk["lines"][11]["reveal"], sk["lines"][7]["reveal"] = False, True  # starts at 50%, and shows nothing
+    assert failing(sk, seconds) == [2, 6]
     sk, seconds = good()
     sk["lines"][0]["say"] = "Why is my RINGTONE screaming?"  # gives the reveal away
     assert failing(sk, seconds) == [2]
@@ -99,6 +105,78 @@ def test_each_check_fails_on_its_break():
     sk, seconds = good()
     assert failing(sk, [(25 - 13 * skit.GAP) / 14] * 14) == [5]
     assert failing(sk, [4.3] * 14) == [4, 5]  # 62 s
+
+
+def test_cold_open_shows_the_hook_sight():
+    sk, seconds = good()
+    assert skit.skit_checks(sk, seconds)[0][1] == "Cold open: 5 words, shocked face, shows “glowing fridge”"
+    sk["lines"][0]["show"] = ""
+    assert failing(sk, seconds) == [1]
+    assert skit.skit_checks(sk, seconds)[0][1] == ("Cold open: line 1 shows nothing; show the strange sight it is "
+                                                   "shocked about (a prop), without the twist")
+    sk, seconds = good()
+    sk["props"]["glowing fridge"] += ", a phone ringtone playing inside"  # the picture's prompt gives it away
+    assert failing(sk, seconds) == [1]
+    assert skit.skit_checks(sk, seconds)[0][1] == ("Cold open: line 1's picture gives the twist away (“ringtone”); "
+                                                   "show the mystery, not the cause")
+    sk, seconds = good()
+    sk["lines"][0]["show"] = "swapped ringtone"  # so does the twist's own prop, by name
+    assert failing(sk, seconds) == [1]
+    assert "(“swapped”)" in skit.skit_checks(sk, seconds)[0][1]
+
+
+def test_props_shown_check():
+    sk, seconds = good()
+    assert skit.skit_checks(sk, seconds)[5] == (True, "Shows the prank: 2 of 14 lines show its props, the reveal "
+                                                      "included")
+    sk["lines"][11]["show"] = ""
+    assert failing(sk, seconds) == [6]
+    assert skit.skit_checks(sk, seconds)[5][1] == ("Props: the reveal shows nothing; add the twist as a prop and show "
+                                                   "it on the reveal line, and show each thing a line names")
+    sk["lines"][0]["show"] = ""
+    assert failing(sk, seconds) == [1, 6] and "no line shows the prank" in skit.skit_checks(sk, seconds)[5][1]
+    sk, seconds = good()
+    del sk["props"]
+    for l in sk["lines"]:
+        del l["show"]
+    assert failing(sk, seconds) == [1, 6]  # a skit saved before props
+
+
+def test_no_one_says_their_own_name():
+    sk, seconds = good()
+    assert skit.skit_checks(sk, seconds)[6] == (True, "No one says their own name")
+    sk["lines"][0]["say"] = "Ben, why is the floor crunching?"
+    assert failing(sk, seconds) == [7]
+    assert skit.skit_checks(sk, seconds)[6][1] == ("Line 1: Ben says their own name; give the line to someone else or "
+                                                   "drop the name")
+    sk["lines"][0]["say"] = "Why is ben's bench crunching?"  # any case; "bench" alone is no name
+    assert failing(sk, seconds) == [7]
+    sk["lines"][0]["say"] = "Why is the bench crunching?"
+    assert failing(sk, seconds) == []
+    sk["lines"][3].update(who="Mr. Grumble", say="Grumble says open it.")
+    assert failing(sk, seconds) == [7] and skit.skit_checks(sk, seconds)[6][1].startswith("Line 4: Mr. Grumble says")
+    sk["lines"][3]["say"] = "Mr. Jake, open it."  # "Mr." is a title, not his name
+    assert failing(sk, seconds) == []
+
+
+def test_parse_keeps_props_and_show():
+    raw = json.dumps({"title": "T", "props": {"glued stapler": "a stapler", "wrap": 5, "c": "x", "d": "y"},
+                      "lines": [{"who": "Ben", "say": "a", "show": "glued stapler"}, {"who": "Ben", "say": "b",
+                                "show": "d"}, {"who": "Ben", "say": "c", "show": 3}, {"who": "Ben", "say": "d"}]})
+    sk = skit.parse_skit(raw, CAST)
+    assert sk["props"] == {"glued stapler": "a stapler", "wrap": "5", "c": "x"}  # 3 at most
+    assert [l["show"] for l in sk["lines"]] == ["glued stapler", "", "", ""]
+    raw = json.dumps({"title": "T", "props": ["glued stapler"], "lines": [{"who": "Ben", "say": "a"}]})
+    assert skit.parse_skit(raw, CAST)["props"] == {}
+
+
+def test_parse_tidies_say():
+    says = ["i taped bubble wrap under it.", "wait, i'm the fridge? i'll, i've, i'd...", "...okay, my iPhone's fine",
+            "OK, it's the wifi", "3 hours, i think"]
+    raw = json.dumps({"title": "T", "lines": [{"who": "Ben", "say": s} for s in says]})
+    assert [l["say"] for l in skit.parse_skit(raw, CAST)["lines"]] == [
+        "I taped bubble wrap under it.", "Wait, I'm the fridge? I'll, I've, I'd...", "...Okay, my iPhone's fine",
+        "OK, it's the wifi", "3 hours, I think"]
 
 
 def test_write_skit_uses_gemini():
@@ -132,7 +210,9 @@ def test_test_scene_loads():
     assert len(sk["lines"]) == 6 and list(sk["locations"]) == ["kitchen"] and sk["reveal_key"] == "ringtone"
     assert [l["reveal"] for l in sk["lines"]] == [False] * 4 + [True, False]
     assert sk["lines"][0]["sfx"] == "sting" and sk["lines"][4]["sfx"] == "boing"
-    assert skit.skit_checks(sk)[0][0]  # its cold open passes
+    checks = skit.skit_checks(sk)  # saved before props: line 1 shows nothing, so the cold open and props fail
+    assert sk["props"] == {} and not checks[0][0] and "shows nothing" in checks[0][1] and not checks[5][0]
+    assert checks[6][0]  # and no one says their own name
 
 
 def test_parse_keeps_known_tones():
@@ -147,6 +227,14 @@ def test_prompt_asks_for_tone_and_no_capitals():
     prompt = skit._prompt("a prank", CAST, "")
     assert '"tone"' in prompt and all(t in prompt for t in skit.TONES)
     assert "capital" in prompt and "SCREAMING" not in prompt and "YOU" not in prompt  # the voice spells caps out
+
+
+def test_prompt_asks_for_props_and_acted_lines():
+    prompt = skit._prompt("a prank", CAST, "")
+    assert '"props": {"name": "prompt"}' in prompt and '"show": ""' in prompt and "insert" in prompt
+    assert "hook sight" in prompt and "own name" in prompt
+    assert all(d in prompt for d in ("laugh when cracking up", "think when scheming", "cross_arms when unimpressed",
+                                     "sneak when creeping", "pull when tugging", "push when pushing", "wave to greet"))
 
 
 def test_suggest_skit_topics():
