@@ -195,7 +195,8 @@ def advance(job: Path) -> None:
                     return
             elif action == "make_scenes":
                 say("Splitting the script into scenes with Gemini…")
-                _save_scenes(job, p.split_scenes((job / "script.txt").read_text(encoding="utf-8"), p.job_source(job)))
+                _save_scenes(job, p.split_scenes((job / "script.txt").read_text(encoding="utf-8"), p.job_source(job),
+                                                 p.searched_phrases(p.story_name(job))))
                 start(_narrate_early, job)  # TTS (~45 s CPU) runs while the images generate
                 say(f"{len(p._scenes(job)['scenes'])} scenes ready")
             elif action == "make_images":

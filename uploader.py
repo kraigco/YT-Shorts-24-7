@@ -57,7 +57,8 @@ def upload(job: Path, on_step=None) -> str:
         data = skit.load(job)
         tags, category = data.get("tags", []), COMEDY
     else:
-        tags, category = p._scenes(job)["hashtags"], CATEGORY
+        data = p._scenes(job)
+        tags, category = data["hashtags"] + data.get("searched", []), CATEGORY  # + what people type in YouTube search
     title = p.posted_title(job)  # with #shorts and the niche's hashtags
     clean = lambda text: re.sub("[<>]", "", text)  # YouTube rejects angle brackets in titles and descriptions
     body = {"snippet": {"title": clean(title)[:100], "description": clean(p.caption(job))[:5000],  # skit's own

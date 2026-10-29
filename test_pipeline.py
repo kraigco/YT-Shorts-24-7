@@ -5,9 +5,9 @@ from pathlib import Path
 from pipeline import *
 import pipeline as _p
 
-# Suggest's YouTube and Google Trends lookups go to the internet; off for every test but their own.
-REAL_SHORTS_VIEWS, REAL_TRENDING = _p.shorts_views, _p.trending_searches
-_p.shorts_views, _p.trending_searches = (lambda names: {}), (lambda: [])
+# The YouTube and Google Trends lookups go to the internet; off for every test but their own.
+REAL_SHORTS_VIEWS, REAL_TRENDING, REAL_SEARCHED = _p.shorts_views, _p.trending_searches, _p.searched_phrases
+_p.shorts_views, _p.trending_searches, _p.searched_phrases = (lambda names: {}), (lambda: []), (lambda name: [])
 
 
 def test_slugify():
@@ -589,6 +589,51 @@ def test_long_seo_description():
         assert "Wikipedia" not in prompts[0] and prompts[1].endswith("\nMothman was reported in Point Pleasant.")
         assert "state as fact only what it gives" in prompts[1]
         assert caption(job).startswith("Mothman, West Virginia: a long story.\n\nMore.\n\n#a #b")
+
+
+def test_searched_phrases_reach_title_caption_and_tags():
+    import tempfile, pipeline
+    class Resp(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+    seen = []
+    def fake(req, timeout=None):
+        seen.append(req.full_url)
+        return Resp(json.dumps(["Mothman", ["mothman", "mothman sightings", "mothman fallout 76"], [], {}]).encode())
+    orig = pipeline.urllib.request.urlopen
+    pipeline.urllib.request.urlopen = fake
+    try:
+        # YouTube's autocomplete for the name, most searched first, without the bare name itself or a game's
+        assert REAL_SEARCHED("Mothman ") == ["mothman sightings"]
+        pipeline.urllib.request.urlopen = lambda req, timeout=None: (_ for _ in ()).throw(OSError("offline"))
+        assert REAL_SEARCHED("Mothman") == []
+    finally:
+        pipeline.urllib.request.urlopen = orig
+    assert "ds=yt" in seen[0] and "q=Mothman&" in seen[0] + "&"
+    script = "The Mothman was seen in 1966. It had red eyes. Nobody knows. Subscribe."
+    reply = {**GOOD, "scenes": [{"narration": s, "image_prompt": "p"} for s in split_sentences(script)],
+             "searched": ["mothman sightings", 5, " ", "x" * 61, "Mothman Movie", "mothman  true story"]}
+    prompts, orig = [], pipeline.gemini
+    pipeline.gemini = lambda prompt, json_mode=False: prompts.append(prompt) or json.dumps(reply)
+    try:
+        data = split_scenes(script, searched=["mothman sightings", "mothman fallout 76"])
+        assert data["searched"] == ["mothman sightings", "mothman true story"]  # tidy, on-story phrases: the tags
+        split_scenes(script)
+        assert "most searched first: mothman sightings; mothman fallout 76." in prompts[0]
+        assert "would mislead viewers" in prompts[0] and "most searched first" not in prompts[1]  # none: no note
+        with tempfile.TemporaryDirectory() as d:
+            job = Path(d)
+            (job / "topic.txt").write_text("Mothman: red eyes over Point Pleasant", encoding="utf-8")
+            (job / "script.txt").write_text(script, encoding="utf-8")
+            (job / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
+            pipeline.searched_phrases = lambda name: [f"{name.lower()} sightings"]
+            pipeline.gemini = lambda prompt, json_mode=False: prompts.append(prompt) or json.dumps(
+                {"description": "Mothman is a winged creature.", "searched": ["mothman sightings"]})
+            write_description(job)  # Rewrite description: searched by the story's name, before its colon
+            assert "first: mothman sightings." in prompts[-1] and "into the description" in prompts[-1]
+            assert json.loads((job / "scenes.json").read_text(encoding="utf-8"))["searched"] == ["mothman sightings"]
+    finally:
+        pipeline.gemini, pipeline.searched_phrases = orig, lambda name: []
 
 
 def test_music_credit_in_caption():

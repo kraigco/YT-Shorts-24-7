@@ -807,6 +807,7 @@ def parse_scenes(raw: str) -> dict:
     data["mood"] = mood if mood in MOODS else "mystery"
     data["thumbnail"] = " ".join(data["thumbnail"].split()) if isinstance(data.get("thumbnail"), str) else ""
     data["palette"] = " ".join(data["palette"].split())[:80] if isinstance(data.get("palette"), str) else ""
+    data["searched"] = _searched(data.get("searched"))
     plan_shots(scenes)
     return data
 
@@ -815,11 +816,14 @@ def narration_words(data: dict) -> list[str]:
     return re.findall(r"[a-z0-9']+", " ".join(s["narration"] for s in data["scenes"]).lower())
 
 
-def split_scenes(script: str, source: str = "") -> dict:
+def split_scenes(script: str, source: str = "", searched: list[str] = ()) -> dict:
     """Retries once if Gemini returns bad JSON or rewords the approved script (it is spoken as-is). source: the
-    story's article, which the title, caption, creature and image prompts then follow."""
+    story's article, which the title, caption, creature and image prompts then follow. searched: what people type
+    into YouTube search for the story (searched_phrases), worked into the title, caption and hashtags."""
     want = narration_words({"scenes": [{"narration": script}]})
     prompt = SCENES_PROMPT.format(script=script)
+    if searched:
+        prompt += SEARCHED_NOTE.format(phrases="; ".join(searched))
     if source.strip():
         prompt += ARTICLE_NOTE.format(also=SCENES_ALSO, source=source.strip())
     for attempt in (1, 2):
@@ -831,6 +835,50 @@ def split_scenes(script: str, source: str = "") -> dict:
         except ValueError:
             if attempt == 2:
                 raise
+
+
+def searched_phrases(name: str) -> list[str]:
+    """What people type into YouTube search for this story: YouTube's autocomplete for its name, most searched first
+    (no key). Games, movies and other meanings come too; Gemini keeps the ones that fit. [] when unreachable."""
+    url = "https://suggestqueries.google.com/complete/search?" + urllib.parse.urlencode(
+        {"client": "firefox", "ds": "yt", "q": name.strip()})
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=BROWSER), timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+        return [s for s in data[1] if isinstance(s, str) and s.strip().casefold() != name.strip().casefold()
+                and not OFF_STORY.search(s) and not AD_RISK.search(s)][:10]  # a game, film or "killer" never reaches
+        # Gemini, so never the title either
+    except (OSError, ValueError, IndexError, TypeError):
+        return []
+
+
+# Appended to SCENES_PROMPT and DESCRIPTION_PROMPT when YouTube's autocomplete answers for the story's name.
+SEARCHED_NOTE = """
+
+What people type into YouTube search for this story, most searched first: {phrases}.
+Only some are about this true story itself; the rest name a game, movie, trailer, song, toy or another meaning, and
+using those would mislead viewers. Work only the ones about the true story into the title, caption and hashtags
+where they read naturally, never as a list, and nothing an advertiser would avoid. Also return just those as
+"searched": ["..."], most searched first; one, or none, is fine."""
+
+# Phrases about a game, film, song or product, never the story: tags with them are misleading metadata, which
+# YouTube's spam policy forbids. ponytail: a word list behind Gemini's own pick; add words as new ones turn up.
+OFF_STORY = re.compile(r"\b(game|games|gameplay|roblox|minecraft|fortnite|fallout|speedrun|mod|mods|trailer|movie|"
+                       r"movies|film|series|episode|season|song|songs|music|lyrics|remix|cosplay|costume|toy|toys|"
+                       r"lego|funko|plush|figure|kaiju|sonaria|rails|scp|ost|boss|fight|vs|ai)\b", re.IGNORECASE)
+
+
+def _searched(value) -> list[str]:
+    """Gemini's "searched" reply (SEARCHED_NOTE) as at most 6 tidy phrases about the story, the upload's extra tags;
+    [] for junk."""
+    return ([" ".join(s.split()) for s in value if isinstance(s, str) and 0 < len(s.strip()) <= 60
+             and not OFF_STORY.search(s)][:6] if isinstance(value, list) else [])
+
+
+def story_name(job: Path) -> str:
+    """The story's searched name: topic.txt before its colon ("" without one)."""
+    path = job / "topic.txt"
+    return path.read_text(encoding="utf-8").split(":", 1)[0].strip() if path.exists() else ""
 
 
 def _scenes(job: Path) -> dict:
@@ -1710,13 +1758,19 @@ def write_description(job: Path) -> str:
     data = _scenes(job)
     script = (job / "script.txt").read_text(encoding="utf-8") if (job / "script.txt").exists() else narration_text(job)
     prompt = DESCRIPTION_PROMPT.format(title=data["title"], script=script)
+    if searched := searched_phrases(story_name(job)) if story_name(job) else []:
+        prompt += SEARCHED_NOTE.format(phrases="; ".join(searched)).replace(  # a description reply has no hashtags
+            "the title, caption and hashtags", "the description")
     if source := job_source(job):
         prompt += ARTICLE_NOTE.format(also="", source=source)
     raw = gemini(prompt, json_mode=True)
-    text = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw)).get("description", "").strip()
+    reply = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))
+    text = reply.get("description", "").strip()
     if not text:
         raise ValueError("Gemini returned no description")
     data["caption"] = text
+    if found := _searched(reply.get("searched")):
+        data["searched"] = found
     data.pop("description", None)
     (job / "scenes.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     return text

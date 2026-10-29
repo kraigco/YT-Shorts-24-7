@@ -72,7 +72,8 @@ def test_skit_upload_uses_skit_token_and_comedy():
 def test_lantern_upload_unchanged():
     job = Path(tempfile.mkdtemp())  # no channel.txt: a Lantern job, as every job before the switch
     (job / "scenes.json").write_text(json.dumps({"title": " Mothman: the bridge omen ", "hashtags": ["#mothman", "wv "],
-                                                 "description": "Seen at Point Pleasant.\nFormat: POV", "scenes": []}),
+                                                 "description": "Seen at Point Pleasant.\nFormat: POV", "scenes": [],
+                                                 "searched": ["mothman sightings"]}),  # YouTube's autocomplete: tags
                                      encoding="utf-8")
     tokens, yt, restore = stub_youtube()
     try:
@@ -83,7 +84,7 @@ def test_lantern_upload_unchanged():
     assert yt.inserted == [("snippet,status", {
         "snippet": {"title": "Mothman: the bridge omen #shorts #mothman #wv",
                     "description": "Seen at Point Pleasant.\nFormat: POV",
-                    "tags": ["mothman", "wv"], "categoryId": "24"},
+                    "tags": ["mothman", "wv", "mothman sightings"], "categoryId": "24"},
         "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False, "containsSyntheticMedia": True}},
         ("media", "video.mp4", "video/mp4"))]
     assert yt.thumbs == []  # no thumbnail.jpg: none set

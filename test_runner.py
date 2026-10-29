@@ -7,6 +7,8 @@ import pipeline
 import runner
 from pipeline import QuotaError, get_status, new_job, set_status
 
+pipeline.searched_phrases = lambda name: []  # YouTube's autocomplete is the internet: off in every test here
+
 
 def _offline(prompt, json_mode=False, images=()):
     raise RuntimeError("no Gemini in these tests")
@@ -318,7 +320,7 @@ def test_narration_runs_while_images_generate():
         threads[-1].start()
     orig = (runner.p.split_scenes, runner.p.narrate, runner.gen_images, runner.start, runner.p.render)
     runner.p.split_scenes, runner.p.narrate, runner.gen_images, runner.start = (
-        lambda s, source="": GOOD), narrate, images, start
+        lambda s, source="", searched=(): GOOD), narrate, images, start
     runner.p.render = lambda j, **kw: None
     try:
         runner.advance(job)
@@ -600,7 +602,7 @@ def stub_story(calls, write_script=None, gen_images=None, thumbnail=None, check=
     runner.p.source_text = lambda topic: f"Article on {topic}."  # no Wikipedia
     runner.p.image_mode = lambda: "pc"  # this PC draws: every redraw the check asks for is made
     runner.p.write_script = write_script or (lambda topic, fmt="facts", source=None: calls.append("script") or "Once.")
-    runner.p.split_scenes = lambda script, source="": calls.append("scenes") or GOOD
+    runner.p.split_scenes = lambda script, source="", searched=(): calls.append("scenes") or GOOD
     runner.gen_images = gen_images or images
     runner.p.render = lambda j, **kw: calls.append("render")
     runner.start = lambda fn, *args: None  # no background narration
@@ -659,12 +661,15 @@ def test_article_is_saved_for_the_script_and_scenes():
     # the scenes (title, caption, creature, pictures) and later the description; a retry or remake reuses it.
     got, calls = [], []
     restore = stub_story(calls, write_script=lambda topic, fmt="facts", source=None: got.append(source) or "Once.")
-    runner.p.split_scenes = lambda script, source="": got.append(source) or GOOD
+    runner.p.split_scenes = lambda script, source="", searched=(): got.append(source) or seen.append(searched) or GOOD
+    seen, orig_searched = [], runner.p.searched_phrases
+    runner.p.searched_phrases = lambda name: [f"{name.lower()} sightings"]  # YouTube's autocomplete for the name
     try:
         job = tmp_job("drafted")
         (job / "topic.txt").write_text("Flatwoods monster", encoding="utf-8")
         runner.advance(job)
         assert got == ["Article on Flatwoods monster."] * 2, got
+        assert seen == [["flatwoods monster sightings"]]  # what people search for it, for the title and tags
         assert (job / "source.txt").read_text(encoding="utf-8") == "Article on Flatwoods monster."
         assert "source.txt" not in runner.REMADE  # the record, not made from the script: kept across remakes
         for saved in ("Saved article.", ""):  # saved before, or looked and found none: never fetched again
@@ -680,6 +685,7 @@ def test_article_is_saved_for_the_script_and_scenes():
         assert got == [""] and get_status(job) == "rendered", runner.read_note(job)
     finally:
         restore()
+        runner.p.searched_phrases = orig_searched
 
 
 def test_images_that_miss_their_words_are_redrawn_once():
