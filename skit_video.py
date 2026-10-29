@@ -456,7 +456,8 @@ def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[s
             if partner:  # he faces the speaker from the other side
                 draw_character(ctx, cast[partner][0], Pose(last_face.get(partner, "neutral"), "none", lt, 0,
                                                             blink(partner), side), x_you, feet, tall)
-            draw_character(ctx, cast[who][0], Pose(ln["face"], ln["do"], lt, mouth, blink(who), face), x_me, feet, tall)
+            do = "none" if ln["do"] == "walk_in" and lt >= SNAP_AFTER["walk_in"] else ln["do"]  # in: he stops walking
+            draw_character(ctx, cast[who][0], Pose(ln["face"], do, lt, mouth, blink(who), face), x_me, feet, tall)
         ctx.identity_matrix()
         _caption(ctx, lines[n]["say"], REVEAL_SIZE if lines[n].get("reveal") else CAPTION_SIZE,
                  cast[lines[n]["who"]][0].color)

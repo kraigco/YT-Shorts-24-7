@@ -192,6 +192,22 @@ def hands(action: str, lt: float, facing: int, x: float, feet: float, tall: floa
     return out
 
 
+def test_walk_in_stops_once_in():
+    # she walks in from her edge, then stands: no walking on the spot through the rest of the line
+    calls, frames, orig = [], [], sv.draw_character
+    sv.draw_character = lambda ctx, who, pose, x, y, tall: calls.append((who.name, pose.action))
+    try:
+        times = sv.spans([1.0, 1.5])
+        for _ in sv._frames({"lines": [line("Ben", "a"), line("Mia", "b", do="walk_in")]}, CAST, {}, {}, times,
+                            [[0]] * 2):
+            frames.append(calls[-1])
+            calls.clear()
+    finally:
+        sv.draw_character = orig
+    at = lambda s: frames[round((times[1][0] + s) * sv.FPS)]
+    assert at(0.4) == ("Mia", "walk_in") and at(sv.SNAP_AFTER["walk_in"]) == at(1.4) == ("Mia", "none"), frames
+
+
 def test_whole_body_shots_stay_in_frame_and_apart():
     # every action (a push's arms, a pull's lean, ...): in frame through the reveal's zoom, clear of the partner and of
     # an insert's prop, the gesturing hands above the caption. Mia's ponytail sticks out behind, Jake's cap in front:
