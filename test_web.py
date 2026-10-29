@@ -1373,6 +1373,9 @@ def test_each_channel_tops_home_with_its_own_numbers():
             assert "Skin-walkers" in lantern and "Candy bowl" not in lantern and 'href="/analytics"' in lantern
             assert "Candy bowl" in skits and "1,201" in skits and "Skin-walkers" not in skits
             assert 'href="/analytics"' not in skits  # the full analytics page is Lantern's
+            # the bar is the true share of 10M, not a stepped scale: 1,201 views is 0.01%
+            assert 'style="width:0.01%"' in skits and "0.01% of 10M to earn" in skits
+            assert 'style="width:0.09%"' in lantern  # 9,000
     finally:
         web.analytics.videos, web.analytics.configured_channel = orig
 

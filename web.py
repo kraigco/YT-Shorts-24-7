@@ -725,7 +725,7 @@ def channel_strip(ch: channels.Channel | None = None) -> str:
         return (f'<section class="strip" aria-label="Channel"><h2>{heading}</h2><p class="hint">'
                 'Your Shorts’ views show here once one is public.</p></section>')
     s = analytics.summary(vids)
-    reach = min(1.0, math.log10(max(s["views"], 1)) / 7)
+    share = min(1.0, s["views"] / 10_000_000)  # the true share, as asked; the analytics page's road steps by 10x
     usual = statistics.median(v["per_day"] for v in vids) or 1
     top = sorted(vids, key=lambda v: -v["per_day"])[:3]
     peak = top[0]["per_day"] or 1
@@ -740,8 +740,8 @@ def channel_strip(ch: channels.Channel | None = None) -> str:
     return (f'<section class="strip" aria-label="Channel"><div class="strip-head"><h2>{heading}</h2>'
             f'<p><b>{s["views"]:,}</b> views · <b>{s["count"]}</b> Short{"" if s["count"] == 1 else "s"}</p>'
             f'<div class="mini-road" role="img" aria-label="{s["views"]:,} of 10,000,000 views"><i style="width:'
-            f'{reach:.1%}"></i><span class="road-lamp" style="left:{reach:.1%}"></span></div>'
-            f'<span class="meta">of 10M to earn</span></div><ol class="strip-shorts">{shorts}</ol></section>')
+            f'{share:.2%}"></i><span class="road-lamp" style="left:{share:.2%}"></span></div>'
+            f'<span class="meta">{share:.2%} of 10M to earn</span></div><ol class="strip-shorts">{shorts}</ol></section>')
 
 
 def analytics_page() -> str:
