@@ -495,12 +495,8 @@ def kit(job: Path) -> tuple[list[Path], str]:
         return files, post
     if not (job / "video.mp4").exists():
         return [], ""
-    if channels.job_channel(job).kind == "skit":
-        import skit
-        title = skit.load(job)["title"]
-    else:
-        title = p.post_title(job)
-    comment = (job / "comment.txt").read_text(encoding="utf-8").strip() if (job / "comment.txt").exists() else ""
+    title = p.posted_title(job)
+    comment =(job / "comment.txt").read_text(encoding="utf-8").strip() if (job / "comment.txt").exists() else ""
     return ([f for f in (job / "video.mp4", job / "thumbnail.jpg") if f.exists()],
             f"{title}\n\n{p.caption(job)}\n\n" + (f"Pinned comment: {comment}\n\n" if comment else ""))
 

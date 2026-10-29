@@ -1948,6 +1948,21 @@ def test_make_thumbnail():
     except ValueError as e: assert "3" in str(e)
 
 
+def test_posted_title_has_hashtags():
+    # Hashtags in a Shorts title help search: #shorts, then up to 3 of the post's own, never the channel's name.
+    t = titled
+    assert t("Mothman: the bridge omen", ["#mothman", "wv ", "cryptid", "scary"], "Lantern Tales") == (
+        "Mothman: the bridge omen #shorts #mothman #wv #cryptid")
+    assert t("The fridge", ["RoommateWars", "prank", "roommates"], "Roommate Wars") == "The fridge #shorts #prank #roommates"
+    assert t("X #shorts", ["Shorts", "two words", "a"]) == "X #shorts #a"  # none twice, one word each
+    assert t("x" * 95, ["ab"]) == "x" * 95 and len(t("x" * 90, ["abcdef"])) <= 100  # YouTube's 100 characters
+    import tempfile
+    job = Path(tempfile.mkdtemp())
+    (job / "scenes.json").write_text(json.dumps({"title": " Mothman ", "hashtags": ["cryptid"], "scenes": []}),
+                                     encoding="utf-8")
+    assert posted_title(job) == "Mothman #shorts #cryptid" and post_title(job) == "Mothman"
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:

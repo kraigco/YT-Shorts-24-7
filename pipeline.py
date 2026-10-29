@@ -1494,6 +1494,31 @@ def post_title(job: Path) -> str:
     return _scenes(job)["title"].strip()
 
 
+def titled(title: str, tags: list[str], brand: str = "") -> str:
+    """The title to post: the title, then #shorts and up to 3 of the post's hashtags (one word each, not the channel's
+    own name, none already in it), as many as fit YouTube's 100 characters. Hashtags in a Shorts title help search."""
+    out, seen, added = title.strip(), {re.sub(r"\W", "", brand).lower()}, 0
+    for tag in ["shorts"] + [t.strip().lstrip("#") for t in tags]:
+        if added == 4 or len(out) + len(tag) + 2 > 100:
+            break
+        if re.fullmatch(r"\w+", tag) and tag.lower() not in seen and f"#{tag.lower()}" not in out.lower():
+            out, added = f"{out} #{tag}", added + 1
+            seen.add(tag.lower())
+    return out
+
+
+def posted_title(job: Path) -> str:
+    """The job's title with its hashtags (titled), for either channel: what gets uploaded and copied."""
+    from channels import job_channel  # not at the top: channels imports this module
+    ch = job_channel(job)
+    if ch.kind == "skit":
+        import skit
+        data = skit.load(job)
+        return titled(data["title"], data.get("tags", []), ch.name)
+    data = _scenes(job)
+    return titled(data["title"], data.get("hashtags", []), ch.name)
+
+
 HYPE = {"amazing", "incredible", "insane", "epic", "unbelievable", "shocking", "crazy", "mind-blowing", "best",
         "everything"}
 NOT_NAMES = {"the", "a", "an", "this", "that", "these", "why", "how", "what", "when", "who", "where"}

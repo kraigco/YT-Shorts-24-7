@@ -1271,7 +1271,8 @@ def post_panel(job: Path, data: dict) -> str:
     return (f'<section class="panel watch"><div>{video(job)}{downloads(job)}</div>'
             f'<form method="post" action="/job/{job.name}/save_post"><h2>Ready to post</h2>'
             f'{copy_label("title", "Title")}'
-            f'<input id="title" type="text" name="title" required maxlength="100" value="{esc(title)}">{checks(title)}'
+            f'<input id="title" type="text" name="title" required maxlength="100" value="{esc(p.posted_title(job))}">'
+            f'{checks(title)}'
             f'{copy_label("post", "Description")}'
             f'<textarea id="post" name="description" rows="14">{esc(text)}</textarea>'
             f'<p class="meta words after">{words} words · aim for 150–250 so search has words to match</p>{pinned(job)}'
@@ -1333,9 +1334,9 @@ def check_list(items: list[tuple[bool, str]]) -> str:
                                            for ok, msg in items) + "</ul>"
 
 
-def checks(title: str) -> str:
-    """The title's packaging checks under its field."""
-    return check_list(p.title_checks(title))
+def checks(title: str, searched: bool = True) -> str:
+    """The title's packaging checks under its field. A skit's title is a gag, not a search, so it skips the name check."""
+    return check_list([c for i, c in enumerate(p.title_checks(title)) if searched or i != 1])
 
 
 def viral_panel(job: Path) -> str:
@@ -1381,8 +1382,8 @@ def skit_post_panel(job: Path, data: dict) -> str:
              f'<a class="btn" href="/files/{job.name}/thumbnail.jpg" download="{p.slugify(data["title"])}-thumbnail.jpg">'
              'Download thumbnail</a></div></div></section>') if thumb.exists() else ""
     return (f'<section class="panel watch"><div>{video(job)}{downloads(job)}</div><div><h2>Ready to post</h2>'
-            f'{copy_label("title", "Title")}<input id="title" type="text" readonly value="{esc(data["title"])}">'
-            f'{checks(data["title"])}{copy_label("post", "Description")}'
+            f'{copy_label("title", "Title")}<input id="title" type="text" readonly value="{esc(p.posted_title(job))}">'
+            f'{checks(data["title"], searched=False)}{copy_label("post", "Description")}'
             f'<textarea id="post" readonly rows="8">{esc(p.caption(job))}</textarea>{pinned(job)}'
             f'<p class="hint after">{best_time()}</p></div></section>{cover}')
 
@@ -1585,7 +1586,7 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
             except Exception as e:  # e.g. the scene's image is gone: say so in the activity log
                 runner.log(job, f"Thumbnail failed: {e}")
     if action == "save_post":  # the title and description are outside the video: saved as typed, no render
-        title = " ".join(form.get("title", "").split())[:100]
+        title = re.sub(r"(\s*#\w+)+$", "", " ".join(form.get("title", "").split()))[:100]  # hashtags are added back
         if not title:
             return
         data = p._scenes(job)

@@ -55,9 +55,10 @@ def upload(job: Path, on_step=None) -> str:
     if ch.kind == "skit":
         import skit  # not at the top: it loads the drawing libraries, which a Lantern upload never needs
         data = skit.load(job)
-        title, tags, category = data["title"].strip(), data.get("tags", []), COMEDY
+        tags, category = data.get("tags", []), COMEDY
     else:
-        title, tags, category = p.post_title(job), p._scenes(job)["hashtags"], CATEGORY
+        tags, category = p._scenes(job)["hashtags"], CATEGORY
+    title = p.posted_title(job)  # with #shorts and the niche's hashtags
     clean = lambda text: re.sub("[<>]", "", text)  # YouTube rejects angle brackets in titles and descriptions
     body = {"snippet": {"title": clean(title)[:100], "description": clean(p.caption(job))[:5000],  # skit's own
                         "tags": [t.strip().lstrip("#") for t in tags], "categoryId": category},
