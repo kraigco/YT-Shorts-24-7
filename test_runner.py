@@ -967,16 +967,21 @@ def test_skit_suggest_appends_to_its_own_list():
                                                                        "SKITS_CHANNEL_ID")}
     pipeline.JOBS = Path(tempfile.mkdtemp())
     (folder / "topics.txt").write_text("The sock thief: socks vanish\n", encoding="utf-8")
-    asked = []
-    skit.suggest_skit_topics = lambda avoid, n=5, niche="": asked.append(avoid) or [
-        "The sock thief: again", "The fake spider: under the pillow"]
+    (pipeline.JOBS / ".rivals-skits.json").write_text(json.dumps({"at": 0, "shorts": [  # viewers' comments on rivals
+        {"id": "a", "comments": ["Do the fake spider one"]}]}), encoding="utf-8")
+    calls = []
+
+    def suggest(avoid, n=5, niche="", asked=()):
+        calls.append((avoid, list(asked)))
+        return ["The sock thief: again", "The fake spider: under the pillow"]
+    skit.suggest_skit_topics = suggest
     try:
         assert runner.suggest(channel="skits")
         while runner.SUGGESTING.is_set():
             time.sleep(0.05)
         assert runner._lines(folder / "topics.txt") == ["The sock thief: socks vanish",
                                                         "The fake spider: under the pillow"]  # no repeats
-        assert "The sock thief: socks vanish" in asked[0]
+        assert "The sock thief: socks vanish" in calls[0][0] and calls[0][1] == ["Do the fake spider one"]
     finally:
         channels.CHANNELS, pipeline.JOBS = orig[0], orig[2]
         if orig[1]:

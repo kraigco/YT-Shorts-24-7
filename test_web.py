@@ -561,7 +561,7 @@ def test_suggest_topics():
     with dashboard() as (call, started, port):
         new_job("Old story")
         calls, orig = [], web.p.suggest_topics
-        web.p.suggest_topics = lambda avoid, n=5, theme="", niche="": (calls.append(avoid), ["New one", "Two"])[1]
+        web.p.suggest_topics = lambda avoid, n=5, theme="", niche="", asked=(): (calls.append(avoid), ["New one", "Two"])[1]
         try:
             runner.TOPICS.write_text("A\n", encoding="utf-8")
             page = call("GET", "/")[1]
@@ -581,10 +581,10 @@ def test_suggest_topics():
             assert calls == [["A", "Typed", "Old story"]] and not runner.SUGGESTING.is_set()
             assert 'http-equiv="refresh"' not in call("GET", "/")[1].decode()
             # A story already in the file is never appended twice, whatever Gemini returns.
-            web.p.suggest_topics = lambda avoid, n=5, theme="", niche="": ["two: again", "Fresh: y [70% viral]"]
+            web.p.suggest_topics = lambda avoid, n=5, theme="", niche="", asked=(): ["two: again", "Fresh: y [70% viral]"]
             runner._suggest()
             assert runner.TOPICS.read_text(encoding="utf-8") == "A\nTyped\nNew one\nTwo\nFresh: y [70% viral]\n"
-            def down(avoid, n=5, theme="", niche=""):
+            def down(avoid, n=5, theme="", niche="", asked=()):
                 raise pipeline.QuotaError("Gemini free-tier quota hit")
             web.p.suggest_topics = down
             runner._suggest()
@@ -983,7 +983,7 @@ def test_find_best():
     with dashboard() as (call, started, port):
         runner.TOPICS.write_text("Queued one\n", encoding="utf-8")
         calls, orig = [], web.p.suggest_topics
-        web.p.suggest_topics = lambda avoid, n=5, theme="", niche="": (calls.append((avoid, theme)), [
+        web.p.suggest_topics = lambda avoid, n=5, theme="", niche="", asked=(): (calls.append((avoid, theme)), [
             "Queued one: again", "Aswang: a hunter [85% viral]", "Tikbalang: a trickster [60% viral]"])[1]
         try:
             assert 'formaction="/find"' in call("GET", "/")[1].decode()
@@ -1003,7 +1003,7 @@ def test_find_best():
             assert started == [(runner.advance, job)] and not runner.SUGGESTING.is_set()
             assert runner.TOPICS.read_text(encoding="utf-8") == "Queued one\nTikbalang: a trickster [60% viral]\n"
             assert calls == [(["Queued one"], "Filipino horror stories")]
-            web.p.suggest_topics = lambda avoid, n=5, theme="", niche="": []
+            web.p.suggest_topics = lambda avoid, n=5, theme="", niche="", asked=(): []
             runner._suggest("zzz")
             page = call("GET", "/")[1].decode()
             assert "No story for “zzz” had its own Wikipedia article" in page and len(runner.jobs()) == 1
@@ -1027,7 +1027,7 @@ def test_channel_niche():
         assert runner.NICHE.read_text(encoding="utf-8") == "Abandoned <places> and ghost towns"
         assert '>Abandoned &lt;places&gt; and ghost towns</textarea>' in call("GET", "/")[1].decode()
         niches, orig = [], web.p.suggest_topics
-        web.p.suggest_topics = lambda avoid, n=5, theme="", niche="": (niches.append(niche), [])[1]
+        web.p.suggest_topics = lambda avoid, n=5, theme="", niche="", asked=(): (niches.append(niche), [])[1]
         try:
             runner._suggest()
             call("POST", "/niche", {"niche": "y" * 300})

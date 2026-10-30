@@ -338,6 +338,9 @@ def test_suggest_skit_topics():
         assert all(name in prompt for name in CAST)
         skit.suggest_skit_topics([])
         assert skit.DEFAULT_NICHE in asked[1][0] and "- (none)" in asked[1][0]
+        assert "Comments viewers left" not in asked[1][0]
+        skit.suggest_skit_topics([], asked=["Do one with a fake spider"])  # rivals' comments, niche-fit only
+        assert "  - Do one with a fake spider" in asked[2][0] and "only ones that fit the niche" in asked[2][0]
     finally:
         pipeline.gemini = orig
 

@@ -269,7 +269,9 @@ def test_rivals_rank_other_channels_shorts_by_views_a_day():
     def watch(vid, views, channel, seconds, published):
         details = json.dumps({"videoId": vid, "title": f"Short {vid} <x>", "lengthSeconds": str(seconds),
                               "channelId": channel, "author": f"Chan {channel}", "viewCount": str(views)})
-        return f'x"videoDetails":{details},"more":1 "publishDate":"{published}"'
+        return (f'x"videoDetails":{details},"more":1 "publishDate":"{published}" "INNERTUBE_API_KEY":"k{vid[0]}",'
+                '"INNERTUBE_CLIENT_VERSION":"2.0" "continuationCommand":{"token":"T' + vid[0] + '",'
+                '"request":"CONTINUATION_REQUEST_TYPE_WATCH_NEXT"}')
     pages = {"search cryptid": '"/shorts/aaaaaaaaaaa" "/shorts/bbbbbbbbbbb" "/shorts/ccccccccccc"',
              "search legend": '"/shorts/bbbbbbbbbbb" "/shorts/ddddddddddd" "/shorts/eeeeeeeeeee"',
              "aaaaaaaaaaa": watch("aaaaaaaaaaa", 1000, "UCother", 20, "2026-10-26T12:00:00+00:00"),  # 1 day: 1,000/day
@@ -279,14 +281,20 @@ def test_rivals_rank_other_channels_shorts_by_views_a_day():
              "eeeeeeeeeee": "a private video, no details"}
     asked = []
 
-    def fetch(url):
+    def fetch(url, body=None):
         asked.append(url)
+        if "youtubei/v1/next?key=kb" in url and body["continuation"] == "Tb":  # its comments come with their header
+            return ('{"commentsHeaderRenderer":{}, "commentEntityPayload":{"properties":{"content":{"content":'
+                    '"Do the \\"Bell Witch\\" next"}}}}')
+        if "youtubei" in url:
+            return "{}"  # no comments
         if "results?" in url:
             return pages["search " + ("cryptid" if "cryptid" in url else "legend")]
         return pages[url[-11:]]
     got = analytics.find_rivals(["cryptid", "legend"], {"UCmine"}, fetch=fetch, now=NOW)
     assert [(r["id"], round(r["per_day"]), r["channel"]) for r in got] == [
         ("bbbbbbbbbbb", 2000, "Chan UCother2"), ("aaaaaaaaaaa", 1000, "Chan UCother")]
+    assert got[0]["comments"] == ['Do the "Bell Witch" next'] and got[1]["comments"] == []
     assert got[0]["url"] == "https://youtube.com/shorts/bbbbbbbbbbb" and got[0]["views"] == 6000
     assert got[0]["title"] == "Short bbbbbbbbbbb <x>"
     assert sum("watch?v=bbbbbbbbbbb" in u for u in asked) == 1  # found by both searches, read once
@@ -303,6 +311,10 @@ def test_rivals_cached_for_the_home_page():
         assert analytics.rivals("skits", wait=True) == [{"id": "a", "per_day": 5.0}] and len(calls) == 1
         assert calls[0] == analytics.RIVAL_QUERIES["skits"] and (d / ".rivals-skits.json").exists()
         assert analytics.rivals("lantern") == []  # nothing cached yet: home shows nothing and fetches behind
+        assert analytics.rival_comments("skits") == []  # comments come only from the cache, never fetched here
+        (d / ".rivals-skits.json").write_text(json.dumps({"at": 0, "shorts": [
+            {"id": "a", "comments": ["Do the fake spider one", "lol"]}, {"id": "b"}, {"id": "c", "comments": ["x"]}]}))
+        assert analytics.rival_comments("skits") == ["Do the fake spider one", "lol", "x"]
     finally:
         pipeline.JOBS, analytics.find_rivals = orig
 

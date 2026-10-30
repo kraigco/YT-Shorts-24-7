@@ -78,8 +78,10 @@ BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
            "Accept-Language": "en-US,en;q=0.9"}
 
 
-def _page(url: str) -> str:
-    with urllib.request.urlopen(urllib.request.Request(url, headers=BROWSER), timeout=20) as resp:
+def _page(url: str, body: dict | None = None) -> str:
+    """A public YouTube page; with body, a JSON POST (the page's own youtubei calls, as comments load)."""
+    data, headers = (json.dumps(body).encode(), {**BROWSER, "Content-Type": "application/json"}) if body else (None, BROWSER)
+    with urllib.request.urlopen(urllib.request.Request(url, data, headers), timeout=20) as resp:
         return resp.read().decode("utf-8", "replace")
 
 
@@ -381,8 +383,46 @@ def find_rivals(queries: list[str], own: set[str], fetch=_page, now: datetime | 
         days = max((now - published).total_seconds() / 86400, 0.25)  # a few hours old: not yet a day's worth
         found.append({"id": vid, "title": d.get("title", ""), "channel": d.get("author", ""), "views": views,
                       "per_day": views / days, "published": published.isoformat(),
-                      "url": f"https://youtube.com/shorts/{vid}"})
-    return sorted(found, key=lambda r: -r["per_day"])[:10]
+                      "url": f"https://youtube.com/shorts/{vid}", "html": html})
+    top = sorted(found, key=lambda r: -r["per_day"])[:10]
+    for r in top:
+        r["comments"] = _comments(r.pop("html"), fetch)
+    return top
+
+
+NEXT = "https://www.youtube.com/youtubei/v1/next?key={}&prettyPrint=false"
+
+
+def _comments(html: str, fetch=_page) -> list[str]:
+    """A watch page's top comments (up to 20), as the page loads them: each of its "watch next" continuations is
+    asked in turn until one answers with the comments header, which comes with the first comments. [] when the page
+    has none or won't answer."""
+    try:
+        key = re.search(r'"INNERTUBE_API_KEY":"([^"]+)"', html).group(1)
+        version = re.search(r'"INNERTUBE_CLIENT_VERSION":"([^"]+)"', html).group(1)
+    except AttributeError:
+        return []
+    for token in re.findall(r'"continuationCommand":\{"token":"([^"]+)","request":"CONTINUATION_REQUEST_TYPE_WATCH_NEXT"',
+                            html)[:6]:
+        try:
+            answer = fetch(NEXT.format(key), {"context": {"client": {"clientName": "WEB", "clientVersion": version,
+                                                                     "hl": "en", "gl": "US"}}, "continuation": token})
+        except OSError:
+            return []
+        if "commentsHeaderRenderer" in answer:
+            texts = re.findall(r'"commentEntityPayload":\{"properties":\{"content":\{"content":"((?:[^"\\]|\\.)*)"', answer)
+            return [json.loads(f'"{t}"') for t in texts][:20]
+    return []
+
+
+def rival_comments(key: str) -> list[str]:
+    """The comments on the channel's cached rivals, most views a day first, for Suggest (pipeline.asked_block cleans
+    and caps them). Read from the cache only, never fetched: [] until the first look is in."""
+    try:
+        shorts = json.loads((p.JOBS / f".rivals-{key}.json").read_text(encoding="utf-8"))["shorts"]
+    except (OSError, ValueError, KeyError):
+        return []
+    return [c for r in shorts for c in r.get("comments", [])]
 
 
 def rivals(key: str, wait: bool = False) -> list[dict]:

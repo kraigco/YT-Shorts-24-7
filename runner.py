@@ -487,11 +487,12 @@ def _suggest(theme: str = "", channel: str = "lantern") -> None:
     try:
         avoid = _lines(topics) + [t for j in jobs() if channels.job_channel(j) == ch for t in _lines(j / "topic.txt")[:1]]
         niche = " ".join(_lines(niche_path(channel)))
+        asked = analytics.rival_comments(channel)  # what viewers ask for on rival Shorts, from the cache
         if ch.kind == "skit":
             import skit
-            new = skit.suggest_skit_topics(avoid, niche=niche)
+            new = skit.suggest_skit_topics(avoid, niche=niche, asked=asked)
         else:
-            new = p.suggest_topics(avoid, theme=theme, niche=niche)
+            new = p.suggest_topics(avoid, theme=theme, niche=niche, asked=asked)
         # appended to the file as it is now: the daily run may have taken a topic while Gemini worked
         current = _lines(topics)
         have = {l.split(":", 1)[0].strip().casefold() for l in current}  # each line starts "Article title:"
