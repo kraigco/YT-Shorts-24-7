@@ -205,19 +205,19 @@ name, date and place, and who concluded or only suggested what), and never contr
 {source}"""
 
 # The post's description, which YouTube search reads: long enough to carry the searched words, never stuffed with them.
-DESCRIPTION_RULES = """YouTube search reads it, so write 150 to 250 words in 3 or 4 short paragraphs of plain
-  sentences, no hashtags, no keyword lists or keyword stuffing. The first sentence starts with that exact name people
-  search for (the place, person, creature or event in the title), then says what it is and where (the town or state),
-  so the first 120 characters hold the words people search. Then retell the story's key true facts with names, dates
-  and places, working in the phrases viewers type for it (other names it goes by, "sightings", "legend", "true story",
-  the place) only where they read naturally; say "legend says" for anything unproven. End with a short question
-  viewers will want to answer in the comments"""
+DESCRIPTION_RULES = """keep it short, simple and catchy: 30 to 60 words in 2 or 3 short plain sentences, no hashtags,
+  no keyword lists or keyword stuffing. The first sentence starts with that exact name people search for (the place,
+  person, creature or event in the title) and says what it is and where (the town or state) as a hook,
+  so the first 120 characters hold the words people search. Then one strange true detail that makes viewers want to
+  watch; say "legend says" for anything unproven. End with a short question viewers will want to answer in the
+  comments"""
 
-TITLE_RULES = """a title under 40 characters, so the Shorts feed shows all of it, that names what people search for
-  (the creature, place, person or event) with a curiosity hook the script pays off: the hook's own question, the one
-  its reveal answers, or its strangest true detail, in fresh words (a short "why" or "what did" question about the
-  story, or its name with that detail); never a question the script leaves open; no clickbait, all caps, emojis or
-  hype words like amazing, incredible, insane or shocking"""
+TITLE_RULES = """a title under 55 characters that starts with two strong keywords people search for: the story's name
+  and what it is, like "Bell Witch Haunting:", "Skinwalker Legend:" or "Bigfoot Sighting:". Then a curiosity hook the
+  script pays off: the hook's own question, the one its reveal answers, or its strangest true detail, in fresh words
+  (a short "why" or "what did" question); never a question the script leaves open. The Shorts feed shows the first 40
+  characters, so the keywords and the hook's start fit there; no clickbait, all caps, emojis or hype words like
+  amazing, incredible, insane or shocking"""
 
 # Background music moods and the stories each fits; tools/music.py makes the tracks, named <mood>_NN.mp3.
 MOODS = {"eerie": "horror, ghosts, curses, folklore creatures", "mystery": "vanishings and the unexplained",

@@ -315,8 +315,10 @@ def test_prompt_asks_for_props_and_acted_lines():
     assert "no word of reveal_key" in prompt and "never the mystery thing" in prompt  # the hook sight keeps the secret
     assert "8 to 11 lines" in prompt and "15 to 25 seconds" in prompt and "14 to 16" not in prompt  # short: one gag
     assert "Line 1 moves" in prompt
-    # Studio, Oct 29: question titles got 1.1-1.3K views each, "The Tiny Chair Prank Backfire" 7
-    assert 'never the word "prank"' in prompt and "Why is the floor crunching?" in prompt
+    # Studio, Oct 29: question titles got 1.1-1.3K views each, "The Tiny Chair Prank Backfire" 7; the user, Oct 30:
+    # titles start with two strong keywords, descriptions short and catchy
+    assert "Roommate Prank: Why is the floor crunching?" in prompt and "starts with two strong keywords" in prompt
+    assert 'the word "prank" only in those keywords' in prompt and "1 or 2 short, catchy sentences" in prompt
 
 
 def test_suggest_skit_topics():

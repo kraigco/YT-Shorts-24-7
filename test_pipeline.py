@@ -177,7 +177,7 @@ def test_rework_fixes_only_what_failed():
         pipeline.source_text = lambda topic: "Mothman article."
         try:
             assert rework_title(job) == "Mothman: The Red Eyes" == post_title(job)  # saved in place
-            assert "Hype words read as clickbait: insane" in prompts[0] and "under 40 characters" in prompts[0]
+            assert "Hype words read as clickbait: insane" in prompts[0] and "under 55 characters" in prompts[0]
             named = FITS.replace("Flannan Isles", "Mothman's isle")  # the topic's name early, or it's asked again
             pipeline.gemini = lambda prompt, json_mode=False: prompts.append(prompt) or f" {named} "
             assert rework_script(job) == named and len(prompts) == 3  # it fits: no retry; then the fact check
@@ -569,7 +569,9 @@ def test_finished_audio_is_as_loud_as_other_shorts():
 
 def test_long_seo_description():
     import tempfile, pipeline
-    assert "150 to 250 words" in SCENES_PROMPT and "150 to 250 words" in DESCRIPTION_PROMPT
+    # the user, Oct 30: "keep the description simple and short and catchy"
+    assert "30 to 60 words" in SCENES_PROMPT and "30 to 60 words" in DESCRIPTION_PROMPT
+    assert "150 to 250" not in DESCRIPTION_PROMPT and "catchy" in DESCRIPTION_PROMPT
     with tempfile.TemporaryDirectory() as d:
         job = Path(d)
         (job / "script.txt").write_text("The Mothman was seen in 1966.", encoding="utf-8")
@@ -1640,7 +1642,9 @@ def test_voice_source():
         os.environ.pop("VOICE_FILE") if orig is None else os.environ.__setitem__("VOICE_FILE", orig)
     # 55-68 words: about 22-27 s at the narrator's 150 words a minute. Studio, Oct 30 2026: our 27-28 s Shorts kept
     # 65-67% of each view, the 31 s one 48%, the 43-45 s ones 38-42%
-    assert "55-68 word" in SCRIPT_PROMPT and "under 40 characters" in TITLE_RULES
+    assert "55-68 word" in SCRIPT_PROMPT and "under 55 characters" in TITLE_RULES
+    # the user, Oct 30: "title start with two strong relevant keyword"
+    assert "starts with two strong keywords" in TITLE_RULES and "Bell Witch Haunting:" in TITLE_RULES
 
 
 def test_scenes_carry_thumbnail_words():

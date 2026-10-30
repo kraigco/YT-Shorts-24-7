@@ -1316,7 +1316,7 @@ def post_panel(job: Path, data: dict) -> str:
             f'{checks(title)}'
             f'{copy_label("post", "Description")}'
             f'<textarea id="post" name="description" rows="14">{esc(text)}</textarea>'
-            f'<p class="meta words after">{words} words · aim for 150–250 so search has words to match</p>{pinned(job)}'
+            f'<p class="meta words after">{words} words · aim for 30–60: short and catchy, the name first</p>{pinned(job)}'
             '<div class="actions"><button class="small">Save text</button>'
             f'<button class="small" formaction="/job/{job.name}/describe">Rewrite description</button></div>'
             f'{ad_check(title, text, p.narration_text(job))}'
