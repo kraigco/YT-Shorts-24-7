@@ -284,8 +284,8 @@ def test_rivals_rank_other_channels_shorts_by_views_a_day():
     def fetch(url, body=None):
         asked.append(url)
         if "youtubei/v1/next?key=kb" in url and body["continuation"] == "Tb":  # its comments come with their header
-            return ('{"commentsHeaderRenderer":{}, "commentEntityPayload":{"properties":{"content":{"content":'
-                    '"Do the \\"Bell Witch\\" next"}}}}')
+            return ('{"commentsHeaderRenderer":{}, "mutations":[{"payload":{"commentEntityPayload":{"key":"k",'  # YouTube's shape
+                    '"properties":{"commentId":"c1","content":{"content":"Do the \\"Bell Witch\\" next"}}}}}]}')
         if "youtubei" in url:
             return "{}"  # no comments
         if "results?" in url:

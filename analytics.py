@@ -410,9 +410,24 @@ def _comments(html: str, fetch=_page) -> list[str]:
         except OSError:
             return []
         if "commentsHeaderRenderer" in answer:
-            texts = re.findall(r'"commentEntityPayload":\{"properties":\{"content":\{"content":"((?:[^"\\]|\\.)*)"', answer)
-            return [json.loads(f'"{t}"') for t in texts][:20]
+            try:
+                return [t for t in _comment_texts(json.loads(answer)) if t][:20]
+            except ValueError:
+                return []
     return []
+
+
+def _comment_texts(node):
+    """Each comment's text in a youtubei answer: commentEntityPayload.properties.content.content, wherever it sits."""
+    if isinstance(node, dict):
+        payload = node.get("commentEntityPayload")
+        if isinstance(payload, dict):
+            yield str(((payload.get("properties") or {}).get("content") or {}).get("content", ""))
+        for value in node.values():
+            yield from _comment_texts(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _comment_texts(value)
 
 
 def rival_comments(key: str) -> list[str]:
