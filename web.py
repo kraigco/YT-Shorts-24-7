@@ -539,6 +539,15 @@ video { display: block; width: 100%; max-height: 78vh; border-radius: 6px; backg
   button.small, button.copy { padding: 0 14px; font-size: 14px; }
   .pick input { width: 20px; height: 20px; }
 }
+/* Page to page on this site cross-fades instead of flashing; Start now's topic flies from Up next into Working: the old
+   page's first topic and the new page's card share the view-transition name "started" (home(started=...)). CSS only. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.25s; }
+  ::view-transition-group(started) { animation-duration: 0.6s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .queue li:first-child { view-transition-name: started; }
+}
+@keyframes arrived { from { box-shadow: 0 0 0 2px var(--amber), 0 0 28px var(--amber-soft); } }
 @media (prefers-reduced-motion: reduce) {
   .track.work i.now, .steps.work .now::before { animation: none; }
   .spin { animation: none; border-right-color: var(--cyan); opacity: 0.6; }
@@ -1023,7 +1032,8 @@ def card(job: Path, index: int, state: str, picked: bool | None = None) -> str:
     pick = (f'<label class="pick"><input type="checkbox" form="pick" name="job:{job.name}" value="1" '
             f'aria-label="Select: {title}"{" checked" if picked else ""}>Select</label>') if picked is not None else ""
     foot = f'<div class="card-foot">{pick}{delete}</div>' if pick or delete else ""
-    return (f'<li class="card{" off" if t == "off" else ""}"><a href="/job/{job.name}">{thumb}<div class="card-body">'
+    return (f'<li class="card{" off" if t == "off" else ""}" id="j-{job.name}"><a href="/job/{job.name}">{thumb}'
+            '<div class="card-body">'
             f'<h3>{title}</h3><p class="state {t}">{doing(job) if t != "off" else ""}{esc(status_text(job))}</p>'
             f'{track(job, index, state)}<p class="meta">{kind_label(job)} · {day(job)}{step}</p>'
             f'</div></a>{foot}</li>')
@@ -1128,10 +1138,14 @@ def clip_panel(error: str) -> str:
             f'<span class="hint">{ready}</span></summary>{body}</details>')
 
 
-def home(clip_error: str = "", picked: bool = False) -> str:
+def home(clip_error: str = "", picked: bool = False, started: str = "") -> str:
     """The review board (Your turn, Working, Done) with New story on top and topics and clip mode in the rail.
-    picked: Select all, every Done and Rejected job ticked. Only the selected channel's jobs and plans."""
+    picked: Select all, every Done and Rejected job ticked. Only the selected channel's jobs and plans. started: the
+    job Start now just made, whose card the topic flies into and which glows once."""
     ch = selected()
+    arrive = (f'<style>@media (prefers-reduced-motion: no-preference) {{ .queue li:first-child {{ view-transition-name:'
+              f' none; }} #j-{started} {{ view-transition-name: started; animation: arrived 1.8s ease-out 0.4s both; }} }}'
+              '</style>') if re.fullmatch(r"[a-z0-9-]+", started) and (p.JOBS / started).is_dir() else ""
     rows = [(j, *stage(j)) for j in runner.jobs()[::-1] if channels.job_channel(j).key == ch.key]
     group = lambda *states: [r for r in rows if r[2] in states]  # noqa: E731
     rejected = [(*r, picked) for r in group("rejected")]
@@ -1153,7 +1167,7 @@ def home(clip_error: str = "", picked: bool = False) -> str:
     rail = (niche_panel(ch) + topics_panel(ch, nudge=bool(rows)) + rivals_panel(ch)
             + (clip_panel(clip_error) if lantern else ""))
     # No auto-refresh on home, since it would wipe half-typed input; the exception is the few seconds Gemini suggests topics.
-    return page(f'<h1 class="sr">Jobs</h1><div class="studio"><div>{channel_strip(ch)}'
+    return page(f'{arrive}<h1 class="sr">Jobs</h1><div class="studio"><div>{channel_strip(ch)}'
                 f'{start_form(ch)}{board}</div>'
                 f'<aside class="rail" aria-label="Plan">{rail}</aside></div>',
                 refresh=3 if runner.SUGGESTING.is_set() else 0)
@@ -1707,7 +1721,9 @@ class Handler(BaseHTTPRequestHandler):
         elif job and parts[0] == "job" and parts[2:] == ["assets.zip"]:
             self.send_zip(job)
         elif parts == [""]:
-            self.send_html(home(picked=urllib.parse.urlsplit(self.path).query == "pick=all"))
+            query = urllib.parse.urlsplit(self.path).query
+            self.send_html(home(picked=query == "pick=all",
+                                started=dict(urllib.parse.parse_qsl(query)).get("started", "")))
         elif job and parts[0] == "job" and len(parts) == 2:
             self.send_html(job_page(job))
         elif job and parts[0] == "files" and len(parts) > 2:
@@ -1773,7 +1789,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.redirect("/")
             job = p.new_job(topic, channel=selected().key)
             runner.start(runner.advance, job)
-            self.redirect(f"/job/{job.name}")
+            self.redirect(f"/?started={job.name}")  # home stays: the topic flies into Working (view transition)
         elif parts == ["topics", "suggest"]:
             if self.form.get("version") != fingerprint(read(runner.topics_path(selected().key))):  # e.g. a double click
                 return self.send_html(home(), 409)

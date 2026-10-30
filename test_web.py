@@ -1075,7 +1075,12 @@ def test_start_next_topic_now():
         assert page.decode().count('action="/topics/start"') == 1  # only the next topic has it
         resp, _ = call("POST", "/topics/start", {"version": version(page)})
         [job] = runner.jobs()
-        assert resp.status == 303 and resp.getheader("Location") == f"/job/{job.name}"
+        assert resp.status == 303 and resp.getheader("Location") == f"/?started={job.name}"  # home stays
+        home = call("GET", f"/?started={job.name}")[1].decode()
+        assert f'id="j-{job.name}"' in home and f"#j-{job.name} {{ view-transition-name: started;" in home
+        assert "@view-transition { navigation: auto; }" in home  # page swaps cross-fade, the topic flies over
+        for bad in ("x%3C%2Fstyle%3E", "nope", ""):  # a made-up or unsafe name adds nothing
+            assert "view-transition-name: none" not in call("GET", f"/?started={bad}")[1].decode()
         assert (job / "topic.txt").read_text(encoding="utf-8") == "First: a hook"  # the score is not part of it
         assert pipeline.viral(job) == 80  # but it stays with the job
         assert started == [(runner.advance, job)] and runner.TOPICS.read_text(encoding="utf-8") == "Second\n"
