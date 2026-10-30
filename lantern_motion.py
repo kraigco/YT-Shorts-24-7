@@ -13,7 +13,9 @@ import pipeline as p
 CAP_Y, CAP_W, CAP_FS = 1180, 860, 110  # caption band centre (61% down), line width, Oswald size
 TOP_Y = 500  # a scene whose key spot is drawn low: its captions 26% down, below YouTube's top icons (as CAPTION_TOP)
 END_CAP_Y, END_CAP_FS = 1345, 74  # the end card's own caption line
-HOOK_Y, HOOK_W, HOOK_FS = 925, 860, 128  # the story's name, 48% down: just above the captions, as in the pilot
+HOOK_Y, HOOK_W, HOOK_FS = 330, 860, 128  # the story's name, 17% down: in the hook image's dark top third (its
+# prompt asks for one), above the head and clear of the captions; 48% sat on the first caption (Jersey Devil)
+HOOK_LOW = 925  # when scene 1's captions moved to the top band: the name just above where they would have been
 LINGER, PAUSE, FADE = 0.5, 0.15, p.FADE / 30  # s a chunk stays into a pause; a pause that breaks a chunk; clip dip
 STOP = set("a an the of in on at to for from by with and or but as it its is was were be his her their my our "
            "your this that these those than then into onto over near just so".split())
@@ -191,7 +193,7 @@ def page(job: Path, words: list[dict], cuts: list[float], top=()) -> str:
           <path d="M24 6c-7 0-12 5.2-12 12.4v8.4L8 32.5V35h32v-2.5l-4-5.7v-8.4C36 11.2 31 6 24 6z" fill="#ffc46b"/>
           <path d="M19.5 38a4.5 4.5 0 0 0 9 0z" fill="#ffc46b"/></svg></div></div>
     </div>''' if card is not None else "")
-    return TEMPLATE.format(total=f"{total:.4f}", hook_y=HOOK_Y, hook_fs=hook_fs, letters=letters, caps=caps,
+    return TEMPLATE.format(total=f"{total:.4f}", hook_y=HOOK_LOW if top[:1] == [True] else HOOK_Y, hook_fs=hook_fs, letters=letters, caps=caps,
                            end_caps=end_caps, fx=fx, end=end, cap_w=CAP_W, scrim_y=CAP_Y)
 
 

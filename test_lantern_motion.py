@@ -44,6 +44,10 @@ def test_page():
     assert ask["word"] == "Subscribe" and '<div id="end" class="clip" data-start="3.490"' in page  # from its cut
     assert f'data-press="{ask["start"] + 0.22:.3f}"' in page and ">SUBSCRIBE<" not in page.split('id="end"')[0]
     assert "MOTHMAN" in re.sub(r"<[^>]+>", "", page) and not re.search(r"https?:", page)  # only assets/
+    # the name sits in the hook image's dark top third, clear of the first caption; low only when scene 1's
+    # captions went up top
+    assert "#hook-row { top: 330px; }" in page
+    assert "#hook-row { top: 925px; }" in lm.page(job, words, cuts, [True, False, False, False])
 
 
 def test_long_words_fit():
