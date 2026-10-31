@@ -423,19 +423,21 @@ progress.bar::-webkit-progress-value { background: var(--cyan); border-radius: 3
 progress.bar::-moz-progress-bar { background: var(--cyan); border-radius: 3px; }
 .rail { display: grid; gap: 16px; }
 .queue { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 2px; counter-reset: q; }
-.queue .end { display: flex; align-items: center; gap: 2px; position: relative; }
-/* Rows 2+ have their own Start now; with a mouse it shows on hover or keyboard focus, over the row's end, so the list
-   stays calm. Touch screens have no hover: there it sits in the row. */
+.queue .end { display: flex; align-items: center; gap: 2px; }
+/* Rows 2+ have the first row's Start now under their hook. With a mouse a row looks like the rest until hovered (or
+   reached by keyboard), then like the first: its colors and its button; still focusable while hidden. Touch screens
+   have no hover: there the button always shows. */
 @media (hover: hover) {
-  .queue .go { position: absolute; right: 100%; margin-right: 6px; opacity: 0; pointer-events: none;
-               transition: opacity 0.15s; }
-  .queue li:is(:hover, :focus-within) .go { opacity: 1; pointer-events: auto; }
+  .queue li:not(:first-child):not(:hover):not(:focus-within) .go { position: absolute; width: 1px; height: 1px;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .queue li:not(:first-child):is(:hover, :focus-within) { background: var(--amber-soft); }
+  .queue li:not(:first-child):is(:hover, :focus-within) .score { color: var(--amber); }
 }
 button.icon { min-height: 32px; width: 32px; padding: 0; justify-content: center; color: var(--faint);
               background: transparent; border-color: transparent; }
 button.icon:hover { color: var(--red); background: var(--red-soft); border-color: transparent; }
 .queue li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: baseline;
-            padding: 8px; border-radius: 8px; counter-increment: q; }
+            padding: 8px; border-radius: 8px; counter-increment: q; position: relative; }
 .queue li::before { content: counter(q); color: var(--faint); font-size: 13px; text-align: right;
                     font-variant-numeric: tabular-nums; }
 .queue li:first-child { background: var(--amber-soft); }
@@ -1086,22 +1088,21 @@ def queue(topics: str, daily: str, empty: str) -> str:
     for n, line in enumerate(lines):
         m = re.search(r"\s*\[(\d{1,3})% viral\]$", line)
         title, _, hook = (line[:m.start()] if m else line).partition(": ")
-        when = (f'<div class="when"><span>Up first</span><form method="post" action="/topics/start">'
-                f'<input type="hidden" name="version" value="{fingerprint(topics)}">'
-                f'<button class="primary small">Start now</button>{channel_field()}</form></div>') if n == 0 else ""
+        label = f' aria-label="Start {esc(title)} now"' if n else ""
+        start = (f'<form method="post" action="/topics/start"><input type="hidden" name="version" '
+                 f'value="{fingerprint(topics)}"><input type="hidden" name="n" value="{n}">'
+                 f'<button class="primary small"{label}>Start now</button>{channel_field()}</form>')
+        # rows 2+ get the first row's Start now too, shown on hover (CSS), so the list stays clean
+        when = f'<div class="when"><span>Up first</span>{start}</div>' if n == 0 else f'<div class="when go">{start}</div>'
         score = (f'<span class="score" title="Gemini\'s guess blended with Wikipedia lookups and the views of the top '
                  f'YouTube Shorts about it, not a promise">'
                  f'{m[1]}%</span>') if m else ""
-        go = (f'<form class="go" method="post" action="/topics/start"><input type="hidden" name="version" '
-              f'value="{fingerprint(topics)}"><input type="hidden" name="n" value="{n}">'
-              f'<button class="primary small" aria-label="Start {esc(title)} now">Start now</button>{channel_field()}'
-              '</form>') if n else ""  # the first has its own under its hook; these show on hover (CSS)
-        trash = (f'<form method="post" action="/topics/remove"><input type="hidden" name="version" '
+        trash =(f'<form method="post" action="/topics/remove"><input type="hidden" name="version" '
                  f'value="{fingerprint(topics)}"><input type="hidden" name="n" value="{n}">'
                  f'<button class="icon" aria-label="Remove {esc(title)}" title="Remove">{TRASH}</button>{channel_field()}'
                  '</form>')
         items.append(f'<li><div><b>{esc(title)}</b>{f"<span class=hook>{esc(hook)}</span>" if hook else ""}{when}'
-                     f'</div><div class="end">{go}{score}{trash}</div></li>')
+                     f'</div><div class="end">{score}{trash}</div></li>')
     return f'<ol class="queue">{"".join(items)}</ol>' if items else f'<p class="empty">{empty}</p>'
 
 

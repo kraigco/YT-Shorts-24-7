@@ -1093,8 +1093,11 @@ def test_start_any_topic_or_all():
         runner.TOPICS.write_text("First\nSecond: a hook\nThird\n", encoding="utf-8")
         page = call("GET", "/")[1]
         text = page.decode()
-        assert text.count('class="go"') == 2 and 'aria-label="Start Second now"' in text  # rows 2+, shown on hover
-        assert "@media (hover: hover)" in text and 'formaction="/topics/start_all">Start all' in text
+        # rows 2+ have the first row's Start now under their hook; with a mouse, a row shows it, in the first row's
+        # colors, only when hovered (the user: "if not hovered it must be like the 2 and rest")
+        assert text.count('<div class="when go">') == 2 and 'aria-label="Start Second now"' in text
+        assert ".queue li:not(:first-child):is(:hover, :focus-within) { background: var(--amber-soft); }" in text
+        assert 'formaction="/topics/start_all">Start all' in text
         call("POST", "/topics/start", {"version": version(page), "n": "1"})
         [job] = runner.jobs()
         assert (job / "topic.txt").read_text(encoding="utf-8") == "Second: a hook"
