@@ -23,8 +23,9 @@ LANTERN_IDEAS = """Suggest {n} seasons for Lantern Tales' series of 8 to 10 minu
   when the legend happened. The title is exactly "Survive the <legend's name>".
 - Pick legends with a strong hook and enough documented sightings, reports and strange detail for a whole season,
   known enough that people search for them.
-{signals}- No murders, violent crime or gore (they limit ads), no suicide, abuse or deaths of children, no recent
-  tragedies, no living private people, nothing needing health, financial or legal advice.
+{signals}- No murders, violent crime or gore (they limit ads), no suicide, abuse or deaths of children, no living
+  private people, nothing needing health, financial or legal advice, and no legend whose story is a real death,
+  disaster or tragedy (a collapse, a crash, people drowned): the season never tells one.
 - Each legend must have its own English Wikipedia article about that exact legend (not just about a place or
   person in it); give the article's exact title.
 - None of these seasons, which are already made, in any wording:
@@ -76,8 +77,9 @@ LANTERN_STORY = """- It is "Survive the <legend>", told to "you": you, the viewe
 SKIT_STORY = """- It is a "Prank War": one running prank war between the cast that escalates every episode, with payback
   for every prank and alliances that form and break, until the last episode ends it. Every prank is harmless and
   relatable, somewhere viewers know."""
-LANTERN_SAFE = ("no murders, violent crime or gore, no suicide, abuse or deaths of children, no recent tragedies, no "
-                "living private people.")
+LANTERN_SAFE = ("no murders, violent crime or gore, no suicide, abuse or deaths of children, no living private "
+                "people, and no real death, disaster or tragedy, even one the article tells: the story steps around it "
+                "and never builds to one.")
 SKIT_SAFE = ("no injuries, fire, electricity, weapons, fake emergencies, fake police or fake deaths, nothing done to "
              "food or medicine, no broken or stolen belongings, no jokes about anyone's body, money or a group of "
              "people, no swearing, sexual content, drugs or alcohol.")

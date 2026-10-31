@@ -18,8 +18,12 @@ from sfx import NAMES as SFX
 from stickman import ACTIONS, FACES
 
 MIN_S, MAX_S, HOOK_S = 480, 600, 10  # seconds: an episode's spoken length, and when its first line is heard by
-# The spoken words that fill MIN_S-MAX_S at the voices' rate, rounded inward to hundreds: (1300, 1500).
-WORDS = (math.ceil(MIN_S * skit.WORDS_PER_SECOND / 100) * 100, math.floor(MAX_S * skit.WORDS_PER_SECOND / 100) * 100)
+POCKET_WPS = 3.1  # words a second Pocket speaks, measured on Task 12's two episodes (3.09-3.14); Chatterbox: skit's 2.6
+PROP_SHARE = 0.25  # Lantern: the least share of lines that show a prop, so one hero close-up never holds for minutes
+# Real deaths, disasters and tragedies, never told in an episode even when the article has them. Episodes only: the
+# Shorts keep pipeline.AD_RISK as it is.
+TRAGEDY = re.compile(r"\b(died|deaths|dead|victims?|killed|collapsed?|disasters?|traged(?:y|ies)|drowned|"
+                     r"crash(?:es|ed)?)\b", re.IGNORECASE)
 WRITE_S = 300  # s Gemini may take to write an episode: ~27k tokens with Flash's thinking, minutes, not a Short's 60
 SCRIPT = "episode_script.json"  # an episode job's script as parse_episode gave it; its cold open is never reused
 HOOK_FACES = ("shocked", "scared", "angry")
@@ -57,8 +61,8 @@ The episode, in this order:
    Never reuse or echo the cold opens of earlier episodes, their moment or their words:
 {cold_opens}
 2. 4 to 6 chapters of about 90 seconds each (about 200 to 250 spoken words), the episode's story in order. Each
-   chapter happens on one day, its "day" like "DAY {day}": this episode starts on Day {day} or later, and the days
-   only go forward. {opens}{mood}
+   chapter happens on one day, its "day" like "DAY {day}": this episode starts on Day {day} or later, and each
+   chapter's day is later than the one before (DAY 9, DAY 10, DAY 12), never the same day twice. {opens}{mood}
    Each chapter ends on a small cliffhanger: its last line asks a question or holds something back, never the
    answer, and the next chapter picks it up.
 3. {final}
@@ -76,6 +80,8 @@ Length: about {words} spoken words in all, {minutes} minutes said aloud: count t
   intricate, vibrant or nestled.
 - Advertiser-friendly, so it earns full ads: {safe} Never the words blood, gore, corpse, murder, killer, stabbed or
   suicide, or anything as graphic: they take the ads off.
+- Never a real death, disaster or tragedy, even when the article tells one: the story steps around it. Never the
+  words died, deaths, dead, victims, killed, collapse, disaster, tragedy, drowned or crash.
 
 Also write:
 - "locations": every place this episode happens in, each a short name and a background prompt for an image model:
@@ -85,7 +91,8 @@ Also write:
 - "props": 6 to 10 things the lines show as insert shots ({props}), each a short name and an image prompt: a
   close-up of that object in its place, in plain physical words, no people, no text.{creature}
 - "title": under 45 characters, this episode's own curiosity hook from its cold open, without the season's name or
-  the episode number (they are added); no clickbait, all caps, emojis or hype words like insane or shocking.
+  the episode number (they are added), in normal capitals, never a word in all caps (an acronym like TNT aside); no
+  clickbait, emojis or hype words like insane or shocking.
 - "description": 1 or 2 short sentences saying what happens in this episode, in the words people search, without
   giving its ending away, then a short question viewers will want to answer in the comments. No hashtags.
 - "tags": 5 to 8 tags without the # sign: "{tag}" first, then ones these viewers search.
@@ -107,8 +114,7 @@ tense, like "Day 9. The calls stopped at midnight. You lift the lantern."
   gives it. What you go through is this episode's own survival story, framed as "you" living the legend ("you hear
   it before you see it"), never stated as history: never say anything happened that the article doesn't say.
 - The creature, whenever it is seen or described: {creature}
-- No gore and no deaths on screen, and you are never badly hurt. A death the article gives is said plainly and
-  briefly, never how anyone suffered.
+- No gore and no deaths on screen, and you are never badly hurt.
 Each line is one sentence of 3 to 15 spoken words and gives:
 - "say": the spoken words.
 - "face": your face as it is said, exactly one of: {faces}.
@@ -119,6 +125,8 @@ Each line is one sentence of 3 to 15 spoken words and gives:
 - "sfx": one on line 1 and on the big frights; most lines have "" for none. Exactly one of: {sfx}.
 - "where": one of the location names.
 - "show": a prop name when the line names that thing or reacts to it, so viewers see what is talked about; else "".
+  At least one line in four shows a prop, reusing the props above (each is drawn once), so the picture keeps
+  changing.
 - "reveal": true on one line in each chapter, the one that answers its question, a line or two before the chapter
   ends; false on every other."""
 
@@ -181,6 +189,19 @@ The episode's spoken lines:
 {said}"""
 
 
+def words_per_second(lantern: bool) -> float:
+    """The rate an episode's lines are voiced at: Lantern's narrator is always Pocket's (voices.engine); Roommate Wars'
+    cast clips are SKIT_VOICE_ENGINE's, Chatterbox's skit.WORDS_PER_SECOND unless that is pocket."""
+    import voices
+    return POCKET_WPS if lantern or getattr(voices.engine(), "name", "") == "pocket" else skit.WORDS_PER_SECOND
+
+
+def word_range(rate: float) -> tuple[int, int]:
+    """The spoken words that fill MIN_S-MAX_S at rate words a second, rounded inward to hundreds: (1300, 1500) at 2.6,
+    (1500, 1800) at Pocket's 3.1."""
+    return math.ceil(MIN_S * rate / 100) * 100, math.floor(MAX_S * rate / 100) * 100
+
+
 def load_season(folder: Path) -> dict:
     """The season as write_episode, rework_episode and episode_checks take it: season.json plus its article's text
     (source.txt, "" for Roommate Wars) as "source_text". Only for reading: season.json never holds the text."""
@@ -232,7 +253,7 @@ def parse_episode(raw: str, kind: str, cast: dict) -> dict:
                           "narrated": lantern})
     words = sum(len(l["say"].split()) for l in lines)
     if sum(skit.estimate_seconds(l["say"]) for l in lines) < MIN_S / 2:
-        raise ValueError(f"only {words} words, cut short: an episode is about {WORDS[0]:,} to {WORDS[1]:,}")
+        raise ValueError(f"only {words} words, cut short")
     days = [int(h["day"].split()[1]) for h in heads]
     lo, hi = min(days), max(days)
     tags = data.get("tags")
@@ -292,7 +313,7 @@ def _prompt(season: dict, n: int, cast: dict, kind: str) -> str:
                "may end on its answer.") if finale else
         "The last chapter ends on the episode's biggest cliffhanger, leading into the next episode without telling it.",
         ask=" for the next season" if finale else f' and watch Episode {n + 1}, said as "Episode {n + 1}"',
-        words=f"{WORDS[0]:,} to {WORDS[1]:,}",
+        words="{:,} to {:,}".format(*word_range(words_per_second(lantern))),
         lines=(LANTERN_LINES.format(creature=season["creature"], faces=", ".join(FACES), actions=", ".join(ACTIONS),
                                     sfx=", ".join(SFX)) if lantern else
                SKIT_LINES.format(faces=", ".join(FACES), tones=", ".join(skit.TONES), actions=", ".join(ACTIONS),
@@ -373,12 +394,15 @@ def _problems(said: str, article: str, title: str) -> tuple[tuple[str, str], ...
 
 def episode_checks(ep: dict, season: dict, n: int, seconds: list[float] | None = None) -> list[tuple[bool, str]]:
     """The episode's rules, (passed, message) each, in this order: hook, cliffhangers, continuity, length, ending,
-    ad-safe words, and for Lantern (a season with a source article) its facts, Gemini's verdict against the article
-    (load_season's "source_text"). seconds is each line's length (estimated from its words when None); lines
-    are skit.GAP apart. The finale ends the season: its last chapter may close the arc, and it promises no next
-    episode."""
+    ad-safe words, no real tragedy (TRAGEDY), days that only go forward, the title's capitals (title_checks'), for
+    Lantern (narrated lines) the share of lines showing a prop, and for a season with a source article its facts,
+    Gemini's verdict against the article (load_season's "source_text"), always last. seconds is each line's length
+    (estimated from its words at its engine's rate, words_per_second, when None); lines are skit.GAP apart. The finale
+    ends the season: its last chapter may close the arc, and it promises no next episode."""
     lines = ep["lines"]
-    seconds = [skit.estimate_seconds(l["say"]) for l in lines] if seconds is None else seconds
+    lantern = any(l.get("narrated") for l in lines)
+    rate = words_per_second(lantern)
+    seconds = [max(0.8, len(l["say"].split()) / rate) for l in lines] if seconds is None else seconds
     total = sum(seconds) + skit.GAP * (len(lines) - 1)
     said = "\n".join(l["say"] for l in lines)
     finale = n >= season["episodes_planned"]
@@ -417,7 +441,7 @@ def episode_checks(ep: dict, season: dict, n: int, seconds: list[float] | None =
     words, clock = len(said.split()), f"{int(total // 60)}:{int(total % 60):02d}"
     length = ((True, f"Length: {clock}, {words:,} words") if MIN_S <= total <= MAX_S else
               (False, f"Length: {clock} ({words:,} words); make it {MIN_S // 60} to {MAX_S // 60} minutes, about "
-                      f"{WORDS[0]:,} to {WORDS[1]:,} words"))
+                      "{:,} to {:,} words".format(*word_range(rate))))
 
     end = lines[-1]["say"]
     named = re.search(rf"\b(?:Ep\.?|Episode) {n + 1}\b", end, re.I)
@@ -431,7 +455,21 @@ def episode_checks(ep: dict, season: dict, n: int, seconds: list[float] | None =
     flagged = p.ad_flags("\n".join([ep["title"], ep["description"], ep["thumb"], said]))
     ad = (not flagged, f"Ad-safe: {', '.join(flagged)} can limit ads; say it plainly or cut it" if flagged else
           "Ad-safe: no words that limit ads")
-    checks = [hook, cliff, continuity, length, ending, ad]
+    told = sorted({m.lower() for m in TRAGEDY.findall("\n".join([ep["title"], ep["description"], ep["thumb"], said]))})
+    tragedy = (not told, f"Tragedy: {', '.join(told)} tells a real death or disaster; leave it out, even where the "
+               "article has it" if told else "Tragedy: no real deaths or disasters")
+    days = [int(c["day"].split()[1]) for c in ep["chapters"]]
+    back = next((c for c in range(1, len(days)) if days[c] <= days[c - 1]), None)
+    order = ((True, "Days: each chapter is a later day") if back is None else
+             (False, f"Days: chapter {back + 1} is {ep['chapters'][back]['day']}, not after chapter {back}'s "
+                     f"{ep['chapters'][back - 1]['day']}; make each chapter a later day"))
+    caps_ok, caps = p.title_checks(ep["title"])[-1]  # its all-caps rule
+    title = (caps_ok, f"Title: {caps}" + ("" if caps_ok else "; write it in normal capitals"))
+    checks = [hook, cliff, continuity, length, ending, ad, tragedy, order, title]
+    if lantern:  # the eye kept busy: a hero close-up never holds for minutes
+        share = sum(bool(l["show"]) for l in lines) / len(lines)
+        checks.append((share >= PROP_SHARE, f"Props: {share:.0%} of the lines show one" + (
+            "" if share >= PROP_SHARE else f"; show a prop on at least {PROP_SHARE:.0%}, reusing the episode's own")))
 
     if season.get("source"):
         checks.append(_facts(said, season))

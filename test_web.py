@@ -1770,7 +1770,7 @@ def test_episode_job_page():
             wavs = sorted((job / "lines").glob("*.wav"))
             results = episode.episode_checks(ep, episode.load_season(season_folder("lantern")), 3,
                                              [e - s for s, e in episode_video.timings(wavs, ep)])
-            assert [ok for ok, _ in results] == [True, True, True, False, True, True, True]  # 7:28: too short
+            assert [ok for ok, _ in results] == [True] * 3 + [False] + [True] * 7  # 7:28: too short
             pipeline.gemini = refuse
             resp, page = call("GET", f"/job/{job.name}")
             page = page.decode()

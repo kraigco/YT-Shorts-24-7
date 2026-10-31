@@ -50,8 +50,9 @@ def skit_season(**over) -> dict:
 
 
 def reply(lantern: bool = True, **over) -> dict:
-    """Gemini's reply for episode 3: a cold open, 5 chapters (Day 12-16) of 21 lines and a closing, 1,400 words
-    (about 9 minutes), that passes every check."""
+    """Gemini's reply for episode 3: a cold open, 5 chapters (Day 12-16) of 21 lines and a closing, about 9 minutes
+    at its voices' rate (Lantern's 1,586 words at Pocket's, a third of its lines showing the red eyes; Roommate Wars'
+    1,371 at Chatterbox's), that passes every check."""
     place = "TNT area" if lantern else "kitchen"
 
     def line(say: str, i: int = 0, **kw) -> dict:
@@ -60,14 +61,14 @@ def reply(lantern: bool = True, **over) -> dict:
             out.update(who=("Jake", "Ben", "Mia")[i % 3], tone="normal")
         out.update(kw)
         return out
-    body = (f"You keep the lantern low and walk along the edge of the {place}." if lantern else
+    body = (f"You keep the lantern low and walk slowly along the far edge of the {place}." if lantern else
             f"Nobody touches the thermostat in this {place} again, okay, not you and not me.")
     chapters = []
     for c in range(1, 6):
         day = 11 + c
         opener = f"Day {day}. It is November 1966 and the fog comes early." if lantern else f"Prank War, Day {day}."
         chapters.append({"day": f"Day {day}", "title": f"Night {c}", "lines": (
-            [line(opener, 2)] + [line(body, i) for i in range(18)]
+            [line(opener, 2)] + [line(body, i, show="red eyes" if lantern and i % 3 == 0 else "") for i in range(18)]
             + [line("So that is what made the noise.", 1, face="shocked", reveal=True),
                line("But who left the door open?", 0)])})
     data = {"openings": ["one", "two", "three"], "title": "The lights over the bunkers",
@@ -222,7 +223,7 @@ def test_episode_checks():
         season = lantern_season()
         ep = episode.parse_episode(raw(), "shorts", LANTERN)
         checks = episode.episode_checks(ep, season, 3)
-        assert len(checks) == 7 and all(ok for ok, _ in checks), checks
+        assert len(checks) == 11 and all(ok for ok, _ in checks), checks
         assert "TNT" in checks[2][1]  # what it picked up from episode 2
         prompt, json_mode = calls[0]
         assert json_mode and ARTICLE in prompt and "Survive the Mothman" in prompt and "November 1966" in prompt
@@ -303,35 +304,95 @@ def test_episode_checks():
                                              "fix": "the sightings began on November 15, 1966"},
                                             {"claim": "the fog", "fix": "cut it"}]}))
         checks = episode.episode_checks(ep, season, 3)
-        assert [i + 1 for i, (ok, _) in enumerate(checks) if not ok] == [7]
+        assert [i + 1 for i, (ok, _) in enumerate(checks) if not ok] == [11]  # the facts, always last
         # the note rework gets: the first claim and its fix
-        assert "“It is November 1966”: the sightings began on November 15, 1966" in checks[6][1]
+        assert "“It is November 1966”: the sightings began on November 15, 1966" in checks[10][1]
 
         calls.clear()
         stub_facts(pipeline.QuotaError("Gemini free-tier quota hit"), calls)
         for _ in range(2):
             checks = episode.episode_checks(ep, season, 3)
-            assert [i + 1 for i, (ok, _) in enumerate(checks) if not ok] == [7]
-            assert "couldn't be checked" in checks[6][1]
+            assert [i + 1 for i, (ok, _) in enumerate(checks) if not ok] == [11]
+            assert "couldn't be checked" in checks[10][1]
         assert len(calls) == 2  # never cached: the next look asks again
         for broken in ('{"problems": [{"claim": "Nov', '{"verdict": "fine"}', '{"problems": "none"}', "[]"):
             stub_facts(broken)  # cut off, or not the shape asked for
-            assert "couldn't be checked" in episode.episode_checks(ep, season, 3)[6][1], broken
+            assert "couldn't be checked" in episode.episode_checks(ep, season, 3)[10][1], broken
         stub_facts("```json\n{\"problems\": []}\n```")
         assert failing(ep, season, 3) == []  # a fenced verdict reads the same
 
         no_article = episode.episode_checks(ep, lantern_season(source_text=""), 3)
-        assert [ok for ok, _ in no_article][6] is False and "source.txt" in no_article[6][1]
+        assert [ok for ok, _ in no_article][10] is False and "source.txt" in no_article[10][1]
 
         calls.clear()
         stub_facts(ZeroDivisionError(), calls)  # skits have no article: never asked
         sk = episode.parse_episode(raw(lantern=False), "skit", SKITS)
         checks = episode.episode_checks(sk, skit_season(), 3)
-        assert len(checks) == 6 and all(ok for ok, _ in checks), checks
+        assert len(checks) == 9 and all(ok for ok, _ in checks), checks  # no props share, no facts
         assert calls == []
     finally:
         pipeline.gemini = orig
         episode._problems.cache_clear()
+
+
+def test_episode_story_checks():
+    # Task 12's rulings: no real tragedy (an episode-only word list, AD_RISK left to the Shorts), days that only go
+    # forward, a title in normal capitals, and on Lantern a prop on at least a quarter of the lines.
+    orig = stub_facts('{"problems": []}')
+    try:
+        season, ep = lantern_season(), episode.parse_episode(raw(), "shorts", LANTERN)
+
+        def mutated(fn) -> dict:
+            out = json.loads(json.dumps(ep))
+            fn(out)
+            return out
+        assert failing(ep, season, 3) == []
+        bridge = mutated(lambda e: e["lines"][5].update(say="The Silver Bridge collapsed into the river that night."))
+        assert failing(bridge, season, 3) == [7]
+        assert "collapsed" in episode.episode_checks(bridge, season, 3)[6][1]
+        for word in ("died", "Deaths", "dead", "victims", "killed", "collapse", "disaster", "tragedy", "drowned",
+                     "crash", "crashed"):
+            assert failing(mutated(lambda e: e.update(description=f"Who {word}?")), season, 3) == [7], word
+        assert not pipeline.ad_flags("The bridge collapsed and people died.")  # the Shorts' list is unchanged
+        assert failing(mutated(lambda e: e["chapters"][2].update(day="DAY 13")), season, 3) == [8]  # 12, 13, 13
+        backward = mutated(lambda e: e["chapters"][4].update(day="DAY 9"))
+        assert failing(backward, season, 3) == [8] and "chapter 5 is DAY 9" in episode.episode_checks(
+            backward, season, 3)[7][1]
+        assert failing(mutated(lambda e: e.update(title="THE WINGED SHADOW OF TNT AREA")), season, 3) == [9]
+        assert failing(mutated(lambda e: e.update(title="The winged shadow of the TNT area")), season, 3) == []
+        few = mutated(lambda e: [l.update(show="") for l in e["lines"][27:]])  # 8 of 108 left
+        assert failing(few, season, 3) == [10] and "7%" in episode.episode_checks(few, season, 3)[9][1]
+        sk = episode.parse_episode(raw(lantern=False), "skit", SKITS)  # Roommate Wars has no props share
+        assert all(ok for ok, _ in episode.episode_checks(sk, skit_season(), 3)) and not any(
+            l["show"] for l in sk["lines"][1:])
+        assert "disaster" in series.LANTERN_SAFE and "tragedy" in series.LANTERN_IDEAS
+    finally:
+        pipeline.gemini = orig
+        episode._problems.cache_clear()
+
+
+def test_words_per_second():
+    # The estimates and the prompt's word range at the rate of the engine that voices the episode: Pocket's measured
+    # 3.1 for Lantern always, and for Roommate Wars when SKIT_VOICE_ENGINE is pocket; Chatterbox's 2.6.
+    import types, voices
+    orig = voices.ENGINE
+    try:
+        voices.ENGINE = types.SimpleNamespace(name="chatterbox")
+        assert episode.words_per_second(True) == 3.1 and episode.words_per_second(False) == skit.WORDS_PER_SECOND
+        assert episode.word_range(3.1) == (1500, 1800) and episode.word_range(2.6) == (1300, 1500)
+        voices.ENGINE = types.SimpleNamespace(name="pocket")
+        assert episode.words_per_second(False) == 3.1
+        voices.ENGINE = types.SimpleNamespace(name="chatterbox")
+        ep = episode.parse_episode(raw(), "shorts", LANTERN)  # 1,586 words: 8:47 at Pocket's, never 2.6's 10:26
+        length = episode.episode_checks(ep, lantern_season(source=""), 3)[3]
+        assert length[0] and length[1].startswith("Length: 8:47"), length
+        sk = episode.parse_episode(raw(lantern=False), "skit", SKITS)  # 1,371 words at Chatterbox's: 9:03
+        assert episode.episode_checks(sk, skit_season(), 3)[3][1].startswith("Length: 9:03")
+        short = json.loads(json.dumps(sk))
+        short["lines"] = short["lines"][:60]
+        assert "1,300 to 1,500 words" in episode.episode_checks(short, skit_season(), 3)[3][1]
+    finally:
+        voices.ENGINE = orig
 
 
 def test_episode_prompt():
@@ -358,7 +419,10 @@ def test_episode_prompt():
         assert "The lights follow you to the bridge." in prompt  # this episode's arc line
         assert "The phone calls start." in prompt  # the next one's, to lead into
         assert "The radio in the truck says your name." in prompt and "knocks on the bunker door" in prompt
-        assert "1,300 to 1,500" in prompt and "8 to 10 minute" in prompt and "Episode 4" in prompt
+        assert "1,500 to 1,800" in prompt and "8 to 10 minute" in prompt and "Episode 4" in prompt  # Pocket's rate
+        assert "never the same day twice" in prompt and "one line in four shows a prop" in prompt
+        assert "Never a real death, disaster or tragedy, even when the article tells one" in prompt
+        assert "A death the article gives" not in prompt and "never a word in all caps" in prompt
         assert "Day 12" in prompt and ARTICLE in prompt and season["creature"] in prompt
         assert "TNT area: abandoned concrete bunkers" in prompt  # the season's places, to reuse
         assert series.LANTERN_SAFE in prompt and "corpse" in prompt  # the ad bans
@@ -386,6 +450,7 @@ def test_episode_prompt():
         episode.write_episode(skit_season(episodes=[]), 1, SKITS, "skit")
         prompt = prompts[0]
         assert "Prank War, Day" in prompt and "Day 1" in prompt and "(none yet)" in prompt
+        assert "1,300 to 1,500" in prompt and "one line in four" not in prompt  # Chatterbox's rate; no props rule
         assert '"mood"' not in prompt  # always comedy
         assert all(f"- {name}: {SKITS[name].role}" in prompt for name in ("Jake", "Ben", "Mia"))
         assert "Mr. Grumble" not in prompt  # not on screen this season
