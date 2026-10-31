@@ -244,6 +244,28 @@ def test_season_images_cached():
         bg, _ = ev.season_images(folder, {"locations": {"Road": "an empty gravel road"}, "props": {}})
         assert len(drawn) == 1 and len(looks) == 1 and bg["Road"].exists()
 
+    # Cloudflare's safety filter flags a picture: a new seed, then a gentler prompt, as the Shorts' scenes do
+    flags = [2]
+
+    def flagged(prompt, ref, size=None):
+        drawn.append((prompt, size))
+        if flags[0]:
+            flags[0] -= 1
+            raise pipeline.Flagged('Cloudflare HTTP 400: {"code":3030}')
+        return png_bytes()
+    drawn.clear()
+    with stubbed(**{"pipeline.draw": flagged, "pipeline.gemini": gemini}):
+        _, props = ev.season_images(folder, {"locations": {}, "props": {"photo": "a framed photo on a shelf"}})
+        assert props["photo"].exists() and len(drawn) == 3 and drawn[0][0] == drawn[1][0]
+        assert drawn[2][0] == drawn[0][0] + pipeline.GENTLER
+        flags[0] = 3  # flagged every time: the job stops, saying which picture
+        try:
+            ev.season_images(folder, {"locations": {}, "props": {"sign": "a hand-painted sign"}})
+            assert False, "flagged 3 times"
+        except RuntimeError as e:
+            assert "sign" in str(e) and "safety filter" in str(e), e
+        assert not (folder / "props" / "sign.png").exists()
+
         drawn.clear()
         answer[0] = '{"ok": true}'
         bray = {**SEASON, "title": "Survive the Beast of Bray Road", "source": "Beast of Bray Road",

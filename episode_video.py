@@ -69,6 +69,18 @@ def _looks_right(path: Path, prompt: str, background: bool) -> bool:
         return True
 
 
+def _draw(name: str, prompt: str) -> bytes:
+    """pipeline.draw at WIDE; a picture Cloudflare's safety filter flags gets a new seed, then the gentler prompt, as
+    the Shorts' scenes do (pipeline.gen_images); flagged 3 times, the job stops, naming it."""
+    for attempt in range(3):
+        try:
+            return p.draw(prompt + (p.GENTLER if attempt == 2 else ""), None, p.WIDE)
+        except p.Flagged as e:
+            if attempt == 2:
+                raise RuntimeError(f"Cloudflare's safety filter blocked the picture of {name!r} 3 times; "
+                                   "press Retry") from e
+
+
 def _drawn(folder: Path, style: str, prompts: dict[str, str], background: bool) -> dict[str, Path]:
     """One picture per name, folder/<name>.png at pipeline.WIDE, drawn once; a new one Gemini says is wrong is drawn
     again, once."""
@@ -77,9 +89,9 @@ def _drawn(folder: Path, style: str, prompts: dict[str, str], background: bool) 
         path = folder / f"{p.slugify(name)}.png"
         if not path.exists():
             folder.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(p.draw(f"{style} {prompt}", None, p.WIDE))
+            path.write_bytes(_draw(name, f"{style} {prompt}"))
             if not _looks_right(path, prompt, background):
-                path.write_bytes(p.draw(f"{style} {prompt}", None, p.WIDE))
+                path.write_bytes(_draw(name, f"{style} {prompt}"))
         out[name] = path
     return out
 
