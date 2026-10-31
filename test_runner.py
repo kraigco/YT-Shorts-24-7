@@ -771,7 +771,7 @@ def test_images_that_miss_their_words_are_redrawn_once():
     assert get_status(job) == "rendered" and not runner.read_note(job)
     # The owl-only fix is drawn without the creature's description, so the redraw can't bring the monster back.
     prompts, orig = [], (pipeline.cf_image, pipeline.image_mode)
-    pipeline.cf_image = lambda prompt, ref: prompts.append(prompt) or b"\x89PNG fake"
+    pipeline.cf_image = lambda prompt, ref, size=None: prompts.append(prompt) or b"\x89PNG fake"
     pipeline.image_mode = lambda: "cloud"
     try:
         pipeline.gen_images(job / "scenes.json", only={2, 5})

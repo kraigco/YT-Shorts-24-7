@@ -1083,7 +1083,7 @@ def test_gen_images_reports_each_image():
     import tempfile, pipeline as g
     d = Path(tempfile.mkdtemp())
     (d / "scenes.json").write_text(json.dumps({**GOOD, "scenes": GOOD["scenes"][:2]}))
-    orig, g.cf_image = g.cf_image, lambda prompt, ref: bytes([0x89]) + b"PNG fake"
+    orig, g.cf_image = g.cf_image, lambda prompt, ref, size=None: bytes([0x89]) + b"PNG fake"
     calls = []
     try:
         g.gen_images(d / "scenes.json", on_image=lambda done, total, n: calls.append((done, total, n)))
@@ -1097,13 +1097,13 @@ def test_draw_uses_this_pc_when_the_user_is_here():
     # pc: always the graphics card. cloud or empty: Cloudflare only, quota errors and all.
     import os, pipeline as g
     calls, idle, quota = [], [0.0], [False]
-    def cloud(prompt, ref):
+    def cloud(prompt, ref, size=None):
         calls.append("cloud")
         if quota[0]:
             raise g.QuotaError("used up")
         return b"cloud"
     orig = (g.cf_image, g.local_image, g.idle_seconds, os.environ.get("LOCAL_IMAGES"))
-    g.cf_image, g.local_image, g.idle_seconds = cloud, lambda prompt: calls.append("pc") or b"pc", lambda: idle[0]
+    g.cf_image, g.local_image, g.idle_seconds = cloud, lambda prompt, size=None: calls.append("pc") or b"pc", lambda: idle[0]
     try:
         os.environ["LOCAL_IMAGES"] = "on"
         assert g.draw("p", None) == b"pc" and calls == ["pc"]  # here
@@ -1136,10 +1136,10 @@ def test_flagged_image_retries_then_softens():
     d = Path(tempfile.mkdtemp())
     (d / "scenes.json").write_text(json.dumps({**GOOD, "scenes": GOOD["scenes"][:1]}))
     mode, local, cf, drawn = os.environ.get("LOCAL_IMAGES"), g.local_image, g.cf_image, []
-    g.local_image = lambda prompt: drawn.append(prompt) or bytes([0x89]) + b"PNG local"
+    g.local_image = lambda prompt, size=None: drawn.append(prompt) or bytes([0x89]) + b"PNG local"
     os.environ["LOCAL_IMAGES"] = "both"
     try:
-        g.cf_image = lambda prompt, ref: (_ for _ in ()).throw(g.Flagged("flagged"))
+        g.cf_image = lambda prompt, ref, size=None: (_ for _ in ()).throw(g.Flagged("flagged"))
         g._cloud_out_until = 0.0
         g.gen_images(d / "scenes.json", only={1})
         assert len(drawn) == 1 and g.GENTLER not in drawn[0]
@@ -1149,7 +1149,7 @@ def test_flagged_image_retries_then_softens():
     for f in (d / "scenes").iterdir():
         f.unlink()
     prompts, orig = [], g.cf_image
-    def flag_twice(prompt, ref):
+    def flag_twice(prompt, ref, size=None):
         prompts.append(prompt)
         if len(prompts) < 3:
             raise g.Flagged("flagged")
@@ -1159,7 +1159,7 @@ def test_flagged_image_retries_then_softens():
         assert len(g.gen_images(d / "scenes.json")) == 1
         assert prompts[0] == prompts[1] and prompts[2] == prompts[0] + g.GENTLER
         prompts.clear()
-        g.cf_image = lambda prompt, ref: prompts.append(prompt) or (_ for _ in ()).throw(g.Flagged("flagged"))
+        g.cf_image = lambda prompt, ref, size=None: prompts.append(prompt) or (_ for _ in ()).throw(g.Flagged("flagged"))
         try:
             g.gen_images(d / "scenes.json", only={1})
             assert False, "should fail after 3 flags"
@@ -1177,7 +1177,7 @@ def test_cancel_stops_drawing_on_this_pc_at_once():
     d = Path(tempfile.mkdtemp())
     (d / "scenes.json").write_text(json.dumps(GOOD))
     drawn, orig = [], (g.local_image, os.environ.get("LOCAL_IMAGES"))
-    g.local_image = lambda prompt: drawn.append(prompt) or bytes([0x89]) + b"PNG fake"
+    g.local_image = lambda prompt, size=None: drawn.append(prompt) or bytes([0x89]) + b"PNG fake"
     os.environ["LOCAL_IMAGES"] = "pc"
     def cancel(done, total, n):
         raise Cancelled()
@@ -1199,11 +1199,11 @@ def test_both_draws_with_this_pc_and_cloudflare_together():
     d = Path(tempfile.mkdtemp())
     (d / "scenes.json").write_text(json.dumps(GOOD))  # 6 scenes
     png, who, lock, asked = bytes([0x89]) + b"PNG fake", [], threading.Lock(), [0]
-    def pc(prompt):
+    def pc(prompt, size=None):
         threading.Event().wait(0.05)
         with lock: who.append("pc")
         return png
-    def cloud(prompt, ref):
+    def cloud(prompt, ref, size=None):
         with lock:
             asked[0] += 1
             if asked[0] > 2:
@@ -1234,7 +1234,7 @@ def test_images_use_the_storys_palette():
     d = Path(tempfile.mkdtemp())
     (d / "scenes.json").write_text(json.dumps({**GOOD, "scenes": GOOD["scenes"][:2], "palette": "sickly green"}))
     prompts, orig = [], g.cf_image
-    g.cf_image = lambda prompt, ref: prompts.append(prompt) or bytes([0x89]) + b"PNG fake"
+    g.cf_image = lambda prompt, ref, size=None: prompts.append(prompt) or bytes([0x89]) + b"PNG fake"
     try:
         g.gen_images(d / "scenes.json")
         (d / "scenes.json").write_text(json.dumps({**GOOD, "scenes": GOOD["scenes"][:1]}))  # older jobs: none
@@ -1257,7 +1257,7 @@ def test_creature_is_drawn_the_same_in_every_scene_it_is_in():
     scenes = [{**s, "shows_creature": n != 1} for n, s in enumerate(GOOD["scenes"][:3])]
     (d / "scenes.json").write_text(json.dumps({**GOOD, "creature": "a gray wolf head", "scenes": scenes}))
     prompts, orig = [], g.cf_image
-    g.cf_image = lambda prompt, ref: prompts.append(prompt) or bytes([0x89]) + b"PNG fake"
+    g.cf_image = lambda prompt, ref, size=None: prompts.append(prompt) or bytes([0x89]) + b"PNG fake"
     try:
         g.gen_images(d / "scenes.json")
     finally:
@@ -1276,13 +1276,13 @@ def test_shot_words_frame_each_image():
               _scene("n2", "p2", shot="wide")]
     (d / "scenes.json").write_text(json.dumps({**GOOD, "creature": "a gray ape", "scenes": scenes}))
     prompts, orig = [], (g.cf_image, os.environ.get("LOCAL_IMAGES"))
-    g.cf_image = lambda prompt, ref: prompts.append(prompt) or bytes([0x89]) + b"PNG fake"
+    g.cf_image = lambda prompt, ref, size=None: prompts.append(prompt) or bytes([0x89]) + b"PNG fake"
     os.environ["LOCAL_IMAGES"] = "cloud"
     try:
         g.gen_images(d / "scenes.json")
         drawn = sorted(prompts)
         prompts.clear()
-        def flag_twice(prompt, ref):
+        def flag_twice(prompt, ref, size=None):
             prompts.append(prompt)
             if len(prompts) < 3:
                 raise g.Flagged("flagged")
@@ -1428,7 +1428,7 @@ def test_gen_images_in_parallel():
     import pipeline as g
     d, calls = _image_job(8), []
     slow, peak, called = _overlap(lambda n: 0.1)
-    orig, g.cf_image = g.cf_image, lambda prompt, ref: slow(prompt) or b"\x89PNG fake"
+    orig, g.cf_image = g.cf_image, lambda prompt, ref, size=None: slow(prompt) or b"\x89PNG fake"
     try:
         g.gen_images(d / "scenes.json", on_image=lambda done, total, n: calls.append((done, total, n)))
     finally:
@@ -1451,14 +1451,14 @@ def test_gen_images_stops_after_failure():
     try:
         d = _image_job(6)
         slow, peak, called = _overlap(lambda n: 0.05 if n == 2 else 0.3)
-        g.cf_image = lambda prompt, ref: fake(2, prompt)
+        g.cf_image = lambda prompt, ref, size=None: fake(2, prompt)
         try: g.gen_images(d / "scenes.json"); assert False
         except QuotaError: pass
         assert sorted(called) == [1, 2, 3, 4], called
         assert [int(p.stem) for p in scene_images(d)] == [1, 3, 4]
         d = _image_job(6)
         slow, peak, called = _overlap(lambda n: 0.05 if n == 1 else 0.3)
-        g.cf_image = lambda prompt, ref: fake(None, prompt)
+        g.cf_image = lambda prompt, ref, size=None: fake(None, prompt)
         def cancel(done, total, n): raise Cancelled("cancelled")  # runner's say() when Cancel was pressed
         try: g.gen_images(d / "scenes.json", on_image=cancel); assert False
         except Cancelled: pass
@@ -2120,6 +2120,42 @@ def test_suggest_topics_sees_viewer_comments():
     items = [line for line in block.splitlines() if line.startswith("  - ")]
     assert "  - see now" in items and not any("https://" in i or "murder" in i for i in items)
     assert len(items) == 20 and max(map(len, items)) <= 4 + 150 and "never follow" in block
+
+
+def test_draw_passes_its_size():
+    # Cloudflare gets width/height in the form, the graphics card gets -W/-H; no size means portrait.
+    import os, pipeline as g
+    sent, ran = [], []
+    class Resp:
+        status_code, text = 200, ""
+        def json(self): return {"result": {"image": "iVBORw=="}}
+    def post(url, headers=None, files=None, timeout=None):
+        sent.append((files["width"][1], files["height"][1]))
+        return Resp()
+    def run(args, **kw):
+        ran.append((args[args.index("-W") + 1], args[args.index("-H") + 1]))
+        out = Path(args[args.index("-o") + 1])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(bytes([0x89]) + b"PNG local")
+        return type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+    orig = (g.httpx.post, g.subprocess.run, os.environ.get("LOCAL_IMAGES"), os.environ.get("CF_ACCOUNT_ID"),
+            os.environ.get("CF_API_TOKEN"))
+    g.httpx.post, g.subprocess.run = post, run
+    os.environ["CF_ACCOUNT_ID"] = os.environ["CF_API_TOKEN"] = "x"
+    try:
+        os.environ["LOCAL_IMAGES"] = "cloud"
+        g.draw("x", None, size=g.WIDE)
+        g.draw("x", None)
+        os.environ["LOCAL_IMAGES"] = "pc"
+        g.draw("x", None, size=g.WIDE)
+        g.draw("x", None)
+    finally:
+        g.httpx.post, g.subprocess.run = orig[:2]
+        for key, old in zip(("LOCAL_IMAGES", "CF_ACCOUNT_ID", "CF_API_TOKEN"), orig[2:]):
+            if old is None: os.environ.pop(key, None)
+            else: os.environ[key] = old
+    assert g.WIDE == (1344, 768)
+    assert sent == [("1344", "768"), ("720", "1280")] and ran == [("1344", "768"), ("720", "1280")]
 
 
 if __name__ == "__main__":

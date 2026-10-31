@@ -912,6 +912,7 @@ def scene_images(job: Path) -> list[Path]:
 
 CF_MODEL = "@cf/black-forest-labs/flux-2-klein-4b"  # Cloudflare Workers AI, free tier
 IMAGE_W, IMAGE_H = 720, 1280
+WIDE = (1344, 768)  # long-form episode backgrounds, 16:9
 
 
 def image_ext(data: bytes) -> str:
@@ -933,10 +934,10 @@ def is_quota(status: int, text: str) -> bool:
     return status == 429 or (status != 200 and any(w in text.lower() for w in ("allocation", "quota")))
 
 
-def cf_image(prompt: str, ref: Path | None) -> bytes:
+def cf_image(prompt: str, ref: Path | None, size: tuple[int, int] = (IMAGE_W, IMAGE_H)) -> bytes:
     url = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CF_ACCOUNT_ID']}/ai/run/{CF_MODEL}"
     # (None, value) parts force multipart encoding, which this model requires even without images.
-    form = {"prompt": (None, prompt), "width": (None, str(IMAGE_W)), "height": (None, str(IMAGE_H))}
+    form = {"prompt": (None, prompt), "width": (None, str(size[0])), "height": (None, str(size[1]))}
     if ref:
         form["input_image_0"] = (ref.name, ref.read_bytes(), "image/png")
     resp = httpx.post(url, headers={"Authorization": f"Bearer {os.environ['CF_API_TOKEN']}"},
@@ -970,13 +971,13 @@ def idle_seconds() -> float:
     return ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000  # the tick count wraps
 
 
-def local_image(prompt: str) -> bytes:
+def local_image(prompt: str, size: tuple[int, int] = (IMAGE_W, IMAGE_H)) -> bytes:
     """One image drawn on this PC's graphics card with the same FLUX.2 klein 4B model as Cloudflare (quantized to fit
     4 GB, text encoder on the CPU), through stable-diffusion.cpp; about 90 s each, no quota."""
     out, models = LOCAL_DIR / f"out-{uuid.uuid4().hex}.png", LOCAL_DIR / "models"
     args = [LOCAL_DIR / "bin" / "sd-cli.exe", "--diffusion-model", models / "flux-2-klein-4b-Q4_0.gguf",
             "--vae", models / "flux2-klein-vae.safetensors", "--llm", models / "Qwen3-4B-Q4_K_M.gguf",
-            "-p", prompt, "-W", IMAGE_W, "-H", IMAGE_H, "--steps", 4, "--cfg-scale", 1.0, "--offload-to-cpu",
+            "-p", prompt, "-W", size[0], "-H", size[1], "--steps", 4, "--cfg-scale", 1.0, "--offload-to-cpu",
             "--flash-attn", "on", "--vae-tiling", "--vae-tile-size", "416x704", "--vae-tile-overlap", 0.15,
             "-s", -1, "-o", out]  # VAE tiles: a full-size decode runs out of VRAM; seed -1: random, like Cloudflare
     try:
@@ -997,19 +998,19 @@ def image_mode() -> str:
     return "auto" if mode == "on" else mode if mode in ("auto", "pc", "both") else "cloud"
 
 
-def draw(prompt: str, ref: Path | None) -> bytes:
+def draw(prompt: str, ref: Path | None, size: tuple[int, int] = (IMAGE_W, IMAGE_H)) -> bytes:
     """pc: the graphics card always draws. auto: the graphics card while the user is at the PC; away, Cloudflare,
     and the graphics card once Cloudflare's daily quota is used up. cloud: Cloudflare only. Read on every image,
     so a switch on the dashboard applies to the next one."""
     mode = image_mode()
     if mode == "pc" or (mode == "auto" and idle_seconds() < AWAY_AFTER):
-        return local_image(prompt)
+        return local_image(prompt, size)
     try:
-        return cf_image(prompt, ref)
+        return cf_image(prompt, ref, size)
     except QuotaError:
         if mode == "cloud":
             raise
-        return local_image(prompt)
+        return local_image(prompt, size)
 
 
 _cloud_out_until = 0.0  # when Cloudflare's used-up free quota resets (00:00 UTC); until then it isn't asked
