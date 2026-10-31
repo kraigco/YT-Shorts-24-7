@@ -326,10 +326,10 @@ h2 + .hint { margin-top: 4px; }
 .lead a { color: var(--text); font-weight: 600; text-decoration-color: var(--line-strong); }
 .road-track { position: relative; height: 8px; margin: 26px 8px 38px; border-radius: 4px; background: var(--line); }
 .road-track > i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--green);
-                  transform-origin: left; animation: grow 1.1s cubic-bezier(0.16, 1, 0.3, 1) both; }
+                  transform-origin: left; animation: grow 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
 .road-lamp { position: absolute; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%;
         background: #f4e6c8; border: 4px solid var(--surface); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
-        animation: walk 1.1s cubic-bezier(0.16, 1, 0.3, 1) both; }
+        animation: walk 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
 .road-track ol { list-style: none; margin: 0; padding: 0; }
 .road-track li { position: absolute; top: 18px; transform: translateX(-50%); font: 500 12px var(--mono);
                  color: var(--faint); }
@@ -342,7 +342,7 @@ h2 + .hint { margin-top: 4px; }
 .bars a { font-weight: 600; text-decoration-color: var(--line-strong); overflow-wrap: anywhere; }
 .bar { display: block; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 5px; background: var(--green); transform-origin: left;
-         animation: grow 0.9s cubic-bezier(0.16, 1, 0.3, 1) both; animation-delay: calc(var(--n, 0) * 80ms); }
+         animation: grow 0.45s cubic-bezier(0.16, 1, 0.3, 1) both; animation-delay: calc(var(--n, 0) * 30ms); }
 .nums { font-size: 13px; color: var(--muted); }
 .title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .x { padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line-strong); font: 500 12px var(--mono); color: var(--muted); white-space: nowrap; }
@@ -550,13 +550,18 @@ video { display: block; width: 100%; max-height: 78vh; border-radius: 6px; backg
    page's first topic and the new page's card share the view-transition name "started" (home(started=...)). CSS only. */
 @media (prefers-reduced-motion: no-preference) {
   @view-transition { navigation: auto; }
-  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.25s; }
-  ::view-transition-group(started) { animation-duration: 0.6s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+  ::view-transition-old(root) { animation: 90ms ease-out both vt-out; }  /* quick and clean: the old page clears
+     first instead of both pages showing through each other */
+  ::view-transition-new(root) { animation: 140ms ease-out 40ms both vt-in; }
+  ::view-transition-group(started) { animation-duration: 0.32s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+  ::view-transition-old(started), ::view-transition-new(started) { animation-duration: 0.32s; }
   .queue li:first-child { view-transition-name: started; }
   .queue:has(.go:focus-within) li:first-child { view-transition-name: none; }  /* another row's Start now: */
   .queue li:has(.go:focus-within) { view-transition-name: started; }  /* that row flies instead */
 }
 @keyframes arrived { from { box-shadow: 0 0 0 2px var(--amber), 0 0 28px var(--amber-soft); } }
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .track.work i.now, .steps.work .now::before { animation: none; }
   .spin { animation: none; border-right-color: var(--cyan); opacity: 0.6; }
@@ -1158,7 +1163,7 @@ def home(clip_error: str = "", picked: bool = False, started: str = "") -> str:
     job Start now just made, whose card the topic flies into and which glows once."""
     ch = selected()
     arrive = (f'<style>@media (prefers-reduced-motion: no-preference) {{ .queue li:first-child {{ view-transition-name:'
-              f' none; }} #j-{started} {{ view-transition-name: started; animation: arrived 1.8s ease-out 0.4s both; }} }}'
+              f' none; }} #j-{started} {{ view-transition-name: started; animation: arrived 0.9s ease-out both; }} }}'
               '</style>') if re.fullmatch(r"[a-z0-9-]+", started) and (p.JOBS / started).is_dir() else ""
     rows = [(j, *stage(j)) for j in runner.jobs()[::-1] if channels.job_channel(j).key == ch.key]
     group = lambda *states: [r for r in rows if r[2] in states]  # noqa: E731
