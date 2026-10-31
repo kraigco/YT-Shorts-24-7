@@ -43,7 +43,7 @@ NOTE_LIMIT = 1500
 SCHEDULER_INTERVAL = 30  # seconds between scheduler checks
 STALE = "rerender"  # marker file: an image or the music changed after the video was made
 REMADE = ("scenes.json", "scenes", "narration.wav", "narration.tmp.wav", "words.json", "clips", "video.mp4", "caption.txt",
-          "comment.txt", "motion", STALE)
+          "comment.txt", "motion", STALE, "episode_script.json", "plain.json")
 CANCELLED_NOTE = "Cancelled. Press Retry to pick up where it stopped, or Reject."
 SUGGESTING = threading.Event()  # set while Gemini suggests topics; one request at a time
 SUGGEST_ERROR: list[str] = []  # the last suggestion failure, until the home page shows it
@@ -175,6 +175,8 @@ def advance(job: Path) -> None:
 
     try:
         note(job, "")
+        if (job / "episode.json").exists():  # a long-form episode, on either channel
+            return _advance_episode(job, say)
         if channels.job_channel(job).kind == "skit":  # Roommate Wars: its own steps, no story-format pick
             return _advance_skit(job, say)
         while True:
@@ -295,13 +297,20 @@ def _voice_lines(job: Path, data: dict, cast: dict) -> list[Path]:
     return wavs
 
 
-def _advance_skit(job: Path, say) -> None:
+def _voiced(job: Path, data: dict, cast: dict, say) -> list[Path]:
+    """The voices for the render; a line lost since they were made is voiced on the card again."""
+    if not all((job / "lines" / f"{n:02d}.wav").exists() for n in range(1, len(data["lines"]) + 1)):
+        _on_card(job, say, lambda: _voice_lines(job, data, cast))
+    return _voice_lines(job, data, cast)
+
+
+def _advance_skit(job: Path, say, cast: dict | None = None) -> None:
     """A Roommate Wars skit (skit.py, skit_video.py): Gemini writes it; in one turn on the graphics card the
     backgrounds are drawn, then the voices made; then the Short and its thumbnail. Each step's work is kept, so a
-    retry resumes where it stopped."""
+    retry resumes where it stopped. cast: who plays it, Roommate Wars' cast.json when None."""
     import skit
     import skit_video
-    cast = _skit_cast()
+    cast = cast or _skit_cast()
     if p.get_status(job) == "drafted":
         if not (job / "skit.json").exists():
             say("Writing the skit with Gemini…")
@@ -320,9 +329,7 @@ def _advance_skit(job: Path, say) -> None:
         if not _promote(job, "script_ok", "images_ok"):
             return
     if p.get_status(job) == "images_ok":
-        if not all((job / "lines" / f"{n:02d}.wav").exists() for n in range(1, len(data["lines"]) + 1)):
-            _on_card(job, say, lambda: _voice_lines(job, data, cast))  # a line lost since: voiced on the card again
-        wavs = _voice_lines(job, data, cast)
+        wavs = _voiced(job, data, cast, say)
         skit_video.render_skit(job, data, cast, wavs, say, cancelled=lambda: cancelled(job))
         if not _promote(job, "images_ok", "rendered"):  # rejected while rendering
             return
@@ -333,6 +340,96 @@ def _advance_skit(job: Path, say) -> None:
         p.caption(job)
         _phone_copy(job)
         log(job, "Video ready")
+
+
+UNCHECKED = "Facts: couldn't be checked"  # episode.episode_checks' facts message when Gemini couldn't give a verdict
+UNCHECKED_NOTE = "Facts couldn't be checked (Gemini busy); press Retry later"
+
+
+def _advance_episode(job: Path, say) -> None:
+    """A long-form episode (episode.py, episode_video.py) of the season its episode.json names: Gemini writes it into
+    episode_script.json, and a failing check gets one rework, the version passing more checks kept; in one turn on
+    the graphics card the season's pictures are drawn, then the voices made; then the 16:9 video and its thumbnail,
+    the episode in the season's story so far, and its Shorts. It is never drawn with facts Gemini couldn't check. Each
+    step's work is kept, so a retry resumes where it stopped."""
+    import episode
+    import episode_video
+    import series
+    folder, _ = series.season_of(job)
+    season, n = episode.load_season(folder), json.loads((job / "episode.json").read_text(encoding="utf-8"))["n"]
+    ch, script = channels.job_channel(job), job / episode.SCRIPT
+    cast = series.cast(ch.key)
+
+    def failing(ep: dict) -> list[str]:
+        return [msg for ok, msg in episode.episode_checks(ep, season, n) if not ok]
+    if p.get_status(job) == "drafted":
+        if script.exists():  # a retry: checked again, as the facts may not have been
+            ep = json.loads(script.read_text(encoding="utf-8"))
+            failed = failing(ep)
+        else:
+            say("Writing the episode with Gemini…")
+            ep = episode.write_episode(season, n, cast, ch.kind)
+            failed = failing(ep)
+            if any(not msg.startswith(UNCHECKED) for msg in failed):  # a rework can't make Gemini check the facts
+                log(job, f"Reworking the episode with Gemini: {' | '.join(failed)}")  # no Cancel point: keeps the draft
+                redo = episode.rework_episode(ep, season, n, cast, ch.kind, failed)
+                if len(again := failing(redo)) < len(failed):
+                    ep, failed = redo, again
+            script.write_text(json.dumps(ep, ensure_ascii=False, indent=1), encoding="utf-8")
+        if any(msg.startswith(UNCHECKED) for msg in failed):
+            note(job, UNCHECKED_NOTE)  # stays drafted: resume_all and Retry check it again
+            return log(job, "Stopped: the facts couldn't be checked")
+        log(job, "Episode script ready" + (f", still failing: {' | '.join(failed)}" if failed else ""))
+        if not _promote(job, "drafted", "script_ok"):
+            return
+    ep = json.loads(script.read_text(encoding="utf-8"))
+    data = episode.as_skit(ep)
+    if p.get_status(job) == "script_ok":
+        _on_card(job, say, lambda: (say("Drawing the season's pictures…"), episode_video.season_images(folder, ep)),
+                 lambda: (say("Making the voices (Chatterbox)…"), _voice_lines(job, data, cast)))
+        log(job, "Pictures and voices ready")
+        if not _promote(job, "script_ok", "images_ok"):
+            return
+    if p.get_status(job) == "images_ok":
+        wavs = _voiced(job, data, cast, say)
+        images, props = episode_video.season_images(folder, ep)  # drawn before: found in the season's folder
+        episode_video.render_episode(job, ep, ch.key, wavs, images, props, say, lambda: cancelled(job))
+        try:  # a thumbnail that fails never undoes the video
+            episode_video.episode_thumbnail(job, ep, season, n, images)
+        except Exception as e:
+            log(job, f"Thumbnail failed: {e}")
+        if not _promote(job, "images_ok", "rendered"):  # rejected while rendering
+            return
+        log(job, "Video ready")
+        series.record(folder, n, job, ep["day_range"], ep["summary"])
+        log(job, f"Ep. {n} added to the season's story so far")
+        try:  # its Shorts (episode_shorts.py); a failure never undoes the episode
+            import episode_shorts
+            episode_shorts.make_shorts(job)
+        except Exception as e:
+            log(job, f"Shorts not made: {e}")
+
+
+def new_episode(key: str) -> Path:
+    """The channel's season's next episode as a new drafted job, its episode.json naming the season and n, for
+    advance to make. A ValueError when there is no season being made (every season is finished) or one of its
+    episodes is still being made: each episode is written from the ones before it."""
+    import series
+    with _lock:  # two quick presses make one job
+        folder = series.current(key)
+        if folder is None:
+            raise ValueError("no season to continue: start a new one")
+        for j in jobs():
+            if ((j / "episode.json").exists() and channels.job_channel(j).key == key
+                    and json.loads((j / "episode.json").read_text(encoding="utf-8"))["season"] == folder.name
+                    and p.get_status(j) not in ("rendered", "done", "rejected")):
+                raise ValueError(f"{(j / 'topic.txt').read_text(encoding='utf-8')} is still being made")
+        season = series.load(folder)
+        n = len(season["episodes"]) + 1
+        job = p.new_job(f"{season['title']} Ep. {n}", channel=key, status=None)  # unseen by jobs() till it's marked
+        (job / "episode.json").write_text(json.dumps({"season": folder.name, "n": n}), encoding="utf-8")
+        p.set_status(job, "drafted")
+    return job
 
 
 def _on_card(job: Path, say, *steps) -> None:

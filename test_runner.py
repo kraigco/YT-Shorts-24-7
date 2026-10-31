@@ -950,6 +950,182 @@ def test_skit_rework_remakes_the_short():
         assert json.loads((job / "skit.json").read_text(encoding="utf-8"))["lines"][0]["say"] == "Why is the fridge yelling?"
 
 
+@contextlib.contextmanager
+def episode_stubs(lantern: bool = True, episode=None, rework=None, facts='{"problems": []}', fail_render=None):
+    """Episode 3 of a season with 2 made, in temporary seasons and jobs folders. Gemini answers the episode prompt
+    with episode (a reply dict; test_episode's good one by default), the rework prompt with rework and the facts
+    prompt with facts (an exception is raised); the pictures, voices, render, thumbnail and episode_shorts are stubbed.
+    Yields (key, season folder, calls)."""
+    import sys, types
+    import episode as episode_mod, episode_video, series, voices
+    from test_episode import ARTICLE, lantern_season, reply, skit_season
+    key, tmp, calls = ("lantern" if lantern else "skits"), Path(tempfile.mkdtemp()), []
+    season = {k: v for k, v in (lantern_season() if lantern else skit_season()).items() if k != "source_text"}
+    folder = tmp / key / "seasons" / pipeline.slugify(season["title"])
+    series.save(folder, season)
+    if lantern:
+        (folder / "source.txt").write_text(ARTICLE, encoding="utf-8")
+    def gemini(prompt, json_mode=False, images=()):
+        part = ("facts" if "Check the facts" in prompt else "rework" if "A draft of this episode" in prompt else
+                "episode")
+        calls.append(("gemini", part))
+        answer = {"facts": facts, "rework": rework, "episode": episode or reply(lantern)}[part]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer if isinstance(answer, str) else json.dumps(answer)
+    def speak(text, voice, face, out, tone="normal"):
+        calls.append(("speak", voice))
+        out.write_bytes(b"wav")
+    def render(job, ep, key, wavs, images, props, say, cancelled):
+        if fail_render:
+            raise RuntimeError(fail_render.pop())
+        calls.append(("render", key, len(wavs)))
+        say("Drawing the episode's frames…")
+        (job / "video.mp4").write_bytes(b"video")
+    shorts = types.ModuleType("episode_shorts")
+    shorts.make_shorts = lambda job: calls.append(("shorts", job.name))
+    orig = (pipeline.JOBS, pipeline.gemini, series.seasons_dir, episode_video.season_images, voices.speak,
+            voices.release, episode_video.render_episode, episode_video.episode_thumbnail,
+            sys.modules.get("episode_shorts"), os.environ.get("VOICE_FILE"))
+    pipeline.JOBS, pipeline.gemini, series.seasons_dir = tmp / "jobs", gemini, lambda k: tmp / k / "seasons"
+    episode_video.season_images = lambda f, ep: calls.append(("pictures", f.name)) or ({}, {})  # drawn or found
+    voices.speak, voices.release = speak, lambda: calls.append(("release",))
+    episode_video.render_episode = render
+    episode_video.episode_thumbnail = lambda job, ep, season, n, images: calls.append(("thumbnail", n))
+    sys.modules["episode_shorts"], os.environ["VOICE_FILE"] = shorts, "narrator.wav"
+    episode_mod._problems.cache_clear()
+    try:
+        yield key, folder, calls
+    finally:
+        (pipeline.JOBS, pipeline.gemini, series.seasons_dir, episode_video.season_images, voices.speak,
+         voices.release, episode_video.render_episode, episode_video.episode_thumbnail) = orig[:8]
+        sys.modules.pop("episode_shorts") if orig[8] is None else sys.modules.__setitem__("episode_shorts", orig[8])
+        os.environ.pop("VOICE_FILE") if orig[9] is None else os.environ.__setitem__("VOICE_FILE", orig[9])
+        episode_mod._problems.cache_clear()
+
+
+def test_episode_runs_to_video():
+    # One advance: Gemini writes the episode, it passes its checks (facts against the article), the season's pictures
+    # are drawn and the narrator voices it in one turn on the card, then the video, its thumbnail, the season's story
+    # so far and the episode's Shorts.
+    import series
+    with episode_stubs() as (key, folder, calls):
+        job = runner.new_episode(key)
+        runner.advance(job)
+        assert get_status(job) == "rendered" and not runner.read_note(job), runner.read_note(job)
+        assert json.loads((job / "episode.json").read_text(encoding="utf-8")) == {"season": folder.name, "n": 3}
+        ep = json.loads((job / "episode_script.json").read_text(encoding="utf-8"))
+        assert ep["day_range"] == "Day 12-16" and len(ep["lines"]) == 108
+        assert [c for c in calls if c[0] == "gemini"] == [("gemini", "episode"), ("gemini", "facts")]  # no rework
+        kinds = [c[0] for c in calls if c[0] != "gemini"]
+        assert kinds[:110] == ["pictures"] + ["speak"] * 108 + ["release"], kinds  # one turn on the card
+        assert kinds[-3:] == ["render", "thumbnail", "shorts"], kinds
+        assert {c[1] for c in calls if c[0] == "speak"} == {"narrator.wav"}  # "You": the narrator's VOICE_FILE
+        assert ("render", "lantern", 108) in calls and calls.count(("shorts", job.name)) == 1
+        text = " | ".join(runner.read_log(job, 100))
+        steps = ("Writing the episode", "Episode script ready", "Drawing the season's pictures", "Making the voices",
+                 "Pictures and voices ready", "Drawing the episode's frames", "Video ready", "Ep. 3 added to")
+        assert [text.find(s) for s in steps] == sorted(text.find(s) for s in steps) and -1 not in [
+            text.find(s) for s in steps], text
+        assert series.load(folder)["episodes"][-1] == {"n": 3, "job": job.name, "day_range": "Day 12-16",
+                                                       "summary": ep["summary"]}
+        assert {"episode_script.json", "plain.json"} <= set(runner.REMADE) and not runner.unfinished(job)
+
+
+def test_new_episode_refuses():
+    # One episode of a season at a time, each written from the story so far: none while one is being made, none past
+    # the season's end.
+    import series
+    with episode_stubs(lantern=False) as (key, folder, calls):
+        try:
+            runner.new_episode("lantern")  # no season on this channel
+            raise AssertionError("made an episode with no season")
+        except ValueError:
+            pass
+        job = runner.new_episode(key)
+        assert (job / "topic.txt").read_text(encoding="utf-8") == "Prank War: The Thermostat Ep. 3"
+        assert (job / "channel.txt").read_text(encoding="utf-8") == key and get_status(job) == "drafted"
+        assert json.loads((job / "episode.json").read_text(encoding="utf-8")) == {"season": folder.name, "n": 3}
+        for status in ("drafted", "script_ok", "images_ok"):  # still being made
+            set_status(job, status)
+            try:
+                runner.new_episode(key)
+                raise AssertionError(f"made a second episode while one was {status}")
+            except ValueError:
+                pass
+        set_status(job, "rejected")  # not made after all: Ep. 3 again
+        again = runner.new_episode(key)
+        assert json.loads((again / "episode.json").read_text(encoding="utf-8"))["n"] == 3
+        set_status(again, "rendered")
+        series.record(folder, 3, again, "Day 12-16", "Jake wins a round.")
+        assert json.loads((runner.new_episode(key) / "episode.json").read_text(encoding="utf-8"))["n"] == 4
+        season = series.load(folder)
+        series.save(folder, {**season, "episodes": [{**season["episodes"][0], "n": n} for n in range(1, 8)]})
+        for j in runner.jobs():
+            set_status(j, "done")
+        try:
+            runner.new_episode(key)  # all 7 made: the dashboard offers a new season instead
+            raise AssertionError("made an episode past the season's end")
+        except ValueError:
+            pass
+        assert len(runner.jobs()) == 3
+
+
+def test_episode_retry_keeps_work():
+    # A render that fails leaves the script, pictures and voices; Retry only renders again.
+    import series
+    with episode_stubs(lantern=False, fail_render=["ffmpeg broke"]) as (key, folder, calls):
+        job = runner.new_episode(key)
+        runner.advance(job)
+        assert get_status(job) == "images_ok" and "ffmpeg broke" in runner.read_note(job)
+        assert runner.unfinished(job) and len(series.load(folder)["episodes"]) == 2  # not recorded yet
+        made = [c for c in calls if c[0] in ("gemini", "speak")]
+        assert len(made) == 1 + 108 and ("render", key, 108) not in calls
+        runner.advance(job)
+        assert get_status(job) == "rendered" and runner.read_note(job) == ""
+        assert [c for c in calls if c[0] in ("gemini", "speak")] == made and ("render", key, 108) in calls
+        assert [e["n"] for e in series.load(folder)["episodes"]] == [1, 2, 3]
+
+
+def test_episode_rework_keeps_the_better_script():
+    # A failing check gets one rework; whichever version passes more checks is kept, and one still failing is named
+    # in the log, then made: the job page shows its checks for Fix all.
+    from test_episode import reply
+    bad = reply(False)
+    bad["closing"][0]["say"] = "See you next time."  # no subscribe ask
+    worse = reply(False)
+    worse["cold_open"][0]["face"], worse["closing"][0]["say"] = "neutral", "Bye."
+    with episode_stubs(lantern=False, episode=bad, rework=reply(False)) as (key, folder, calls):
+        job = runner.new_episode(key)
+        runner.advance(job)
+        assert [c[1] for c in calls if c[0] == "gemini"] == ["episode", "rework"] and get_status(job) == "rendered"
+        assert "Subscribe" in json.loads((job / "episode_script.json").read_text(encoding="utf-8"))["lines"][-1]["say"]
+    with episode_stubs(lantern=False, episode=bad, rework=worse) as (key, folder, calls):
+        job = runner.new_episode(key)
+        runner.advance(job)
+        assert [c[1] for c in calls if c[0] == "gemini"] == ["episode", "rework"] and get_status(job) == "rendered"
+        assert json.loads((job / "episode_script.json").read_text(encoding="utf-8"))["lines"][-1]["say"] == (
+            "See you next time.")
+        assert "Ending:" in " | ".join(runner.read_log(job, 100))
+
+
+def test_episode_unchecked_facts_stop_before_the_pictures():
+    # Gemini couldn't check the facts: no rework (it can't help), and nothing is drawn, voiced or rendered until the
+    # facts are checked. The script is kept, so Retry only checks again.
+    with episode_stubs(facts=QuotaError("Gemini free-tier quota hit")) as (key, folder, calls):
+        job = runner.new_episode(key)
+        runner.advance(job)
+        assert get_status(job) == "drafted" and (job / "episode_script.json").exists()
+        assert runner.read_note(job) == "Facts couldn't be checked (Gemini busy); press Retry later"
+        assert [c[1] for c in calls] == ["episode", "facts"]  # no rework, no pictures, voices or render
+        assert runner.unfinished(job)  # the daily run tries again
+    with episode_stubs() as (key, folder, calls):
+        pipeline.JOBS = job.parent  # the same job, Gemini back: checked, then made
+        runner.advance(job)
+        assert get_status(job) == "rendered" and not runner.read_note(job)
+        assert [c[1] for c in calls if c[0] == "gemini"] == ["facts"]
+
+
 def test_topics_per_channel():
     import channels
     orig = (runner.TOPICS, runner.NICHE, channels.CHANNELS)

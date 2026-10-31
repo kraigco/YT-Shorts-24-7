@@ -12,6 +12,8 @@ inbox/
 dashboard.log
 .claude/worktrees/
 niche.txt
+seasons/
+channels/*/seasons/
 client_secrets.json
 youtube_token.json
 tools/local_image/
