@@ -1,0 +1,424 @@
+"""Long-form episodes (docs/superpowers/specs/2026-10-31-long-form-episodes-design.md, "Episode script"): Gemini writes
+one 8-10 minute episode of a season as a cold open, 4-6 chapters and a closing, in skit-format lines; parse_episode
+makes it safe to voice and draw, and episode_checks flags an episode that breaks its rules. Lantern Tales' episodes are
+narrated to "you", the stickman on screen, and keep to the legend's Wikipedia article; Roommate Wars' are a Prank War
+between the cast."""
+import difflib
+import functools
+import json
+import math
+import random
+import re
+from pathlib import Path
+
+import channels
+import pipeline as p
+import series
+import skit
+from sfx import NAMES as SFX
+from stickman import ACTIONS, FACES
+
+MIN_S, MAX_S, HOOK_S = 480, 600, 10  # seconds: an episode's spoken length, and when its first line is heard by
+# The spoken words that fill MIN_S-MAX_S at the voices' rate, rounded inward to hundreds: (1300, 1500).
+WORDS = (math.ceil(MIN_S * skit.WORDS_PER_SECOND / 100) * 100, math.floor(MAX_S * skit.WORDS_PER_SECOND / 100) * 100)
+SCRIPT = "episode_script.json"  # an episode job's script as parse_episode gave it; its cold open is never reused
+HOOK_FACES = ("shocked", "scared", "angry")
+# Roommate Wars' cold-open shapes; Lantern's are pipeline.HOOKS. An episode's shape turns with n, so no two episodes
+# of a season open the same way: the same opening every time reads as mass-produced, which YouTube demonetizes.
+SKIT_HOOKS = ("the prank's strangest result, mid-reaction, before anyone knows who did it",
+              "the victim's furious question about one odd, concrete detail",
+              "the prankster caught in the middle of setting a prank up",
+              "a precise number with its consequence (the ninth sticky note, two hours of silence)",
+              "a sound nobody can place, and the first wild guess about it",
+              "a truce offered at the worst possible moment",
+              "someone walking into a room that is wrong in one exact way",
+              "the second before a prank goes off, cut before anyone sees how it ends")
+
+EPISODE_PROMPT = """Write episode {n} of {planned} of "{title}", a series of {minutes} minute animated episodes in 16:9
+on the YouTube channel {channel}, for {audience}.
+The season: {premise}
+{story}
+{cast}
+The story so far:
+{so_far}
+This episode, Ep. {n}: {arc}
+{next}
+Every episode is a new story beat, never an earlier one's template with new names or places: YouTube takes the ads
+off mass-produced, repetitive videos. Pick up from the last episode by name (a person, place or thing from its
+summary), then move the season on.
+
+The episode, in this order:
+1. The cold open, all heard in the first {hook_s} seconds: drop viewers into this episode's {moment} moment,
+   mid-action, never a greeting, a recap or an introduction. Line 1 is shaped as {hook}, in 15
+   words or fewer. Its face is shocked, scared or angry, never neutral; it moves ("do" is jump, fall, shake or
+   hands_up, never none) and has a sound effect. Hold the outcome back: the episode comes back to that moment later
+   and only then shows how it ends. First write 3 different candidate first lines in "openings", then use the
+   strongest as line 1: the one a viewer scrolling past can't leave, with the most concrete, odd detail.
+   Never reuse or echo the cold opens of earlier episodes, their moment or their words:
+{cold_opens}
+2. 4 to 6 chapters of about 90 seconds each (about 200 to 250 spoken words), the episode's story in order. Each
+   chapter happens on one day, its "day" like "DAY {day}": this episode starts on Day {day} or later, and the days
+   only go forward. {opens}
+   Each chapter ends on a small cliffhanger: its last line asks a question or holds something back, never the
+   answer, and the next chapter picks it up.
+3. {final}
+4. The closing: one line that asks viewers to subscribe{ask}, worded fresh for this episode, with the word
+   "subscribe", never "follow".
+
+Length: about {words} spoken words in all, {minutes} minutes said aloud: count them.
+
+{lines}
+- Spoken American English, how people really talk: contractions, short punchy sentences. Never write a word in all
+  capitals: the voice reads capitals letter by letter. "say" is exactly what is spoken and shown as the subtitle: no
+  stage directions, emojis, sound words ("*gasp*") or speaker names in front.
+- Sound like a person telling it, never like AI: no "not X but Y" contrasts, no line that only restates the one
+  before, no run-ups like "Here's the thing", and never the words delve, testament, tapestry, pivotal, crucial,
+  intricate, vibrant or nestled.
+- Advertiser-friendly, so it earns full ads: {safe} Never the words blood, gore, corpse, murder, killer, stabbed or
+  suicide, or anything as graphic: they take the ads off.
+
+Also write:
+- "locations": every place this episode happens in, each a short name and a background prompt for an image model:
+  the empty place, no people, in plain physical words, wide. Use the season's places by their exact names and
+  prompts, and add at most 3 new ones:
+{places}
+- "props": 6 to 10 things the lines show as insert shots ({props}), each a short name and an image prompt: a
+  close-up of that object in its place, in plain physical words, no people, no text.{creature}
+- "title": under 45 characters, this episode's own curiosity hook from its cold open, without the season's name or
+  the episode number (they are added); no clickbait, all caps, emojis or hype words like insane or shocking.
+- "description": 1 or 2 short sentences saying what happens in this episode, in the words people search, without
+  giving its ending away, then a short question viewers will want to answer in the comments. No hashtags.
+- "tags": 5 to 8 tags without the # sign: "{tag}" first, then ones these viewers search.
+- "thumb": 2 to 4 big words for the thumbnail from the cold open's mystery, never its answer.
+- "summary": 2 or 3 sentences of what happens in this episode and how it ends, naming the people, places and things
+  by name, for writing the next episode.
+The examples in this prompt show the shape only: never reuse their wording.
+Return only JSON shaped like:
+{{"openings": ["...", "...", "..."], "title": "...", "description": "...", "tags": ["..."], "thumb": "...",
+  "summary": "...", "locations": {{"name": "prompt"}}, "props": {{"name": "prompt"}}, "cold_open": [LINE],
+  "chapters": [{{"day": "DAY {day}", "title": "...", "lines": [LINE]}}], "closing": [LINE]}}
+where each LINE is {line}"""
+
+LANTERN_LINES = """The narration: one narrator tells it all to "you", the viewer, in the second person and the present
+tense, like "Day 9. The calls stopped at midnight. You lift the lantern."
+- You are the stickman on screen, in a beanie, carrying a lantern, acting out each line as it is said; no one else
+  is ever on screen. Other people in the legend are only talked about, heard, or seen as a shadow.
+- Every real fact (each name, date, place, number and report) comes only from the article below, exactly as it
+  gives it. What you go through is this episode's own survival story, framed as "you" living the legend ("you hear
+  it before you see it"), never stated as history: never say anything happened that the article doesn't say.
+- The creature, whenever it is seen or described: {creature}
+- No gore and no deaths on screen, and you are never badly hurt. A death the article gives is said plainly and
+  briefly, never how anyone suffered.
+Each line is one sentence of 3 to 15 spoken words and gives:
+- "say": the spoken words.
+- "face": your face as it is said, exactly one of: {faces}.
+- "do": what you do as it is said: walk_in when you arrive, walk_out when you leave, point at what you see,
+  hands_up in panic, jump at a fright, fall at the biggest shock, shake with fear, think when puzzling it out, sneak
+  when creeping, pull or push at something stuck (showing it as the line's prop), none when the face says it all.
+  Exactly one of: {actions}.
+- "sfx": one on line 1 and on the big frights; most lines have "" for none. Exactly one of: {sfx}.
+- "where": one of the location names.
+- "show": a prop name when the line names that thing or reacts to it, so viewers see what is talked about; else "".
+- "reveal": true on the line that answers a chapter's question, false on every other."""
+
+SKIT_LINES = """The dialogue, spoken by the cast above only (no narrator, no extras), in character: their roles drive
+the jokes. Teen and adult humor, sharp and grown-up, never a kids' show (no baby talk, no lessons).
+- Each chapter is one prank or one payback in the war, harmless and relatable, somewhere viewers know. It is funny
+  because of the reactions and the twists, never because someone is hurt, truly scared or humiliated, and every
+  prank has a concrete, specific detail (never just "something weird").
+- Each chapter has its own reveal, its prank's twist, marked "reveal": true, a line or two before the chapter ends.
+- Something changes on every line: a different speaker, a different face, or an action. A laugh every two or three
+  lines.
+Each line is 2 to 12 spoken words and gives:
+- "who": exactly one cast name above, spelled the same.
+- "say": the spoken words.
+- "face", exactly one of: {faces}.
+- "tone": how it is said, fitting the face: excited, shout for shock or rage, whisper for plotting, sarcastic,
+  nervous when caught out, deadpan, normal. Exactly one of: {tones}.
+- "do": the action that acts the line out: walk_in when someone arrives, walk_out when they leave, point to accuse,
+  facepalm when it clicks, shrug to play innocent, laugh when cracking up, think when scheming, sneak when setting a
+  prank up, pull or push at something (showing it as the line's prop), none when the face says it all. Exactly one
+  of: {actions}.
+- "sfx": one on line 1 and on each reveal, 1 to 3 on other big beats; most lines have "" for none. Exactly one of:
+  {sfx}.
+- "where": one of the location names.
+- "show": a prop name when the line names that thing, points at it or reacts to it, else "". A prop that would give
+  a twist away is first shown on its reveal line.
+- "reveal": true on each chapter's reveal line, false on every other."""
+
+LANTERN_LINE = '{"say": "...", "face": "...", "do": "...", "sfx": "", "where": "...", "show": "", "reveal": false}'
+SKIT_LINE = ('{"who": "...", "say": "...", "face": "...", "tone": "...", "do": "...", "sfx": "", "where": "...", '
+             '"show": "", "reveal": false}')
+
+REWORK = """
+
+A draft of this episode broke these rules:
+{failed}
+Rewrite it so every rule above holds, keeping its story, its days and its best moments. Return the whole episode.
+Draft:
+{draft}"""
+
+# The fact check's brief (pipeline.FACT_CHECK reads it, then the article): what in an episode is a claim.
+FACT_BRIEF = """An episode of "{title}", narrated to "you", the viewer, in the second person: you live the legend where
+and when it happened. What you go through is the episode's own survival story, told as you living it ("you hear it
+before you see it"), never stated as history, so it is no claim. Every real name, date, place, number and report is a
+claim, and is exactly what the article says."""
+
+
+def load_season(folder: Path) -> dict:
+    """The season as write_episode, rework_episode and episode_checks take it: season.json plus its article's text
+    (source.txt, "" for Roommate Wars) as "source_text". Only for reading: season.json never holds the text."""
+    return {**series.load(folder), "source_text": p.job_source(folder)}
+
+
+def _named(value) -> dict[str, str]:
+    return {str(k): str(v) for k, v in value.items()} if isinstance(value, dict) else {}
+
+
+def parse_episode(raw: str, kind: str, cast: dict) -> dict:
+    """Gemini's episode JSON, checked and flattened: its cold open, chapters and closing become one list of
+    skit-format lines (skit.parse_line's rules and fallbacks), each with its "chapter" (0 the cold open, 1..k the
+    chapters, k+1 the closing) and "narrated" (every Lantern line: the narrator says it, "You" acts it). day_range
+    comes from the chapters' days. A ValueError when there's no episode to make: no title or summary, not 4-6
+    chapters, a chapter with no day or title, a part with no lines, a speaker not in the cast, a line with no words,
+    or under half the length (a reply cut short)."""
+    data = json.loads(series.FENCE.sub("", raw))
+    if not isinstance(data, dict) or not isinstance(data.get("title"), str) or not data["title"].strip():
+        raise ValueError("missing title")
+    text = {k: data[k].strip() if isinstance(data.get(k), str) else "" for k in ("description", "thumb", "summary")}
+    if not text["summary"]:
+        raise ValueError("no summary for the next episode to pick up from")
+    chapters = data.get("chapters")
+    if not isinstance(chapters, list) or not 4 <= len(chapters) <= 6:
+        raise ValueError(f"{len(chapters) if isinstance(chapters, list) else 'no'} chapters, not 4 to 6")
+    heads, parts = [], [("the cold open", data.get("cold_open"))]
+    for c, chapter in enumerate(chapters, 1):
+        chapter = chapter if isinstance(chapter, dict) else {}
+        day, title = re.search(r"\d+", str(chapter.get("day", ""))), chapter.get("title")
+        if not day or not isinstance(title, str) or not title.strip():
+            raise ValueError(f"chapter {c} has no day or title")
+        heads.append({"day": f"DAY {int(day[0])}", "title": title.strip()})
+        parts.append((f"chapter {c}", chapter.get("lines")))
+    parts.append(("the closing", data.get("closing")))
+    lantern = kind == "shorts"
+    places, props = _named(data.get("locations")), dict(list(_named(data.get("props")).items())[:10])
+    lines = []
+    for c, (name, part) in enumerate(parts):
+        if not isinstance(part, list) or not part:
+            raise ValueError(f"{name} has no lines")
+        for line in part:
+            if lantern and isinstance(line, dict):
+                line = {**line, "who": series.HERO.name}  # every Lantern line is the narrator's, acted by "You"
+            lines.append({**skit.parse_line(line, len(lines) + 1, cast, places, props), "chapter": c,
+                          "narrated": lantern})
+    words = sum(len(l["say"].split()) for l in lines)
+    if sum(skit.estimate_seconds(l["say"]) for l in lines) < MIN_S / 2:
+        raise ValueError(f"only {words} words, cut short: an episode is about {WORDS[0]:,} to {WORDS[1]:,}")
+    days = [int(h["day"].split()[1]) for h in heads]
+    lo, hi = min(days), max(days)
+    tags = data.get("tags")
+    return {"title": data["title"].strip(), **text,
+            "tags": [t for t in tags if isinstance(t, str)] if isinstance(tags, list) else [],
+            "day_range": f"Day {lo}" if lo == hi else f"Day {lo}-{hi}", "locations": places, "props": props,
+            "chapters": heads, "lines": lines}
+
+
+def _cold_open(job: str) -> str:
+    """The words of an earlier episode's cold open, from its job's script; "" when the job is gone."""
+    try:
+        ep = json.loads((p.JOBS / job / SCRIPT).read_text(encoding="utf-8"))
+        return " ".join(l["say"] for l in ep["lines"] if l["chapter"] == 0)
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
+def _prompt(season: dict, n: int, cast: dict, kind: str) -> str:
+    """EPISODE_PROMPT for episode n of the season, with Lantern's article after it. A ValueError, before any Gemini
+    call, for an episode past the season's end or a Lantern season without its article (load_season reads it)."""
+    lantern, planned = kind == "shorts", season["episodes_planned"]
+    if not 1 <= n <= planned:
+        raise ValueError(f"the season has episodes 1 to {planned}, not {n}")
+    article = season.get("source_text", "").strip() if lantern else ""
+    if lantern and not article:
+        raise ValueError(f"{season['title']!r} has no article text (source.txt) to keep its facts to")
+    before = sorted((e for e in season["episodes"] if e["n"] < n), key=lambda e: e["n"])
+    day = max((int(d) for e in before for d in re.findall(r"\d+", e["day_range"])), default=0) + 1
+    opens = [f"   - Ep. {e['n']}: “{said}”" for e in before if (said := _cold_open(e["job"]))]
+    shapes = p.HOOKS if lantern else SKIT_HOOKS
+    hook = shapes[(random.Random(season["title"]).randrange(len(shapes)) + n) % len(shapes)]
+    ch = next(c for c in channels.CHANNELS.values() if c.kind == kind)
+    finale = n == planned
+    on = {name: m for name, m in cast.items() if name in season["hero"]} or cast
+    who = (f"On screen: {series.HERO_ROLE}." if lantern else
+           "The cast on screen this season, the only ones who speak:\n" + "\n".join(
+               f"- {name}: {m.role}" if getattr(m, "role", "") else f"- {name}" for name, m in on.items()))
+    prompt = EPISODE_PROMPT.format(
+        n=n, planned=planned, title=season["title"], minutes=f"{MIN_S // 60} to {MAX_S // 60}", channel=ch.name,
+        audience=p.AUDIENCE if lantern else f"teen and adult {p.AUDIENCE}, uploaded as not made for kids",
+        premise=season["premise"], story=series.LANTERN_STORY if lantern else series.SKIT_STORY,
+        moment="most dangerous or strangest" if lantern else "strangest or most heated",
+        cast=who, so_far="\n".join(f"- Ep. {e['n']} ({e['day_range']}): {e['summary']}" for e in before)
+        or "- Nothing yet: this is the first episode. Set the season up: who, where, and what is at stake.",
+        arc=season["arc"][n - 1],
+        next="This is the season finale." if finale else
+        f"Next, Ep. {n + 1}: {season['arc'][n]} Don't tell it here: lead into it.",
+        hook_s=HOOK_S, hook=hook, cold_opens="\n".join(opens) or "   - (none yet)", day=day,
+        opens=(f'Each chapter\'s first line says its day, like "Day {day}. The fog came in at noon."' if lantern else
+               f'Each chapter\'s first line is its card, said by one of the cast like an announcer, exactly like '
+               f'"Prank War, Day {day}." with that chapter\'s day.'),
+        final=(f"This is the season finale: the last chapter closes the season's arc ("
+               f"{'you get out of the legend alive' if lantern else 'the war ends, with a last twist'}), and only it "
+               "may end on its answer.") if finale else
+        "The last chapter ends on the episode's biggest cliffhanger, leading into the next episode without telling it.",
+        ask=" for the next season" if finale else f' and watch Episode {n + 1}, said as "Episode {n + 1}"',
+        words=f"{WORDS[0]:,} to {WORDS[1]:,}",
+        lines=(LANTERN_LINES.format(creature=season["creature"], faces=", ".join(FACES), actions=", ".join(ACTIONS),
+                                    sfx=", ".join(SFX)) if lantern else
+               SKIT_LINES.format(faces=", ".join(FACES), tones=", ".join(skit.TONES), actions=", ".join(ACTIONS),
+                                 sfx=", ".join(SFX))),
+        safe=series.LANTERN_SAFE if lantern else series.SKIT_SAFE,
+        places="\n".join(f"  - {name}: {look}" for name, look in season["locations"].items()) or "  - (none yet)",
+        props="the creature, a clue, a sign of it" if lantern else "a prank's props, its result, its twist",
+        creature=" Any prop showing the creature has its description above, word for word, in its prompt."
+        if lantern else "", tag=ch.name.replace(" ", ""), line=LANTERN_LINE if lantern else SKIT_LINE)
+    also = " What you go through is your own story there, never history."
+    return prompt + (p.ARTICLE_NOTE.format(also=also, source=article) if lantern else "")
+
+
+def _written(prompt: str, kind: str, cast: dict) -> dict:
+    """Gemini's episode for prompt; a broken reply gets one more try, then its ValueError stands."""
+    for retry in (True, False):
+        try:
+            return parse_episode(p.gemini(prompt, json_mode=True), kind, cast)
+        except ValueError:
+            if not retry:
+                raise
+
+
+def write_episode(season: dict, n: int, cast: dict, kind: str) -> dict:
+    """Episode n of the season (as load_season gives it), written by Gemini."""
+    return _written(_prompt(season, n, cast, kind), kind, cast)
+
+
+def _draft(ep: dict) -> dict:
+    """ep in the shape EPISODE_PROMPT asks for, for a rework."""
+    keep = ("who", "say", "face", "tone", "do", "sfx", "where", "show", "reveal")
+
+    def part(c: int) -> list[dict]:
+        return [{k: l[k] for k in keep} for l in ep["lines"] if l["chapter"] == c]
+    return {**{k: ep[k] for k in ("title", "description", "tags", "thumb", "summary", "locations", "props")},
+            "cold_open": part(0), "chapters": [{**h, "lines": part(c)} for c, h in enumerate(ep["chapters"], 1)],
+            "closing": part(len(ep["chapters"]) + 1)}
+
+
+def rework_episode(ep: dict, season: dict, n: int, cast: dict, kind: str, failed: list[str]) -> dict:
+    """A rewrite of ep by the same brief that fixes the checks it failed (failed: their messages)."""
+    notes = "\n".join(f"- {msg}" for msg in failed)
+    return _written(_prompt(season, n, cast, kind) + REWORK.format(
+        failed=notes, draft=json.dumps(_draft(ep), ensure_ascii=False)), kind, cast)
+
+
+def as_skit(ep: dict) -> dict:
+    """The episode as a skit, for skit_video and skit_motion: its lines keep "chapter" and "narrated"."""
+    return {"lines": ep["lines"], "locations": ep["locations"], "props": ep["props"], "title": ep["title"]}
+
+
+SKIP = {"you", "your", "i", "day", "days", "ep", "episode"} | p.NOT_NAMES  # capitalized words that name no one
+
+
+def _names(summary: str, season: dict) -> list[tuple[str, int]]:
+    """What a summary names for the next episode to pick up, each with its re flags: the season's places it mentions
+    (any case), then its capitalized words but each sentence's first (case kept), less the season title's and its
+    hero's, which come back in every episode."""
+    common = SKIP | {w.lower() for w in re.findall(r"[A-Za-z]+", " ".join([season["title"], *season["hero"]]))}
+    places = [(pl, re.I) for pl in season["locations"] if re.search(rf"\b{re.escape(pl)}\b", summary, re.I)]
+    words = [w for s in p.split_sentences(summary) for w in re.findall(r"[A-Za-z]+", s)[1:]
+             if w[0].isupper() and w.lower() not in common]
+    return places + [(w, 0) for w in dict.fromkeys(words)]
+
+
+@functools.lru_cache(maxsize=8)
+def _fact_checked(said: str, brief: str, name: str) -> str:
+    # ponytail: an in-process cache, so the job page's checks don't ask Gemini on every view; a restart asks again
+    return p.fact_check(said, brief, name)
+
+
+def _changes(said: str, checked: str) -> str:
+    """The first 3 different changes the fact check made to said, word for word with a word around each ("“seven
+    people saw” → “two people saw”"); "" when it changed no word (spacing and punctuation aside)."""
+    a, b = (re.findall(r"\w+(?:['’]\w+)*", t) for t in (said, checked))
+    words = [[w.lower().replace("’", "'") for w in ws] for ws in (a, b)]
+    ops = [op for op in difflib.SequenceMatcher(None, *words, autojunk=False).get_opcodes() if op[0] != "equal"]
+    fixes = dict.fromkeys(f"“{' '.join(a[max(i - 1, 0):j + 1])}” → “{' '.join(b[max(k - 1, 0):m + 1])}”"
+                          for _, i, j, k, m in ops)
+    return "; ".join(list(fixes)[:3])
+
+
+def episode_checks(ep: dict, season: dict, n: int, seconds: list[float] | None = None) -> list[tuple[bool, str]]:
+    """The episode's rules, (passed, message) each, in this order: hook, cliffhangers, continuity, length, ending,
+    ad-safe words, and for Lantern (a season with a source article) its facts, from pipeline.fact_check against the
+    article (load_season's "source_text"). seconds is each line's length (estimated from its words when None); lines
+    are skit.GAP apart. The finale ends the season: its last chapter may close the arc, and it promises no next
+    episode."""
+    lines = ep["lines"]
+    seconds = [skit.estimate_seconds(l["say"]) for l in lines] if seconds is None else seconds
+    total = sum(seconds) + skit.GAP * (len(lines) - 1)
+    said = "\n".join(l["say"] for l in lines)
+    finale = n >= season["episodes_planned"]
+
+    first = lines[0]
+    hook = ((False, f"Hook: line 1 has a {first['face']} face; make it shocked, scared or angry")
+            if first["face"] not in HOOK_FACES else
+            (False, "Hook: line 1 stands still; give it an action (jump, fall, shake, hands_up)")
+            if first["do"] == "none" else
+            (False, f"Hook: line 1 takes {seconds[0]:.0f} s; say it within {HOOK_S} s")
+            if seconds[0] > HOOK_S else
+            (True, f"Hook: a {first['face']} face and a {first['do']} in the first {seconds[0]:.0f} s"))
+
+    k = len(ep["chapters"])
+    ends = {l["chapter"]: l for l in lines}  # each part's last line
+    spoiled = [c for c in range(k if finale else k + 1) if c in ends and ends[c]["reveal"]
+               and not re.search(r"\?\W*$", ends[c]["say"])]
+    where = (lambda c: "the cold open" if c == 0 else f"chapter {c} ({ep['chapters'][c - 1]['day']})")
+    cliff = ((False, f"Cliffhanger: {where(spoiled[0])} ends on its reveal; end it on a question or something held "
+                     "back, with the reveal a line or two before") if spoiled else
+             (True, "Cliffhangers: every chapter ends on a question or something held back"))
+
+    last = max((e for e in season["episodes"] if e["n"] < n), key=lambda e: e["n"], default=None)
+    names = _names(last["summary"], season) if n > 1 and last else []
+    hit = next((w for w, flags in names if re.search(rf"\b{re.escape(w)}\b", said, flags)), None)
+    continuity = ((True, f"Continuity: Ep. {n} has nothing before it to pick up") if n == 1 or not last else
+                  (True, f"Continuity: Ep. {last['n']}'s summary names no one to pick up") if not names else
+                  (True, f"Continuity: picks up “{hit}” from Ep. {last['n']}") if hit else
+                  (False, f"Continuity: nothing from Ep. {last['n']} comes back; name a person or place from its "
+                          f"summary ({', '.join(w for w, _ in names[:4])})"))
+
+    words, clock = len(said.split()), f"{int(total // 60)}:{int(total % 60):02d}"
+    length = ((True, f"Length: {clock}, {words:,} words") if MIN_S <= total <= MAX_S else
+              (False, f"Length: {clock} ({words:,} words); make it {MIN_S // 60} to {MAX_S // 60} minutes, about "
+                      f"{WORDS[0]:,} to {WORDS[1]:,} words"))
+
+    end = lines[-1]["say"]
+    named = re.search(rf"\b(?:Ep\.?|Episode) {n + 1}\b", end, re.I)
+    asks = skit.SUBSCRIBE.search(end) and not re.search(r"\bfollow\b", end, re.I) and bool(named) != finale
+    ending = ((True, "Ending: asks to subscribe" + ("" if finale else f" and watch Ep. {n + 1}")) if asks else
+              (False, "Ending: the finale's last line asks to subscribe, never to follow, and promises no next "
+                      "episode; like “Subscribe for the next season.”") if finale else
+              (False, f"Ending: the last line asks to subscribe and watch Ep. {n + 1}, never to follow; like "
+                      f"“Subscribe, and watch Episode {n + 1}.”"))
+
+    flagged = p.ad_flags("\n".join([ep["title"], ep["description"], ep["thumb"], said]))
+    ad = (not flagged, f"Ad-safe: {', '.join(flagged)} can limit ads; say it plainly or cut it" if flagged else
+          "Ad-safe: no words that limit ads")
+    checks = [hook, cliff, continuity, length, ending, ad]
+
+    if season.get("source"):
+        article = season.get("source_text", "").strip()
+        brief = FACT_BRIEF.format(title=season["title"]) + p.ARTICLE_NOTE.format(also="", source=article)
+        changed = _changes(said, _fact_checked(said, brief, season["source"])) if article else ""
+        checks.append((False, "Facts: the season's article (source.txt) is missing, so nothing can be checked")
+                      if not article else
+                      (False, f"Facts: the article says otherwise: {changed}; keep to it, and tell the rest as you "
+                              "living the legend") if changed else
+                      (True, f"Facts: what it names matches the article “{season['source']}”"))
+    return checks

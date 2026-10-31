@@ -221,9 +221,10 @@ def create(key: str, pick: dict) -> Path:
     folder = seasons_dir(key) / p.slugify(data["title"])
     if (folder / "season.json").exists():
         raise ValueError(f"there is already a season {data['title']!r}")
-    save(folder, data)
-    if article:
+    folder.mkdir(parents=True, exist_ok=True)
+    if article:  # first: a season.json is a season, and a Lantern season is never without its facts
         (folder / "source.txt").write_text(article, encoding="utf-8")
+    save(folder, data)
     return folder
 
 

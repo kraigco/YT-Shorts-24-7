@@ -217,6 +217,21 @@ def _named(say: str, props, secret: set, names: set) -> str:
     return ""
 
 
+def parse_line(line, n: int, cast: dict, places: dict, props: dict) -> dict:
+    """Line n of a Gemini script, checked and filled in: an unknown face, tone, action, sound effect, place or prop
+    falls back; a speaker who isn't in the cast or a line with no words is a ValueError (episode.py's lines too)."""
+    line = line if isinstance(line, dict) else {}
+    who, say = line.get("who"), line.get("say")
+    if not isinstance(who, str) or who not in cast:
+        raise ValueError(f"line {n}: {who!r} is not in the cast ({', '.join(cast)})")
+    if not isinstance(say, str) or not say.strip():
+        raise ValueError(f"line {n} has no words")
+    return {"who": who, "say": _tidy(say), "face": _pick(line.get("face"), FACES, "neutral"),
+            "tone": _pick(line.get("tone"), TONES, "normal"), "do": _pick(line.get("do"), ACTIONS, "none"),
+            "sfx": _pick(line.get("sfx"), SFX, ""), "where": _pick(line.get("where"), places, next(iter(places), "")),
+            "show": _pick(line.get("show"), props, ""), "reveal": line.get("reveal") is True}
+
+
 def parse_skit(raw: str, cast: dict) -> dict:
     """Gemini's skit JSON, checked and filled in. An unknown face, tone, action, sound effect, place or prop falls
     back, since a stickman can always be drawn and voiced; a missing title, no lines, a line with no words or a speaker
@@ -228,21 +243,9 @@ def parse_skit(raw: str, cast: dict) -> dict:
         raise ValueError("no lines")
     places = data.get("locations")
     places = {str(k): str(v) for k, v in places.items()} if isinstance(places, dict) else {}
-    first = next(iter(places), "")
     props = data.get("props")
     props = {str(k): str(v) for k, v in list(props.items())[:3]} if isinstance(props, dict) else {}
-    lines = []
-    for n, line in enumerate(data["lines"], 1):
-        line = line if isinstance(line, dict) else {}
-        who, say = line.get("who"), line.get("say")
-        if not isinstance(who, str) or who not in cast:
-            raise ValueError(f"line {n}: {who!r} is not in the cast ({', '.join(cast)})")
-        if not isinstance(say, str) or not say.strip():
-            raise ValueError(f"line {n} has no words")
-        lines.append({"who": who, "say": _tidy(say), "face": _pick(line.get("face"), FACES, "neutral"),
-                      "tone": _pick(line.get("tone"), TONES, "normal"), "do": _pick(line.get("do"), ACTIONS, "none"),
-                      "sfx": _pick(line.get("sfx"), SFX, ""), "where": _pick(line.get("where"), places, first),
-                      "show": _pick(line.get("show"), props, ""), "reveal": line.get("reveal") is True})
+    lines = [parse_line(line, n, cast, places, props) for n, line in enumerate(data["lines"], 1)]
     at = next((i for i, l in enumerate(lines) if l["reveal"]), len(lines))
     key = [w for w in re.findall(r"[a-z]{3,}", str(data.get("reveal_key", "")).lower()) if w not in FILLER]
     twist = [p for p in props if any(re.search(rf"\b{k}", p, re.IGNORECASE) for k in key)]

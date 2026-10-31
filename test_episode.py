@@ -1,0 +1,372 @@
+import json
+import shutil
+import tempfile
+from pathlib import Path
+
+import episode
+import pipeline
+import series
+import skit
+from stickman import ACTIONS, FACES
+
+ROOT = Path(__file__).resolve().parent
+SKITS = skit.load_cast(ROOT / "channels" / "skits" / "cast.json")
+LANTERN = {"You": skit.Member((series.HERO, "narrator.wav"))}
+ARTICLE = ("The Mothman is a creature reportedly seen in Point Pleasant, West Virginia, from November 15, 1966. "
+           "Reporter Mary Hyre wrote about the sightings near the TNT area.")
+
+
+def lantern_season(**over) -> dict:
+    """A 6-episode Lantern season with episodes 1 and 2 made, loaded with its article as load_season gives it."""
+    data = {"title": "Survive the Mothman", "premise": "You spend November 1966 in Point Pleasant, by the river.",
+            "episodes_planned": 6, "hero": ["You"],
+            "creature": "a tall gray figure with folded wings and glowing red eyes", "source": "Mothman",
+            "locations": {"TNT area": "abandoned concrete bunkers in a misty field at night",
+                          "Silver Bridge": "a steel bridge over a dark river at night"},
+            "arc": ["You arrive as the first reports come in.", "You search the bunkers.",
+                    "The lights follow you to the bridge.", "The phone calls start.", "A stranger warns you.",
+                    "The bridge."],
+            "episodes": [{"n": 1, "job": "2026-11-01-survive-the-mothman-ep-1", "day_range": "Day 1-4",
+                          "summary": "You arrive in Point Pleasant and hear about the red eyes."},
+                         {"n": 2, "job": "2026-11-02-survive-the-mothman-ep-2", "day_range": "Day 5-11",
+                          "summary": "You search the TNT area with Mary Hyre's notes. Something follows you home."}],
+            "playlist_id": "", "source_text": ARTICLE}
+    data.update(over)
+    return data
+
+
+def skit_season(**over) -> dict:
+    data = {"title": "Prank War: The Thermostat", "premise": "Jake turns the heat up; Ben and Mia strike back.",
+            "episodes_planned": 7, "hero": ["Jake", "Ben", "Mia"], "creature": "", "source": "",
+            "locations": {"kitchen": "a small kitchen, white fridge, window over the sink"},
+            "arc": [f"Day {i}: the war escalates" for i in range(1, 8)],
+            "episodes": [{"n": 1, "job": "2026-11-01-prank-war-ep-1", "day_range": "Day 1-5",
+                          "summary": "Jake hides the thermostat dial in the kitchen. Ben swears payback."},
+                         {"n": 2, "job": "2026-11-02-prank-war-ep-2", "day_range": "Day 6-11",
+                          "summary": "Ben fills the kitchen with balloons. Mia picks a side."}],
+            "playlist_id": ""}
+    data.update(over)
+    return data
+
+
+def reply(lantern: bool = True, **over) -> dict:
+    """Gemini's reply for episode 3: a cold open, 5 chapters (Day 12-16) of 21 lines and a closing, 1,400 words
+    (about 9 minutes), that passes every check."""
+    place = "TNT area" if lantern else "kitchen"
+
+    def line(say: str, i: int = 0, **kw) -> dict:
+        out = {"say": say, "face": "scared", "do": "none", "sfx": "", "where": place, "show": "", "reveal": False}
+        if not lantern:
+            out.update(who=("Jake", "Ben", "Mia")[i % 3], tone="normal")
+        out.update(kw)
+        return out
+    body = (f"You keep the lantern low and walk along the edge of the {place}." if lantern else
+            f"Nobody touches the thermostat in this {place} again, okay, not you and not me.")
+    chapters = []
+    for c in range(1, 6):
+        day = 11 + c
+        opener = f"Day {day}. It is November 1966 and the fog comes early." if lantern else f"Prank War, Day {day}."
+        chapters.append({"day": f"Day {day}", "title": f"Night {c}", "lines": (
+            [line(opener, 2)] + [line(body, i) for i in range(18)]
+            + [line("So that is what made the noise.", 1, face="shocked", reveal=True),
+               line("But who left the door open?", 0)])})
+    data = {"openings": ["one", "two", "three"], "title": "The lights over the bunkers",
+            "description": "You follow the lights. Would you open the door?", "tags": ["LanternTales", "Mothman"],
+            "thumb": "Red Eyes", "summary": "You follow the lights to the Silver Bridge. Someone is waiting there.",
+            "locations": {place: "a place at night"}, "props": {"red eyes": "two red lights in the dark"},
+            "cold_open": [line("A shape with red eyes is standing right behind you.", 0, face="shocked", do="jump",
+                               sfx="sting", show="red eyes"), line("Do not turn around yet.", 1)],
+            "chapters": chapters,
+            "closing": [line("Subscribe, and watch Episode 4 to see if you get out.", 2)]}
+    data.update(over)
+    return data
+
+
+def raw(lantern: bool = True, **over) -> str:
+    return json.dumps(reply(lantern, **over))
+
+
+def stub_facts(fn):
+    """pipeline.fact_check stubbed with fn, its in-process cache emptied; returns the real one to restore."""
+    orig = pipeline.fact_check
+    pipeline.fact_check = fn
+    episode._fact_checked.cache_clear()
+    return orig
+
+
+def failing(ep: dict, season: dict, n: int, seconds=None) -> list[int]:
+    return [i + 1 for i, (ok, _) in enumerate(episode.episode_checks(ep, season, n, seconds)) if not ok]
+
+
+def test_parse_episode_good():
+    ep = episode.parse_episode("```json\n" + raw() + "\n```", "shorts", LANTERN)
+    assert set(ep) == {"title", "description", "tags", "thumb", "summary", "day_range", "locations", "props",
+                       "chapters", "lines"}
+    assert 4 <= len(ep["chapters"]) <= 6 and ep["chapters"][0] == {"day": "DAY 12", "title": "Night 1"}
+    assert ep["day_range"] == "Day 12-16" and ep["title"] == "The lights over the bunkers"
+    assert ep["summary"].startswith("You follow the lights")
+    assert ep["props"] == {"red eyes": "two red lights in the dark"}
+    lines = ep["lines"]
+    assert len(lines) == 2 + 5 * 21 + 1
+    assert all(l["face"] in FACES and l["do"] in ACTIONS for l in lines)
+    assert all(l["who"] == "You" and l["narrated"] is True for l in lines)
+    assert [l["chapter"] for l in lines[:3]] == [0, 0, 1] and lines[-1]["chapter"] == 6
+    assert lines[0] == {"who": "You", "say": "A shape with red eyes is standing right behind you.", "face": "shocked",
+                        "tone": "normal", "do": "jump", "sfx": "sting", "where": "TNT area", "show": "red eyes",
+                        "reveal": False, "chapter": 0, "narrated": True}
+    odd = reply()
+    odd["cold_open"][1].update(who="Narrator", face="furious", do="moonwalk", sfx="airhorn", where="moon", show="x",
+                               say="  i can't look.  ")
+    odd["chapters"][2]["day"] = "day 14!"
+    line = episode.parse_episode(json.dumps(odd), "shorts", LANTERN)["lines"][1]
+    assert line == {"who": "You", "say": "I can't look.", "face": "neutral", "tone": "normal", "do": "none", "sfx": "",
+                    "where": "TNT area", "show": "", "reveal": False, "chapter": 0, "narrated": True}
+    sk = episode.parse_episode(raw(lantern=False), "skit", SKITS)
+    assert len(sk["chapters"]) == 5 and all(l["narrated"] is False for l in sk["lines"])
+    assert {l["who"] for l in sk["lines"]} == {"Jake", "Ben", "Mia"}
+    assert all(l["face"] in FACES and l["do"] in ACTIONS for l in sk["lines"])
+    assert sk["lines"][2] == {"who": "Mia", "say": "Prank War, Day 12.", "face": "scared", "tone": "normal",
+                              "do": "none", "sfx": "", "where": "kitchen", "show": "", "reveal": False, "chapter": 1,
+                              "narrated": False}
+    assert episode.as_skit(sk) == {"lines": sk["lines"], "locations": {"kitchen": "a place at night"},
+                                   "props": sk["props"], "title": sk["title"]}
+
+
+def test_parse_episode_rejects():
+    def chapters(k: int) -> list:
+        return reply()["chapters"][:k]
+    empty_say = reply(lantern=False)
+    empty_say["chapters"][1]["lines"][3]["say"] = "  "
+    stranger = reply(lantern=False)
+    stranger["chapters"][0]["lines"][2]["who"] = "Narrator"
+    no_lines = reply()
+    no_lines["chapters"][3]["lines"] = []
+    no_day = reply()
+    no_day["chapters"][1]["day"] = "soon"
+    short = reply()
+    for ch in short["chapters"]:
+        ch["lines"] = ch["lines"][:2]
+    cases = [(json.dumps(reply(chapters=[])), "shorts", LANTERN, "chapters"),
+             (json.dumps(reply(chapters=None)), "shorts", LANTERN, "chapters"),
+             (json.dumps(stranger), "skit", SKITS, "Narrator"),
+             (json.dumps(empty_say), "skit", SKITS, "no words"),
+             (json.dumps(no_lines), "shorts", LANTERN, "chapter 4"),
+             (json.dumps(reply(chapters=chapters(3))), "shorts", LANTERN, "3 chapters"),
+             (json.dumps(reply(chapters=chapters(5) + chapters(2))), "shorts", LANTERN, "7 chapters"),
+             (json.dumps(no_day), "shorts", LANTERN, "chapter 2"),
+             (json.dumps(reply(cold_open=[])), "shorts", LANTERN, "cold open"),
+             (json.dumps(reply(closing=None)), "shorts", LANTERN, "closing"),
+             (json.dumps(reply(summary=" ")), "shorts", LANTERN, "summary"),
+             (json.dumps(reply(title="")), "shorts", LANTERN, "title"),
+             (json.dumps(short), "shorts", LANTERN, "short"),
+             (raw(), "shorts", SKITS, "You"),  # Lantern's lines are "You"'s: a cast without them can't voice it
+             ("not json", "shorts", LANTERN, ""), ("[]", "shorts", LANTERN, "")]
+    for text, kind, cast, why in cases:
+        try:
+            episode.parse_episode(text, kind, cast)
+            assert False, why
+        except ValueError as e:
+            assert why in str(e), (why, str(e))
+
+    orig = pipeline.gemini
+    replies, asked = [], []
+    try:
+        pipeline.gemini = lambda prompt, json_mode=False, images=(): asked.append(json_mode) or replies.pop(0)
+        replies[:] = [json.dumps(reply(chapters=chapters(3))), raw()]
+        ep = episode.write_episode(lantern_season(), 3, LANTERN, "shorts")
+        assert ep == episode.parse_episode(raw(), "shorts", LANTERN) and asked == [True, True]  # the second reply
+        replies[:] = ["not json", "still not json"]
+        try:
+            episode.write_episode(lantern_season(), 3, LANTERN, "shorts")
+            assert False, "two broken replies"
+        except ValueError:
+            pass
+        replies[:] = ["{}", "{}"]
+        try:
+            episode.rework_episode(ep, lantern_season(), 3, LANTERN, "shorts", ["Hook: fix it"])
+            assert False, "two broken reworks"
+        except ValueError:
+            pass
+        asked.clear()
+        for season, n in ((lantern_season(source_text=""), 3), (lantern_season(), 7)):
+            try:
+                episode.write_episode(season, n, LANTERN, "shorts")  # no article, or past the season's end
+                assert False, n
+            except ValueError:
+                pass
+        assert asked == []  # refused before asking Gemini
+    finally:
+        pipeline.gemini = orig
+
+
+def test_episode_checks():
+    calls = []
+    orig = stub_facts(lambda script, brief, name="": calls.append((script, brief, name)) or script)
+    try:
+        season = lantern_season()
+        ep = episode.parse_episode(raw(), "shorts", LANTERN)
+        checks = episode.episode_checks(ep, season, 3)
+        assert len(checks) == 7 and all(ok for ok, _ in checks), checks
+        assert "TNT" in checks[2][1]  # what it picked up from episode 2
+        script, brief, name = calls[0]
+        assert name == "Mothman" and ARTICLE in brief and "November 1966" in script
+        assert "red eyes is standing right behind you" in script and "Subscribe" in script
+        episode.episode_checks(ep, season, 3)
+        assert len(calls) == 1  # the same words: no second Gemini call
+        n_lines = len(ep["lines"])
+        assert failing(ep, season, 3, [(540 - skit.GAP * (n_lines - 1)) / n_lines] * n_lines) == []
+
+        def mutated(fn, base: dict = ep) -> dict:
+            out = json.loads(json.dumps(base))
+            fn(out)
+            return out
+        neutral = mutated(lambda e: e["lines"][0].update(face="neutral"))
+        assert failing(neutral, season, 3) == [1]
+        still = mutated(lambda e: e["lines"][0].update(do="none"))
+        assert failing(still, season, 3) == [1]
+        slow = [12.0] + [(540 - 12 - skit.GAP * (n_lines - 1)) / (n_lines - 1)] * (n_lines - 1)
+        assert failing(ep, season, 3, slow) == [1]  # the hook isn't heard within 10 s
+
+        def end_on_reveal(e):  # chapter 2's last line, its question, goes: it ends on its reveal
+            last = max(i for i, l in enumerate(e["lines"]) if l["chapter"] == 2)
+            del e["lines"][last]
+        assert failing(mutated(end_on_reveal), season, 3) == [2]
+
+        def end_on_asking_reveal(e):
+            end_on_reveal(e)
+            for l in e["lines"]:
+                if l["reveal"]:
+                    l["say"] = "Is that what made the noise?"
+        assert failing(mutated(end_on_asking_reveal), season, 3) == []
+
+        def forget(e):
+            for l in e["lines"]:
+                l["say"] = l["say"].replace("TNT area", "old road")
+        lost = mutated(forget)
+        assert failing(lost, season, 3) == [3]
+        assert "TNT area" in episode.episode_checks(lost, season, 3)[2][1]  # names what to pick up
+        assert episode.episode_checks(lost, season, 1)[2][0] is True  # episode 1: nothing to pick up
+        assert failing(lost, lantern_season(episodes=[]), 3) == []  # no summary to pick up from
+
+        assert failing(ep, season, 3, [(300 - skit.GAP * (n_lines - 1)) / n_lines] * n_lines) == [4]
+        assert failing(ep, season, 3, [(620 - skit.GAP * (n_lines - 1)) / n_lines] * n_lines) == [4]
+
+        assert failing(mutated(lambda e: e["lines"][-1].update(say="Subscribe to see if you get out.")), season,
+                       3) == [5]
+        assert failing(mutated(lambda e: e["lines"][-1].update(say="Watch Episode 4 to see if you get out.")), season,
+                       3) == [5]
+        assert failing(mutated(lambda e: e["lines"][-1].update(say="Follow and subscribe for Ep. 4.")), season,
+                       3) == [5]
+        assert failing(mutated(lambda e: e["lines"][-1].update(say="Subscribe, then watch Ep. 4.")), season, 3) == []
+
+        assert failing(mutated(lambda e: e["lines"][5].update(say=e["lines"][5]["say"] + " A corpse.")), season,
+                       3) == [6]
+        assert "corpse" in episode.episode_checks(mutated(lambda e: e.update(title="The corpse")), season, 3)[5][1]
+
+        finale = lantern_season(episodes_planned=3, arc=season["arc"][:3])
+        last_ep = mutated(lambda e: e["lines"][-1].update(say="Subscribe for the next season."))
+        assert failing(last_ep, finale, 3) == []
+        assert failing(ep, finale, 3) == [5]  # a finale promises no Episode 4
+        assert failing(last_ep, season, 3) == [5]
+        assert failing(mutated(end_on_reveal, last_ep), finale, 3) == [2]  # a middle chapter still needs one
+
+        def last_on_reveal(e):
+            last = max(i for i, l in enumerate(e["lines"]) if l["chapter"] == 5)
+            del e["lines"][last]
+        assert failing(mutated(last_on_reveal, last_ep), finale, 3) == []  # the finale's last chapter closes the arc
+        assert failing(mutated(last_on_reveal), season, 3) == [2]
+
+        stub_facts(lambda script, brief, name="": script.replace("November 1966", "December 1967"))
+        checks = episode.episode_checks(ep, season, 3)
+        assert [i + 1 for i, (ok, _) in enumerate(checks) if not ok] == [7]
+        assert "December 1967" in checks[6][1] and checks[6][1].count("November 1966") == 1  # each fix once
+        stub_facts(lambda script, brief, name="": " ".join(script.split()).replace(".", " ."))  # spacing only
+        assert failing(ep, season, 3) == []
+        no_article = episode.episode_checks(ep, lantern_season(source_text=""), 3)
+        assert [ok for ok, _ in no_article][6] is False and "source.txt" in no_article[6][1]
+
+        stub_facts(lambda script, brief, name="": 1 / 0)  # skits have no article: never asked
+        sk = episode.parse_episode(raw(lantern=False), "skit", SKITS)
+        checks = episode.episode_checks(sk, skit_season(), 3)
+        assert len(checks) == 6 and all(ok for ok, _ in checks), checks
+    finally:
+        stub_facts(orig)
+
+
+def test_episode_prompt():
+    tmp = Path(tempfile.mkdtemp())
+    orig_gemini, orig_jobs = pipeline.gemini, pipeline.JOBS
+    prompts = []
+    try:
+        pipeline.JOBS = tmp
+        season = lantern_season()
+        for e, opener in zip(season["episodes"], ("The radio in the truck says your name.",
+                                                   "Something knocks on the bunker door from inside.")):
+            (tmp / e["job"]).mkdir()
+            ep = episode.parse_episode(raw(cold_open=[{"say": opener, "face": "shocked", "do": "jump"}]), "shorts",
+                                       LANTERN)
+            (tmp / e["job"] / episode.SCRIPT).write_text(json.dumps(ep), encoding="utf-8")
+        pipeline.gemini = lambda prompt, json_mode=False, images=(): prompts.append(prompt) or raw()
+        episode.write_episode(season, 3, LANTERN, "shorts")
+        prompt = prompts[0]
+        assert season["premise"] in prompt and "Survive the Mothman" in prompt
+        assert all(e["summary"] in prompt for e in season["episodes"])
+        assert "The lights follow you to the bridge." in prompt  # this episode's arc line
+        assert "The phone calls start." in prompt  # the next one's, to lead into
+        assert "The radio in the truck says your name." in prompt and "knocks on the bunker door" in prompt
+        assert "1,300 to 1,500" in prompt and "8 to 10 minute" in prompt and "Episode 4" in prompt
+        assert "Day 12" in prompt and ARTICLE in prompt and season["creature"] in prompt
+        assert "TNT area: abandoned concrete bunkers" in prompt  # the season's places, to reuse
+        assert series.LANTERN_SAFE in prompt and "corpse" in prompt  # the ad bans
+        assert '"you"' in prompt and "never stated as history" in prompt
+        shapes = [h for h in pipeline.HOOKS if h in prompt]
+        assert len(shapes) == 1
+        episode.write_episode(season, 2, LANTERN, "shorts")
+        assert shapes[0] not in prompts[1]  # the next episode opens another way
+
+        ep = episode.parse_episode(raw(), "shorts", LANTERN)
+        pipeline.gemini = lambda prompt, json_mode=False, images=(): prompts.append(prompt) or raw(title="Reworked")
+        assert episode.rework_episode(ep, season, 3, LANTERN, "shorts", ["Hook: line 1 has a neutral face",
+                                                                        "Length: 5:00"])["title"] == "Reworked"
+        assert prompts[-1].startswith(prompts[0])  # the same brief, then the notes and the draft
+        assert "- Hook: line 1 has a neutral face\n- Length: 5:00" in prompts[-1]
+        draft = json.loads(prompts[-1].rsplit("Draft:\n", 1)[1])
+        assert draft["chapters"][0]["day"] == "DAY 12" and len(draft["chapters"][0]["lines"]) == 21
+        assert draft["cold_open"][0]["say"] == ep["lines"][0]["say"] and len(draft["closing"]) == 1
+        assert episode.parse_episode(json.dumps(draft), "shorts", LANTERN) == ep  # the draft parses back as it was
+
+        prompts.clear()
+        pipeline.gemini = lambda prompt, json_mode=False, images=(): prompts.append(prompt) or raw(lantern=False)
+        episode.write_episode(skit_season(episodes=[]), 1, SKITS, "skit")
+        prompt = prompts[0]
+        assert "Prank War, Day" in prompt and "Day 1" in prompt and "(none yet)" in prompt
+        assert all(f"- {name}: {SKITS[name].role}" in prompt for name in ("Jake", "Ben", "Mia"))
+        assert "Mr. Grumble" not in prompt  # not on screen this season
+        assert series.SKIT_SAFE in prompt and "Wikipedia" not in prompt and "RoommateWars" in prompt
+        assert len([h for h in episode.SKIT_HOOKS if h in prompt]) == 1
+        assert all(h not in prompt for h in pipeline.HOOKS)
+    finally:
+        pipeline.gemini, pipeline.JOBS = orig_gemini, orig_jobs
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_load_season():
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        data = lantern_season()
+        del data["source_text"]
+        series.save(tmp / "mothman", data)
+        (tmp / "mothman" / "source.txt").write_text(ARTICLE, encoding="utf-8")
+        season = episode.load_season(tmp / "mothman")
+        assert season["source_text"] == ARTICLE and season["title"] == "Survive the Mothman"
+        series.save(tmp / "war", skit_season())
+        assert episode.load_season(tmp / "war")["source_text"] == ""
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
+    for t in tests:
+        t()
+    print(f"OK {len(tests)} tests")

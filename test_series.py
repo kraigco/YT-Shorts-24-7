@@ -142,14 +142,16 @@ def test_propose_drops_unsourced_legends():
 
 def test_create_writes_season():
     tmp, real = temp_channels()
-    orig = pipeline.gemini, pipeline.wikipedia_titles, pipeline.source_text
-    replies, prompts = ["not json", lantern_reply(source="Wrong title")], []
+    orig = pipeline.gemini, pipeline.wikipedia_titles, pipeline.source_text, series.save
+    replies, prompts, sourced = ["not json", lantern_reply(source="Wrong title")], [], []
     try:
         pipeline.gemini = lambda prompt, json_mode=False, images=(): prompts.append(prompt) or replies.pop(0)
         pipeline.wikipedia_titles = lambda titles: {t: "Mothman" for t in titles}  # after a redirect
         pipeline.source_text = lambda topic: "The Mothman is a creature reportedly seen in Point Pleasant."
+        series.save = lambda folder, data: sourced.append((folder / "source.txt").exists()) or orig[3](folder, data)
         folder = series.create("lantern", {"title": "Survive the Mothman", "premise": "Point Pleasant.",
                                            "source": "mothman"})
+        assert sourced == [True]  # the article is saved first: a failed save never leaves a season without it
         assert folder == tmp / "lantern" / "seasons" / "survive-the-mothman"
         data = series.load(folder)
         assert data["source"] == "Mothman" and data["episodes"] == [] and len(prompts) == 2  # retried once
@@ -173,7 +175,7 @@ def test_create_writes_season():
         assert series.load(folder)["hero"] == ["Jake", "Ben", "Mia"] and not (folder / "source.txt").exists()
         assert "Mr. Grumble" in prompts[-1]
     finally:
-        pipeline.gemini, pipeline.wikipedia_titles, pipeline.source_text = orig
+        pipeline.gemini, pipeline.wikipedia_titles, pipeline.source_text, series.save = orig
         channels.CHANNELS.update(real)
 
 
