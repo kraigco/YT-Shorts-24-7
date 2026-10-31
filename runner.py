@@ -426,11 +426,13 @@ def _advance_episode(job: Path, say) -> None:
         if p.get_status(job) == "rejected":  # rejected as it was recorded: out of the story again (web.act), no Shorts
             return series.unrecord(folder, job)
         log(job, f"Ep. {n} added to the season's story so far")
-        try:  # its Shorts (episode_shorts.py); a failure never undoes the episode
-            import episode_shorts
-            episode_shorts.make_shorts(job)
-        except Exception as e:
-            log(job, f"Shorts not made: {e}")
+    if p.get_status(job) == "rendered":  # its Shorts (episode_shorts.py); on Retry, the ones still missing
+        import episode_shorts
+        if episode_shorts.missing(job):
+            try:  # a failure never undoes the episode: it stays stalled, so Retry makes the rest
+                episode_shorts.make_shorts(job)
+            except Exception as e:
+                log(job, f"Shorts not all made: {e}. Press Retry to make the rest.")
         _phone_copy(job)
 
 
@@ -580,7 +582,7 @@ def rework_episode(job: Path) -> None:
         if len(again) >= len(failed):
             return note(job, "Fix all found no better version: the episode stays as it was.")
         script.write_text(json.dumps({**redo, "reworked": True}, ensure_ascii=False, indent=1), encoding="utf-8")
-        for name in ("lines", "video.mp4", "thumbnail.jpg", "comment.txt"):
+        for name in ("lines", "video.mp4", "thumbnail.jpg", "comment.txt", "shorts.json"):  # Shorts picked anew
             path = job / name
             shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
         for short in jobs():  # cut from the old version: new ones are cut from this one
@@ -1012,6 +1014,9 @@ def export_kits() -> None:
 
 def stalled(job: Path) -> bool:
     action = p.next_action(job)
+    if action == "await_post" and (job / "episode.json").exists():  # a rendered episode still owing its Shorts
+        import episode_shorts
+        return episode_shorts.missing(job)
     return action in ("make_scenes", "make_images", "render", "transcribe", "pick_moments", "cut_clips") or (
         action == "await_script" and not (job / "script.txt").exists())
 

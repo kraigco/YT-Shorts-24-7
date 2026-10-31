@@ -991,7 +991,8 @@ def episode_stubs(lantern: bool = True, episode=None, rework=None, facts='{"prob
         say("Drawing the episode's frames…")
         (job / "video.mp4").write_bytes(b"video")
     shorts = types.ModuleType("episode_shorts")
-    shorts.make_shorts = lambda job: calls.append(("shorts", job.name))
+    shorts.make_shorts = lambda job: calls.append(("shorts", job.name)) or (job / "shorts.json").write_text("{}")
+    shorts.missing = lambda job: not (job / "shorts.json").exists()  # Fix all removes it: Shorts are cut anew
     orig = (pipeline.JOBS, pipeline.gemini, series.seasons_dir, episode_video.season_images, voices.speak,
             voices.release, episode_video.render_episode, episode_video.episode_thumbnail,
             sys.modules.get("episode_shorts"), os.environ.get("VOICE_FILE"))
@@ -1045,6 +1046,74 @@ def test_episode_runs_to_video():
         # its facts verdict, saved for its page, which never asks Gemini itself
         assert json.loads((job / runner.FACTS).read_text(encoding="utf-8")) == [
             True, "Facts: what it names matches the article “Mothman”"]
+
+
+def test_episode_retry_makes_missing_shorts():
+    # A rendered episode whose Shorts weren't all made (Gemini's quota) stays stalled, so its page shows Retry; Retry
+    # makes the missing ones and redoes nothing else.
+    import sys
+    with episode_stubs() as (key, folder, calls):
+        job, orig, stub = runner.new_episode(key), runner._phone_copy, sys.modules["episode_shorts"]
+        make = stub.make_shorts
+        runner._phone_copy = lambda job, pin=True: calls.append(("phone", job.name))
+
+        def quota(job):
+            raise pipeline.QuotaError("Gemini free-tier quota hit")
+        stub.make_shorts = quota
+        try:
+            runner.advance(job)
+            assert get_status(job) == "rendered" and runner.stalled(job) and runner.unfinished(job)
+            assert "Press Retry to make the rest" in " | ".join(runner.read_log(job, 100))
+            stub.make_shorts, made = make, len(calls)
+            runner.advance(job)  # Retry
+            assert [c[0] for c in calls[made:]] == ["shorts", "phone"] and not runner.stalled(job)
+        finally:
+            runner._phone_copy = orig
+
+
+def test_episode_gemini_budget():
+    # At most about 10 Gemini requests an episode (Task 12's ruling), counted through every real step that asks it:
+    # the write, its facts, one look at all its new pictures, the Shorts' pick and their posts (each with its pinned
+    # comment), and the episode's pinned comment. With a rework: its facts again. Its Shorts' kits ask nothing more.
+    import sys
+    import episode_shorts, episode_video
+    from test_episode import reply
+    from test_episode_shorts import picked, posts
+    from test_episode_video import png_bytes
+    real_images, draw = episode_video.season_images, pipeline.draw
+    bad, fixed = reply(), reply()
+    bad["cold_open"][0]["face"] = "neutral"  # the hook fails: one rework, in new words (its facts asked again)
+    fixed["closing"][0]["say"] = "Subscribe, and watch Episode 4 to see who is there."
+    for lantern, first, expected in (
+            (True, None, ["episode", "facts", "look", "pick", "posts", "comment"]),
+            (True, bad, ["episode", "facts", "rework", "facts", "look", "pick", "posts", "comment"]),
+            (False, None, ["episode", "look", "pick", "posts", "comment"])):
+        with episode_stubs(lantern, episode=first, rework=fixed, wavs=True) as (key, folder, calls):
+            stub, started = pipeline.gemini, []
+
+            def gemini(prompt, json_mode=False, images=(), timeout=60):
+                kind = ("look" if "Each picture below" in prompt else "pick" if "Pick the moments" in prompt else
+                        "posts" if "Write the posts" in prompt else "comment" if "first comment the channel" in prompt
+                        else None)
+                if kind is None:  # the write, its rework and its facts
+                    return stub(prompt, json_mode, images, timeout)
+                calls.append(("gemini", kind, prompt))
+                return {"look": '{"wrong": []}', "pick": picked((3, 9), (45, 51)), "posts": posts(2),
+                        "comment": '{"comment": "Run?"}'}[kind]
+            pipeline.gemini, pipeline.draw = gemini, lambda prompt, ref, size=None: png_bytes()
+            episode_video.season_images, sys.modules["episode_shorts"] = real_images, episode_shorts
+            orig_start = runner.start
+            runner.start = lambda fn, *args: started.append(args[0])
+            try:
+                job = runner.new_episode(key)
+                runner.advance(job)
+                for short in started:  # each Short's phone kit: its pinned comment came with its post
+                    runner.pin_comment(short)
+            finally:
+                runner.start, pipeline.draw = orig_start, draw
+            asked = [c[1] for c in calls if c[0] == "gemini"]
+            assert asked == expected and len(asked) <= 10, (lantern, asked)
+            assert get_status(job) == "rendered" and len(started) == 2 and not runner.stalled(job)
 
 
 def test_new_episode_refuses():

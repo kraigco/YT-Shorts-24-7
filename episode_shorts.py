@@ -26,8 +26,8 @@ Return only JSON shaped like: {{"moments": [{{"first": 12, "last": 23}}]}}, firs
 The lines (number. [part, length] words):
 {lines}"""
 
-POST_PROMPT = """Write the post for a vertical YouTube Short on the channel {channel}, cut from episode {n} of
-"{title}": the moment below. It stops before its answer, which viewers get in the full episode.
+POST_PROMPT = """Write the posts for {count} vertical YouTube Shorts on the channel {channel}, each cut from episode {n}
+of "{title}": the moments below. Each stops before its answer, which viewers get in the full episode. For each:
 - "title": under 55 characters, starting with two strong keywords people search for ({keywords}), then a curiosity
   hook: this moment's own question, in fresh words. The Shorts feed shows the first 40 characters, so the keywords and
   the hook's start fit there. No clickbait, all caps, emojis or hype words like amazing, incredible, insane or
@@ -36,10 +36,14 @@ POST_PROMPT = """Write the post for a vertical YouTube Short on the channel {cha
   viewers will want to answer in the comments. No hashtags, no links.
 - "tags": 3 to 5 tags without the # sign: "{tag}" first, then ones these viewers follow and search.
 - "thumb": 2 to 4 big words for the thumbnail from the moment's mystery, never its answer.
-Return only JSON shaped like: {{"title": "...", "description": "...", "tags": ["..."], "thumb": "..."}}
+- "comment": the first comment the channel pins under it, to get viewers talking: one line under 120 characters, a
+  question or playful choice viewers want to answer about this moment. At most one emoji; no hashtags, no links, no
+  asking to like or subscribe, and not the description's own closing question.
+Return only JSON shaped like: {{"posts": [{{"title": "...", "description": "...", "tags": ["..."], "thumb": "...",
+"comment": "..."}}]}}, one post per moment, in their order.
 
-The moment:
-{said}"""
+{moments}"""
+SHORTS = "shorts.json"  # an episode job's picked moments and the Short job made of each, so Retry makes only the rest
 KEYWORDS = {"shorts": 'the legend\'s name and what it is, like "Bell Witch Haunting:" or "Bigfoot Sighting:"',
             "skit": 'like "Roommate Prank:" or "Office Prank:"'}
 
@@ -73,40 +77,68 @@ def pick_moments(ep: dict, times) -> list[tuple[int, int]]:
     return out[:MOST]
 
 
-def _post(lines: list[dict], title: str, n: int, ch: channels.Channel) -> dict:
-    """Gemini's title, description, tags and thumbnail words for a Short of these lines, by the Shorts' title rules."""
+def _posts(moments: list[list[dict]], title: str, n: int, ch: channels.Channel) -> list[dict]:
+    """Gemini's title, description, tags, thumbnail words and pinned comment for a Short of each moment's lines, all in
+    one request, by the Shorts' title rules. A ValueError, before any Short is made, unless every one has a title."""
     data = json.loads(series.FENCE.sub("", p.gemini(POST_PROMPT.format(
-        channel=ch.name, n=n, title=title, keywords=KEYWORDS[ch.kind], tag=ch.name.replace(" ", ""),
-        said="\n".join(_said(lines))), json_mode=True)))
-    if not isinstance(data, dict) or not isinstance(data.get("title"), str) or not data["title"].strip():
-        raise ValueError("no title for the Short")
-    tags = data.get("tags")
-    return {"title": data["title"].strip(),
-            **{k: data[k].strip() if isinstance(data.get(k), str) else "" for k in ("description", "thumb")},
-            "tags": [t for t in tags if isinstance(t, str)] if isinstance(tags, list) else []}
+        count=len(moments), channel=ch.name, n=n, title=title, keywords=KEYWORDS[ch.kind],
+        tag=ch.name.replace(" ", ""), moments="\n\n".join(f"Moment {k}:\n" + "\n".join(_said(lines))
+                                                          for k, lines in enumerate(moments, 1))), json_mode=True)))
+    posts = data.get("posts") if isinstance(data, dict) else None
+    posts = [x for x in posts if isinstance(x, dict)] if isinstance(posts, list) else []
+    if len(posts) != len(moments) or not all(isinstance(x.get("title"), str) and x["title"].strip() for x in posts):
+        raise ValueError("no title for every Short")
+    return [{"title": x["title"].strip(),
+             **{k: x[k].strip() if isinstance(x.get(k), str) else "" for k in ("description", "thumb", "comment")},
+             "tags": [t for t in x["tags"] if isinstance(t, str)] if isinstance(x.get("tags"), list) else []}
+            for x in posts]
+
+
+def _plan(job: Path) -> dict:
+    """The episode's SHORTS, {"moments": [[first, last], ...], "made": {"first-last": short job}}; {} before a pick."""
+    try:
+        return json.loads((job / SHORTS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def missing(job: Path) -> bool:
+    """The rendered episode still owes Shorts: its moments are not picked yet, or one has no Short made of it."""
+    plan = _plan(job)
+    return "moments" not in plan or any(f"{a}-{b}" not in plan.get("made", {}) for a, b in plan["moments"])
 
 
 def make_shorts(job: Path) -> list[Path]:
-    """A Short job per moment of the rendered episode job (pick_moments), each started at once: runner.advance takes it
-    from script_ok by the skit path, from_episode.json ({"season", "n", "episode_job"}) naming the episode. It is on
-    the episode's channel, its topic "<season> Ep. N: <first line>"; its skit.json the moment's lines (narrated kept),
-    the places and props they use, _post's text, "episode_label" and its chapter's music "mood"; lines/NN.wav byte
-    copies of the episode's voices, from 01, with its lines/engine.txt (their credit); backgrounds/ and props/ the
-    season's pictures it uses, only their drawn <name>.png: the 16:9 render's cover and soft copies beside them would
-    fill a vertical frame wrong."""
+    """A Short job per moment of the rendered episode job (pick_moments) with none made yet, each started at once:
+    runner.advance takes it from script_ok by the skit path, from_episode.json ({"season", "n", "episode_job"}) naming
+    the episode. The pick and each Short made are kept in SHORTS, so a Retry after a failure (Gemini's quota) makes only
+    the missing ones. Two Gemini requests in all: the pick, then every post with its pinned comment (comment.txt, so
+    the Short's phone kit asks Gemini nothing). A Short is on the episode's channel, its topic "<season> Ep. N: <first
+    line>"; its skit.json the moment's lines (narrated kept), the places and props they use, _posts' text,
+    "episode_label" and its chapter's music "mood"; lines/NN.wav byte copies of the episode's voices, from 01, with its
+    lines/engine.txt (their credit); backgrounds/ and props/ the season's pictures it uses, only their drawn <name>.png:
+    the 16:9 render's cover and soft copies beside them would fill a vertical frame wrong."""
     import runner  # not at the top: runner imports this module once an episode is made
     folder, season = series.season_of(job)
     n = json.loads((job / "episode.json").read_text(encoding="utf-8"))["n"]
     ep, ch = json.loads((job / episode.SCRIPT).read_text(encoding="utf-8")), channels.job_channel(job)
     wavs = [job / "lines" / f"{i:02d}.wav" for i in range(1, len(ep["lines"]) + 1)]
-    made, moments = [], pick_moments(ep, episode_video.timings(wavs, ep))
-    if not moments:  # said in the episode's log (runner), never a silent nothing
+
+    def save() -> None:
+        (job / SHORTS).write_text(json.dumps(plan), encoding="utf-8")
+    plan = _plan(job)
+    if "moments" not in plan:
+        plan = {"moments": [list(m) for m in pick_moments(ep, episode_video.timings(wavs, ep))], "made": {}}
+        save()  # Gemini's answer, even none: a Retry never asks it again
+    if not plan["moments"]:  # said in the episode's log (runner), never a silent nothing
         raise ValueError(f"no moment of {MIN_S}-{MAX_S} s that ends before its reveal")
-    for first, last in moments:
+    todo = [(a, b) for a, b in plan["moments"] if f"{a}-{b}" not in plan["made"]]
+    made, posts = [], _posts([ep["lines"][a:b + 1] for a, b in todo], season["title"], n, ch) if todo else []
+    for (first, last), post in zip(todo, posts):  # the posts first: a Gemini error leaves nothing half made
         lines = ep["lines"][first:last + 1]
         places = {k: v for k, v in ep["locations"].items() if any(ln["where"] == k for ln in lines)}
         props = {k: v for k, v in ep["props"].items() if any(ln["show"] == k for ln in lines)}
-        post = _post(lines, season["title"], n, ch)  # before the folder: a Gemini error leaves nothing half made
+        comment = post.pop("comment")
         short = p.new_job(f"{season['title']} Ep. {n}: {lines[0]['say']}", channel=ch.key, status=None)
         label, part = f"Full episode: {season['title']} Ep. {n}", lines[0]["chapter"]
         mood = ep["chapters"][part - 1]["mood"] if part else episode_video.AROUND[ch.kind][0]  # its chapter's music
@@ -123,9 +155,13 @@ def make_shorts(job: Path) -> list[Path]:
                 if (src := folder / sub / f"{p.slugify(name)}.png").exists():
                     (short / sub).mkdir(exist_ok=True)
                     shutil.copyfile(src, short / sub / src.name)
+        if comment:  # runner.pin_comment's, from the same request
+            (short / "comment.txt").write_text(" ".join(comment.split())[:150], encoding="utf-8")
         (short / "from_episode.json").write_text(json.dumps({"season": folder.name, "n": n, "episode_job": job.name}),
                                                   encoding="utf-8")
         p.set_status(short, "script_ok")  # seen by the dashboard now, whole
+        plan["made"][f"{first}-{last}"] = short.name
+        save()
         runner.start(runner.advance, short)
         made.append(short)
     return made

@@ -1,4 +1,4 @@
-import contextlib, json, os, tempfile
+import contextlib, json, os, re, tempfile
 from pathlib import Path
 
 import channels
@@ -49,6 +49,13 @@ def test_pick_moments():
     assert ep["lines"][3]["say"] in prompts[0] and "Subscribe line 3" not in prompts[0]  # the closing isn't offered
 
 
+def posts(count: int) -> str:
+    """Gemini's reply to the posts prompt for count moments, all in one."""
+    return json.dumps({"posts": [{"title": "Mothman Legend: what stood behind you?", "description": "You are not alone.",
+                                  "tags": ["LanternTales", "mothman", "cryptid"], "thumb": "Behind You",
+                                  "comment": "Would you  turn around?"}] * count})
+
+
 @contextlib.contextmanager
 def made_episode(lantern: bool = True):
     """A rendered episode 3 in temporary jobs and seasons folders, with each line's voice (distinct bytes) and the
@@ -75,8 +82,7 @@ def made_episode(lantern: bool = True):
     def gemini(prompt, json_mode=False, images=()):
         if "Pick the moments" in prompt:
             return picked((3, 14), (45, 56))
-        return json.dumps({"title": "Mothman Legend: what stood behind you?", "description": "You are not alone.",
-                           "tags": ["LanternTales", "mothman", "cryptid"], "thumb": "Behind You"})
+        return posts(len(re.findall(r"^Moment \d+:$", prompt, re.M)))
     pipeline.gemini = gemini
     try:
         job = pipeline.new_job(f"{season['title']} Ep. 3", channel=key, status="rendered")
@@ -113,6 +119,8 @@ def test_make_shorts_jobs():
                 assert data["episode_label"] == f"Full episode: {title} Ep. 3"
                 assert data["title"] == "Mothman Legend: what stood behind you?" and data["tags"][1] == "mothman"
                 assert data["description"] == "You are not alone." and data["thumb"] == "Behind You"
+                assert "comment" not in data and (short / "comment.txt").read_text(encoding="utf-8") == (
+                    "Would you turn around?")  # its pinned comment, from the same request: its kit asks no Gemini
                 wavs = sorted((short / "lines").glob("*.wav"))
                 assert [w.name for w in wavs] == [f"{n:02d}.wav" for n in range(1, last - first + 2)]
                 assert (short / "lines" / "engine.txt").read_text(encoding="utf-8") == "chatterbox"  # for the credits
@@ -134,6 +142,45 @@ def test_make_shorts_jobs():
             raise AssertionError("no Shorts, and nothing said")
         except ValueError as e:
             assert "30-45 s" in str(e) and not started
+
+
+def test_make_shorts_retry():
+    # Two Gemini requests make every Short (the pick, then all the posts); the pick and each Short made are kept, so
+    # after a quota error a Retry makes only the missing ones and never asks for the pick again.
+    with made_episode() as (job, folder, started):
+        asked, answers = [], [pipeline.QuotaError("Gemini free-tier quota hit")]
+
+        def gemini(prompt, json_mode=False, images=()):
+            asked.append("pick" if "Pick the moments" in prompt else "posts")
+            if asked[-1] == "pick":
+                return picked((3, 14), (45, 56))
+            if answers and isinstance(answers[0], Exception):
+                raise answers.pop(0)
+            return posts(len(re.findall(r"^Moment \d+:$", prompt, re.M)))
+        pipeline.gemini = gemini
+        assert es.missing(job) and runner.stalled(job)  # rendered, its Shorts not made: Retry shows
+        try:
+            es.make_shorts(job)
+            raise AssertionError("made Shorts without their posts")
+        except pipeline.QuotaError:
+            pass
+        assert asked == ["pick", "posts"] and not started and es.missing(job) and runner.stalled(job)
+        plan = json.loads((job / es.SHORTS).read_text(encoding="utf-8"))
+        assert plan == {"moments": [[3, 14], [45, 56]], "made": {}}
+        assert len(es.make_shorts(job)) == 2 and asked == ["pick", "posts", "posts"]  # no second pick
+        assert not es.missing(job) and not runner.stalled(job) and len(started) == 2
+        assert es.make_shorts(job) == [] and len(asked) == 3  # all made: nothing asked, nothing made again
+        made = json.loads((job / es.SHORTS).read_text(encoding="utf-8"))["made"]
+        assert sorted(made) == ["3-14", "45-56"] and all((pipeline.JOBS / name).exists() for name in made.values())
+        del made["45-56"]  # one moment's Short lost (a crash before it was kept): only it is made, from one post
+        (job / es.SHORTS).write_text(json.dumps({"moments": [[3, 14], [45, 56]], "made": made}), encoding="utf-8")
+        prompts = []
+        pipeline.gemini = lambda prompt, json_mode=False, images=(): prompts.append(prompt) or posts(1)
+        (short,) = es.make_shorts(job)
+        assert "Moment 1:" in prompts[0] and "Moment 2:" not in prompts[0]
+        assert json.loads((short / "from_episode.json").read_text(encoding="utf-8"))["episode_job"] == job.name
+        (job / es.SHORTS).write_text(json.dumps({"moments": [], "made": {}}), encoding="utf-8")
+        assert not es.missing(job)  # Gemini found no moment: no Short is owed
 
 
 def test_episode_short_uses_season_cast():

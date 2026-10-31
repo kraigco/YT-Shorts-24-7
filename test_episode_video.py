@@ -15,6 +15,7 @@ import episode_video as ev
 import motion
 import pipeline
 import series
+import skit_video as sv
 from test_skit_video import CAST, wav
 
 SEASON = {"title": "Survive the Mothman", "premise": "You spend November 1966 in Point Pleasant.",
@@ -196,7 +197,7 @@ def test_cancel_kills_the_child():
 def test_season_images_cached():
     folder = Path(tempfile.mkdtemp()) / "survive-the-mothman"
     series.save(folder, SEASON)
-    drawn, looks, answer = [], [], ['{"ok": true}']
+    drawn, looks, answer = [], [], ['{"wrong": []}']
 
     def draw(prompt, ref, size=None):
         drawn.append((prompt, size))
@@ -219,7 +220,7 @@ def test_season_images_cached():
                        "Silver Bridge": folder / "backgrounds" / "silver-bridge.png"} and bg1["TNT area"].exists()
         assert props1 == {"the Mothman": folder / "props" / "the-mothman.png",
                           "muddy footprint": folder / "props" / "muddy-footprint.png"} and props2 == {}
-        assert len(drawn) == 4 and len(looks) == 4, (drawn, looks)  # one look per new image
+        assert len(drawn) == 4 and [len(i) for _, i in looks] == [3, 1], (drawn, looks)  # one look per call
         assert sum("concrete bunkers" in p for p, _ in drawn) == 1
         assert all(size == pipeline.WIDE and "16:9" in p and "vertical" not in p for p, size in drawn), drawn
         by = {name: p for p, _ in drawn for name in ("bunkers", "winged", "boot print", "steel bridge") if name in p}
@@ -229,20 +230,29 @@ def test_season_images_cached():
         assert SEASON["creature"] in by["winged"]  # the creature's insert (its full name) carries its one description
         assert SEASON["creature"] not in by["boot print"]
         assert SEASON["creature"] not in by["bunkers"]  # a background never draws it, even where it says "creature"
-        assert all(len(images) == 1 and images[0][:2] == b"\xff\xd8" for _, images in looks)  # a JPEG to look at
-        bunkers_look = next(p for p, _ in looks if "concrete bunkers" in p)
-        assert "no people" in bunkers_look and "text" in bunkers_look
-        assert "no people" not in next(p for p, _ in looks if "boot print" in p)  # a prop may show the creature
+        assert all(i[:2] == b"\xff\xd8" for _, images in looks for i in images)  # JPEGs to look at
+        look = looks[0][0]  # the pictures in drawing order: backgrounds, then inserts
+        assert '1. a background, an empty place: "abandoned concrete bunkers' in look and '\n2. "a winged' in look
+        assert "a person or a" in look and "photo-like human face" in look and "text" in look and '"wrong"' in look
+        # no picture shows a person or a face: the cast are stickmen drawn over them, only the creature has a head
+        assert "no people and no faces" in ev.PLACE_STYLE and "no people and no faces" in ev.STYLE
+        assert "no people, no human faces" in ev.PROP_STYLE and "no faces" not in sv.PROP_STYLE  # Shorts' unchanged
 
         drawn.clear(), looks.clear()
-        answer[0] = '{"ok": false}'  # it doesn't show its subject: redrawn once, never looked at again
-        ev.season_images(folder, {"locations": {"Cabin": "a log cabin porch at night"}, "props": {}})
-        assert [p.endswith("a log cabin porch at night") for p, _ in drawn] == [True, True] and len(looks) == 1
+        answer[0] = '{"wrong": [2, 9, "1"]}'  # the photo of a man: redrawn once, never looked at again
+        ev.season_images(folder, {"locations": {"Cabin": "a log cabin porch at night"},
+                                  "props": {"photo": "a framed photo of the landlord", "mug": "a coffee mug"}})
+        assert [p.rsplit(" ", 2)[-2:] for p, _ in drawn] == [["at", "night"], ["the", "landlord"], ["coffee", "mug"],
+                                                             ["the", "landlord"]] and len(looks) == 1
 
         drawn.clear(), looks.clear()
-        answer[0] = pipeline.QuotaError("Gemini free-tier quota hit")  # no look: kept as drawn
-        bg, _ = ev.season_images(folder, {"locations": {"Road": "an empty gravel road"}, "props": {}})
-        assert len(drawn) == 1 and len(looks) == 1 and bg["Road"].exists()
+        answer[0] = pipeline.QuotaError("Gemini free-tier quota hit")  # the one look fails: all kept as drawn
+        bg, _ = ev.season_images(folder, {"locations": {"Road": "an empty gravel road", "Farm": "a red barn"},
+                                          "props": {}})
+        assert len(drawn) == 2 and len(looks) == 1 and bg["Road"].exists() and bg["Farm"].exists()
+        looks.clear()
+        ev.season_images(folder, {"locations": {"Road": "an empty gravel road"}, "props": {}})
+        assert looks == []  # nothing new: no look
 
     # Cloudflare's safety filter flags a picture: a new seed, then a gentler prompt, as the Shorts' scenes do
     flags = [2]
@@ -255,8 +265,8 @@ def test_season_images_cached():
         return png_bytes()
     drawn.clear()
     with stubbed(**{"pipeline.draw": flagged, "pipeline.gemini": gemini}):
-        _, props = ev.season_images(folder, {"locations": {}, "props": {"photo": "a framed photo on a shelf"}})
-        assert props["photo"].exists() and len(drawn) == 3 and drawn[0][0] == drawn[1][0]
+        _, props = ev.season_images(folder, {"locations": {}, "props": {"frame": "an empty frame on a shelf"}})
+        assert props["frame"].exists() and len(drawn) == 3 and drawn[0][0] == drawn[1][0]
         assert drawn[2][0] == drawn[0][0] + pipeline.GENTLER
         flags[0] = 3  # flagged every time: the job stops, saying which picture
         try:
@@ -267,7 +277,7 @@ def test_season_images_cached():
         assert not (folder / "props" / "sign.png").exists()
 
         drawn.clear()
-        answer[0] = '{"ok": true}'
+        answer[0] = '{"wrong": []}'
         bray = {**SEASON, "title": "Survive the Beast of Bray Road", "source": "Beast of Bray Road",
                 "creature": "a hairy wolf-like creature that walks on two legs"}
         series.save(folder.parent / "bray", bray)

@@ -1,8 +1,8 @@
 """A long-form episode on screen (docs/superpowers/specs/2026-10-31-long-form-episodes-design.md, "Making an
-episode"): the season's 16:9 pictures, each looked at once by Gemini; the episode drawn by skit_video.py in a child
-process at 1920x1080 (SKIT_PROFILE=landscape, so the dashboard's vertical Shorts never change), its music changing mood
-with each part; episode_motion.py's cards, subtitles and end screen over it, or burned-in subtitles when HyperFrames
-fails; its YouTube chapter marks; and its 1280x720 thumbnail."""
+episode"): the season's 16:9 pictures, the new ones looked at by Gemini in one request; the episode drawn by
+skit_video.py in a child process at 1920x1080 (SKIT_PROFILE=landscape, so the dashboard's vertical Shorts never
+change), its music changing mood with each part; episode_motion.py's cards, subtitles and end screen over it, or
+burned-in subtitles when HyperFrames fails; its YouTube chapter marks; and its 1280x720 thumbnail."""
 import json
 import os
 import re
@@ -24,14 +24,18 @@ from clips import ass_time
 from stickman import Pose, draw_character
 
 # skit_video's picture styles worded for 16:9 (its own stay vertical, for the Shorts): Roommate Wars' rooms and both
-# channels' inserts. Lantern's places are outdoors or anywhere: PLACE_STYLE, never a room.
-STYLE, PROP_STYLE = (s.replace("vertical", "wide 16:9") for s in (sv.STYLE, sv.PROP_STYLE))
+# channels' inserts. Lantern's places are outdoors or anywhere: PLACE_STYLE, never a room. The cast are stickmen
+# drawn over them, so no picture shows a person or a face; only an insert of the creature shows its head.
+STYLE = sv.STYLE.replace("vertical", "wide 16:9").replace("no people", "no people and no faces")
+PROP_STYLE = sv.PROP_STYLE.replace("vertical", "wide 16:9").replace("no people", "no people, no human faces")
 PLACE_STYLE = ("Flat simple 2D cartoon background, muted night colors, clean thick outlines, an empty place with no "
-               "people, wide 16:9. Seen at standing eye level, the ground filling the lower third from edge to edge, "
-               "the near ground open and empty.")
-LOOK = """This picture was drawn for: "{prompt}"
-Does it show that subject{empty}, with no text, letters or numbers anywhere in it?
-Return only JSON: {{"ok": true}} when it does, {{"ok": false}} when it doesn't."""
+               "people and no faces, wide 16:9. Seen at standing eye level, the ground filling the lower third from "
+               "edge to edge, the near ground open and empty.")
+LOOK = """Each picture below, in order, was drawn for these words:
+{items}
+A picture is wrong when it misses its subject, has any text, letters or numbers in it, or shows a person or a
+realistic, photo-like human face (a drawn creature its words name may show; a background is an empty place).
+Return only JSON: {{"wrong": [the numbers of the wrong pictures]}}, with "wrong": [] when every one is right."""
 AROUND = {"shorts": ("tense", "mystery"), "skit": ("comedy", "comedy")}  # the cold open's and the closing's music
 MIN_MARK = 10  # s: YouTube's shortest chapter
 SLOWEST = 12  # x real time HyperFrames may take on an episode (~6 measured, beside the dashboard's renders)
@@ -54,19 +58,23 @@ def _creature(props: dict[str, str], season: dict) -> dict[str, str]:
         n in f"{name} {prompt}".lower() for n in names) else prompt for name, prompt in props.items()}
 
 
-def _looks_right(path: Path, prompt: str, background: bool) -> bool:
-    """Gemini's one look at a new picture: False only when it says the picture misses its subject, has text in it or
-    (a background) people; a Gemini error keeps the picture."""
+def _wrong(new: list[tuple[Path, str, bool]]) -> set[int]:
+    """Gemini's one look at every new picture, (path, prompt, background) each, in a single request as
+    pipeline.check_images sends a Short's: the indices of those that miss their subject, have text, or show a person
+    or a realistic human face. A Gemini error (quota, down, a broken reply) keeps them all, unlooked."""
+    if not new:
+        return set()
     try:
-        jpg = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(path), "-vf", "scale=384:-2", "-frames:v", "1",
-                              "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "-"],
-                             capture_output=True, check=True).stdout
-        verdict = json.loads(series.FENCE.sub("", p.gemini(LOOK.format(
-            prompt=prompt, empty=" as an empty place, no people in it" if background else ""),
-            json_mode=True, images=[jpg])))
-        return verdict.get("ok") is not False
+        jpgs = [subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(path), "-vf", "scale=384:-2", "-frames:v",
+                                "1", "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "-"],
+                               capture_output=True, check=True).stdout for path, _, _ in new]
+        items = "\n".join(f'{k}. {"a background, an empty place: " if bg else ""}"{prompt}"'
+                          for k, (_, prompt, bg) in enumerate(new, 1))
+        verdict = json.loads(series.FENCE.sub("", p.gemini(LOOK.format(items=items), json_mode=True, images=jpgs)))
+        wrong = verdict.get("wrong") if isinstance(verdict, dict) else None
+        return {k - 1 for k in wrong if type(k) is int and 1 <= k <= len(new)} if isinstance(wrong, list) else set()
     except Exception:  # quota, Gemini down, a broken reply: kept as drawn
-        return True
+        return set()
 
 
 def _draw(name: str, prompt: str) -> bytes:
@@ -81,28 +89,28 @@ def _draw(name: str, prompt: str) -> bytes:
                                    "press Retry") from e
 
 
-def _drawn(folder: Path, style: str, prompts: dict[str, str], background: bool) -> dict[str, Path]:
-    """One picture per name, folder/<name>.png at pipeline.WIDE, drawn once; a new one Gemini says is wrong is drawn
-    again, once."""
-    out = {}
-    for name, prompt in prompts.items():
-        path = folder / f"{p.slugify(name)}.png"
-        if not path.exists():
-            folder.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(_draw(name, f"{style} {prompt}"))
-            if not _looks_right(path, prompt, background):
-                path.write_bytes(_draw(name, f"{style} {prompt}"))
-        out[name] = path
-    return out
-
-
 def season_images(folder: Path, ep: dict) -> tuple[dict[str, Path], dict[str, Path]]:
     """The episode's backgrounds (its locations: Lantern's in PLACE_STYLE, its season having an article; Roommate
-    Wars' rooms in STYLE) and inserts (its props), kept in the season folder (backgrounds/, props/), so each place is
-    drawn once a season."""
+    Wars' rooms in STYLE) and inserts (its props), <name>.png at pipeline.WIDE in the season folder (backgrounds/,
+    props/), so each place is drawn once a season. The new ones get one Gemini look between them (_wrong), and each
+    it calls wrong is drawn again, once, never looked at again."""
     season = series.load(folder)
-    return (_drawn(folder / "backgrounds", PLACE_STYLE if season.get("source") else STYLE, ep["locations"], True),
-            _drawn(folder / "props", PROP_STYLE, _creature(ep["props"], season), False))
+    out, new = [], []
+    for sub, style, prompts, background in (
+            (folder / "backgrounds", PLACE_STYLE if season.get("source") else STYLE, ep["locations"], True),
+            (folder / "props", PROP_STYLE, _creature(ep["props"], season), False)):
+        paths = {}
+        for name, prompt in prompts.items():
+            path = paths[name] = sub / f"{p.slugify(name)}.png"
+            if not path.exists():
+                sub.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(_draw(name, f"{style} {prompt}"))
+                new.append((path, name, f"{style} {prompt}", prompt, background))
+        out.append(paths)
+    for k in sorted(_wrong([(path, prompt, background) for path, _, _, prompt, background in new])):
+        path, name, full, _, _ = new[k]
+        path.write_bytes(_draw(name, full))
+    return out[0], out[1]
 
 
 def timings(wavs: list[Path], ep: dict) -> list[tuple[float, float]]:
