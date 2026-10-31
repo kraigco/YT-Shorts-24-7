@@ -1164,6 +1164,60 @@ def test_episode_facts_found_on_retry_get_the_one_rework():
         assert "still failing: Hook" in " | ".join(runner.read_log(job, 100))
 
 
+def test_episode_fix_all():
+    # The episode page's Fix all: Gemini rewrites it to pass its failing checks; a better version is made again from
+    # its script (facts checked, voices, video, story so far, Shorts), and the Shorts cut from the old one and not yet
+    # posted are rejected. A rewrite that does no better leaves the finished episode as it was.
+    import series
+    from test_episode import reply
+    bad, worse = reply(False), reply(False)
+    bad["closing"][0]["say"] = "See you next time."  # no subscribe ask
+    worse["cold_open"][0]["face"], worse["closing"][0]["say"] = "neutral", "Bye."
+    with episode_stubs(lantern=False, episode=bad, rework=[worse, reply(False), worse]) as (key, folder, calls):
+        job = runner.new_episode(key)
+        runner.advance(job)  # its one rework did worse: made with the ending still failing
+        assert get_status(job) == "rendered" and "Ending:" in " | ".join(runner.read_log(job, 100))
+        shorts = []
+        for status in ("rendered", "done"):
+            short = pipeline.new_job(f"Short {status}", channel=key)
+            (short / "from_episode.json").write_text(json.dumps({"season": folder.name, "n": 3,
+                                                                  "episode_job": job.name}), encoding="utf-8")
+            set_status(short, status)
+            shorts.append(short)
+        made = len(calls)
+        runner.rework_episode(job)
+        [asked] = [c[2] for c in calls[made:] if c[:2] == ("gemini", "rework")]
+        assert "Ending:" in asked and get_status(job) == "rendered" and not runner.read_note(job)
+        ep = json.loads((job / "episode_script.json").read_text(encoding="utf-8"))
+        assert "Subscribe" in ep["lines"][-1]["say"] and ep["reworked"]
+        assert [c[0] for c in calls[made:]].count("speak") == 108  # voiced again, then made again
+        assert ("render", key, 108) in calls[made:] and ("shorts", job.name) in calls[made:]
+        assert [get_status(s) for s in shorts] == ["rejected", "done"]  # the posted one stays posted
+        assert series.load(folder)["episodes"][-1]["job"] == job.name
+        ep["lines"][-1]["say"] = "See you next time."  # failing again; the next rewrite does worse
+        (job / "episode_script.json").write_text(json.dumps(ep), encoding="utf-8")
+        made = len(calls)
+        runner.rework_episode(job)
+        assert get_status(job) == "rendered" and (job / "video.mp4").exists() and (job / "lines").is_dir()
+        assert "stays as it was" in runner.read_note(job)
+        assert calls[made:] == [("gemini", "rework", calls[-1][2])]  # Roommate Wars: no facts to check
+        assert json.loads((job / "episode_script.json").read_text(encoding="utf-8"))["lines"][-1]["say"] == (
+            "See you next time.")
+
+
+def test_episode_rejected_as_it_is_recorded_leaves_the_story():
+    # A Reject landing just as the finished episode is recorded: it leaves the story again, and no Shorts are cut.
+    import series
+    with episode_stubs(lantern=False) as (key, folder, calls):
+        job, record = runner.new_episode(key), series.record
+        series.record = lambda *args: (record(*args), set_status(job, "rejected"))
+        try:
+            runner.advance(job)
+        finally:
+            series.record = record
+        assert [e["n"] for e in series.load(folder)["episodes"]] == [1, 2] and ("shorts", job.name) not in calls
+
+
 def test_topics_per_channel():
     import channels
     orig = (runner.TOPICS, runner.NICHE, channels.CHANNELS)

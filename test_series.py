@@ -111,6 +111,24 @@ def test_current_and_record():
         channels.CHANNELS.update(real)
 
 
+def test_unrecord():
+    # A rejected episode leaves the story so far: only its own entry, and an episode never recorded changes nothing.
+    tmp, real = temp_channels()
+    try:
+        folder = series.seasons_dir("skits") / "prank-war"
+        series.save(folder, series.parse_season(skit_reply(), "skit"))
+        for n in (1, 2, 3):
+            series.record(folder, n, tmp / f"ep-{n}", f"Day {n}", ".")
+        series.unrecord(folder, tmp / "ep-3")
+        assert [e["job"] for e in series.load(folder)["episodes"]] == ["ep-1", "ep-2"]
+        os.utime(folder / "season.json", (1_000_000, 1_000_000))
+        series.unrecord(folder, tmp / "ep-9")  # never recorded: the file isn't even touched
+        assert (folder / "season.json").stat().st_mtime == 1_000_000
+        assert len(series.load(folder)["episodes"]) == 2
+    finally:
+        channels.CHANNELS.update(real)
+
+
 def test_propose_drops_unsourced_legends():
     tmp, real = temp_channels()
     orig = pipeline.gemini, pipeline.wikipedia_titles, pipeline.trending_searches, pipeline.source_text

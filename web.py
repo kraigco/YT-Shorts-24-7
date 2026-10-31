@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import html
 import io
+import json
 import math
 import mimetypes
 import os
@@ -30,8 +31,11 @@ from pathlib import Path
 import analytics
 import channels
 import clips
+import episode
+import episode_video
 import pipeline as p
 import runner
+import series
 import skit
 
 JOB_NAME = re.compile(r"[0-9a-z-]+")
@@ -299,6 +303,9 @@ h2 + .hint { margin-top: 4px; }
 .card .del summary { min-height: 30px; padding: 0; color: var(--faint); font-size: 13px; }
 .card .del summary:hover, .card .del[open] summary { color: var(--red); }
 .card.off .thumb { opacity: 0.55; filter: grayscale(1); }
+.thumb.wide { width: 96px; height: 54px; }  /* an episode's 16:9 thumbnail */
+.card > a:has(.wide) { grid-template-columns: 96px minmax(0, 1fr); }
+.card:has(.wide) .card-foot { padding-left: 118px; }
 .folded { margin-top: 10px; }
 .folded > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 4px; cursor: pointer;
                     list-style: none; color: var(--muted); font-size: 14px; font-weight: 600; }
@@ -465,6 +472,8 @@ button.small { min-height: 30px; padding: 0 12px; font-size: 13px; }
 .niche textarea { margin-top: 10px; resize: vertical; font-size: 15px; }
 .niche .actions { margin-top: 10px; }
 .niche .hint { margin-top: 10px; font-size: 13px; }
+.series .season { display: grid; gap: 4px; margin-top: 10px; }
+.series .rivals form { margin-top: 8px; }
 .first-run { display: grid; gap: 14px; justify-items: start; padding: 28px; }
 .first-run h2 { font-size: 22px; }
 .first-run p { max-width: 62ch; color: var(--muted); }
@@ -518,6 +527,13 @@ video { display: block; width: 100%; max-height: 78vh; border-radius: 6px; backg
 .watch :is(.notice, .hint) { margin-top: 16px; }
 .watch .notice + .notice { margin-top: 10px; }
 .solo { max-width: 400px; }
+.watch.wide { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.watch.wide video { aspect-ratio: 16 / 9; }
+.watch.wide img { display: block; width: min(100%, 320px); height: auto; margin-top: 12px; border-radius: 6px; }
+.chapters { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+.chapters li { display: grid; grid-template-columns: 3.5em minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.chapters .t { font: 500 13px var(--mono); color: var(--muted); }
+.cards.shorts { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); margin-top: 12px; }
 @media (max-width: 1360px) { .studio { grid-template-columns: minmax(0, 1fr) 300px; } }
 @media (max-width: 1180px) {  /* below this the board needs the rail's width; the rail moves under it */
   .studio { grid-template-columns: minmax(0, 1fr); }
@@ -528,7 +544,7 @@ video { display: block; width: 100%; max-height: 78vh; border-radius: 6px; backg
   .script .words { grid-column: 1; grid-row: auto; padding-top: 0; }
 }
 @media (max-width: 720px) {
-  .rail, .watch { grid-template-columns: minmax(0, 1fr); }
+  .rail, .watch, .watch.wide { grid-template-columns: minmax(0, 1fr); }
   .watch video { max-height: 70vh; }
 }
 @media (max-width: 640px) {
@@ -561,6 +577,8 @@ video { display: block; width: 100%; max-height: 78vh; border-radius: 6px; backg
   .queue li:first-child { view-transition-name: started; }
   .queue:has(.go:focus-within) li:first-child { view-transition-name: none; }  /* another row's Start now: */
   .queue li:has(.go:focus-within) { view-transition-name: started; }  /* that row flies instead */
+  .rail:has(.series form:focus-within) .queue li:first-child { view-transition-name: none; }  /* Make next episode: */
+  .series:has(form:focus-within) .season { view-transition-name: started; }  /* the season flies into Working */
 }
 @keyframes arrived { from { box-shadow: 0 0 0 2px var(--amber), 0 0 28px var(--amber-soft); } }
 @keyframes vt-out { to { opacity: 0; } }
@@ -620,12 +638,29 @@ def stages(job: Path) -> tuple[str, ...]:
     return CLIP_STAGES if clips.is_clip(job) else STAGES
 
 
+def is_episode(job: Path) -> bool:
+    """A long-form episode (episode.json), on either channel: its own page, and its 16:9 thumbnail on its card."""
+    return (job / "episode.json").exists()
+
+
 def is_skit(job: Path) -> bool:
-    """Roommate Wars' jobs, and a Short cut from an episode on either channel: made from skit.json."""
-    return channels.job_channel(job).kind == "skit" or (job / "from_episode.json").exists()
+    """Roommate Wars' jobs but its episodes, and a Short cut from an episode on either channel: made from skit.json."""
+    return not is_episode(job) and (channels.job_channel(job).kind == "skit" or (job / "from_episode.json").exists())
+
+
+def from_episode(job: Path) -> dict:
+    """An episode Short's from_episode.json ({"season", "n", "episode_job"}); {} when it has none or it is broken."""
+    try:
+        return json.loads((job / "from_episode.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def kind_label(job: Path) -> str:
+    if is_episode(job):
+        return "Episode"
+    if (job / "from_episode.json").exists():
+        return f"Short · Ep. {esc(from_episode(job).get('n', ''))}"
     return "Clips" if clips.is_clip(job) else "Skit" if is_skit(job) else "Story"
 
 
@@ -1038,12 +1073,14 @@ def card(job: Path, index: int, state: str, picked: bool | None = None) -> str:
     picked: None for no Select box, else whether the box starts ticked (Select all)."""
     kind, t = ("clip" if clips.is_clip(job) else "story"), tone(job, state)
     title = esc(read(job / "topic.txt") or job.name)
-    cover = job / "thumbnail.jpg"  # a skit's backgrounds have no scene images: its drawn thumbnail instead
-    shots = [] if kind == "clip" else ([cover] if cover.exists() else []) if is_skit(job) else p.scene_images(job)
-    thumb = (f'<img class="thumb" src="/files/{job.name}/{esc(shots[0].relative_to(job).as_posix())}'
+    cover, wide = job / "thumbnail.jpg", is_episode(job)  # a skit or an episode has no scene images: its thumbnail
+    shots = ([] if kind == "clip" else ([cover] if cover.exists() else []) if is_skit(job) or wide else
+             p.scene_images(job))
+    cls, size = ("thumb wide", 'width="96" height="54"') if wide else ("thumb", 'width="54" height="96"')
+    thumb = (f'<img class="{cls}" src="/files/{job.name}/{esc(shots[0].relative_to(job).as_posix())}'
              f'?v={shots[0].stat().st_mtime_ns}" '
-             'alt="" width="54" height="96" loading="lazy">' if shots else
-             f'<span class="thumb"><svg class="ico" aria-hidden="true"><use href="#i-{kind}"/></svg></span>')
+             f'alt="" {size} loading="lazy">' if shots else
+             f'<span class="{cls}"><svg class="ico" aria-hidden="true"><use href="#i-{kind}"/></svg></span>')
     step = f" · {stages(job)[index]} {index + 1}/6" if 0 <= index <= 5 else ""
     step += f" · Topic {score}%" if (score := p.viral(job)) is not None else ""
     delete = delete_form(job) if runner.allowed("delete", p.get_status(job)) and state != "busy" else ""
@@ -1160,10 +1197,11 @@ def clip_panel(error: str) -> str:
             f'<span class="hint">{ready}</span></summary>{body}</details>')
 
 
-def home(clip_error: str = "", picked: bool = False, started: str = "") -> str:
+def home(clip_error: str = "", picked: bool = False, started: str = "", series_error: str = "") -> str:
     """The review board (Your turn, Working, Done) with New story on top and topics and clip mode in the rail.
     picked: Select all, every Done and Rejected job ticked. Only the selected channel's jobs and plans. started: the
-    job Start now just made, whose card the topic flies into and which glows once."""
+    job Start now (or Make next episode) just made, whose card the topic flies into and which glows once.
+    series_error: why Make next episode made nothing, in the Series panel."""
     ch = selected()
     arrive = (f'<style>@media (prefers-reduced-motion: no-preference) {{ .queue li:first-child {{ view-transition-name:'
               f' none; }} #j-{started} {{ view-transition-name: started; animation: arrived 0.9s ease-out both; }} }}'
@@ -1186,13 +1224,14 @@ def home(clip_error: str = "", picked: bool = False, started: str = "") -> str:
                       tools=pick_bar(picked) if finished or rejected else ""))
     lantern = ch.key == channels.DEFAULT  # Find best and clips are Lantern's for now
     board = f'<div class="board">{board}</div>' if rows or not lantern else first_run()
-    rail = (niche_panel(ch) + topics_panel(ch, nudge=bool(rows)) + rivals_panel(ch)
+    rail = (niche_panel(ch) + series_panel(ch, series_error) + topics_panel(ch, nudge=bool(rows)) + rivals_panel(ch)
             + (clip_panel(clip_error) if lantern else ""))
-    # No auto-refresh on home, since it would wipe half-typed input; the exception is the few seconds Gemini suggests topics.
+    # No auto-refresh on home, since it would wipe half-typed input; the exception is the few seconds Gemini suggests
+    # topics or works on this channel's next season.
     return page(f'{arrive}<h1 class="sr">Jobs</h1><div class="studio"><div>{channel_strip(ch)}'
                 f'{start_form(ch)}{board}</div>'
                 f'<aside class="rail" aria-label="Plan">{rail}</aside></div>',
-                refresh=3 if runner.SUGGESTING.is_set() else 0)
+                refresh=3 if runner.SUGGESTING.is_set() or ch.key in runner.SEASON_WORK else 0)
 
 
 def start_form(ch: channels.Channel) -> str:
@@ -1258,6 +1297,49 @@ def niche_panel(ch: channels.Channel) -> str:
             'to this. Empty means the default above.</p>'
             f'<p class="hint">Updated by itself every Monday from your numbers and this week\'s trends{last}. '
             'Your own edit stands until then.</p></section>')
+
+
+def series_panel(ch: channels.Channel, error: str = "") -> str:
+    """The channel's season of long-form episodes. One being made: its title, "Ep. 2 of 6 · Day 5-11", the story so
+    far (its last summary) and Make next episode. None: New season, then Gemini's 3 ideas to pick from; while Gemini
+    works on one (runner.SEASON_WORK) the page updates by itself. Each form carries a version, so a double press or a
+    page the panel has moved past changes nothing."""
+    key, lantern = ch.key, ch.key == channels.DEFAULT
+    error = error or runner.SEASON_ERROR.pop(key, "")  # shown once
+    note = f'<p class="alert after">{esc(error)}</p>' if error else ""
+    head = '<section class="panel series" id="series" aria-labelledby="h-series"><h2 id="h-series">Series</h2>'
+    try:
+        folder = series.current(key)
+        season = series.load(folder) if folder else None
+    except (OSError, ValueError, KeyError) as e:  # a broken season.json never takes home down
+        return f'{head}<p class="alert after">Can\'t read this channel\'s seasons: {esc(e)}</p></section>'
+    if season:
+        eps = season["episodes"]
+        where = f'Ep. {len(eps)} of {season["episodes_planned"]}' + (f' · {eps[-1]["day_range"]}' if eps else "")
+        return (f'{head}<div class="season"><h3>{esc(season["title"])}</h3><p class="meta">{esc(where)}</p>'
+                f'<p class="hint">{esc(eps[-1]["summary"] if eps else season["premise"])}</p></div>{note}'
+                f'<form method="post" action="/series/next"><input type="hidden" name="version" '
+                f'value="{fingerprint(folder.name)}"><div class="actions"><button>Make next episode</button></div>'
+                f'{channel_field()}</form></section>')
+    if key in runner.SEASON_WORK:
+        title = runner.SEASON_WORK[key]
+        doing = (f"Writing the season… Gemini plans “{esc(title)}”: its episodes, cast and places, in about a "
+                 "minute." if title else "Asking Gemini for 3 season ideas. It takes a few seconds;")
+        return f'{head}<p class="notice after">{doing} This page updates by itself.</p></section>'
+    picks = runner.premises(key)
+    version = f'<input type="hidden" name="version" value="{fingerprint(read(runner.premises_path(key)))}">'
+    rows = "".join(f'<li><b>{esc(s["title"])}</b><span class="meta">{esc(s["premise"])}</span>'
+                   f'<form method="post" action="/series/new">{version}<input type="hidden" name="pick" value="{i}">'
+                   f'<button class="small" aria-label="Make this season: {esc(s["title"])}">Make this season</button>'
+                   f'{channel_field()}</form></li>' for i, s in enumerate(picks))
+    what = ("“Survive the …”, a legend lived by you" if lantern else "a “Prank War” between the cast")
+    hint = ("Pick one: Gemini plans its episodes, cast and places." if picks else
+            f"Long episodes of 8 to 10 minutes, 6 to 8 a season: {what}. Each episode also gives 2 or 3 Shorts that "
+            "point to it.")
+    return (f'{head}<p class="hint">{hint}</p>' + (f'<ol class="rivals">{rows}</ol>' if rows else "") + note
+            + f'<form method="post" action="/series/propose">{version}<div class="actions"><button'
+            f'{" class=\"small\"" if picks else ""}>{"Other ideas" if picks else "New season"}</button></div>'
+            f'{channel_field()}</form></section>')
 
 
 def scene_grid(job: Path, edit: bool = True) -> str:
@@ -1391,10 +1473,12 @@ def script_panel(job: Path) -> str:
             '<div class="actions"><button>Remake from this script</button></div></div></form>')
 
 
-def check_list(items: list[tuple[bool, str]]) -> str:
-    """(passed, message) checks: passed ones quiet, the ones to fix in amber."""
-    return '<ul class="checks">' + "".join(f'<li{"" if ok else " class=fix"}>{esc(msg)}</li>'
-                                           for ok, msg in items) + "</ul>"
+def check_list(items: list[tuple[bool, str]], form: str = "") -> str:
+    """(passed, message) checks: passed ones quiet, the ones to fix in amber, form (Fix all) on the first of those."""
+    first = next((i for i, (ok, _) in enumerate(items) if not ok), None)
+    return '<ul class="checks">' + "".join(
+        f'<li{"" if ok else " class=fix"}>{esc(msg)}{form if i == first else ""}</li>'
+        for i, (ok, msg) in enumerate(items)) + "</ul>"
 
 
 def checks(title: str, searched: bool = True) -> str:
@@ -1407,36 +1491,40 @@ def viral_panel(job: Path) -> str:
     how = ("Half the topic's score when it started, half these checks." if p.viral(job) is not None else
            "These checks alone: this topic started without a score.")
     results = p.viral_checks(job)
-    first = next((i for i, (ok, _) in enumerate(results) if not ok), None)  # one Fix all, on the first failing check
-    form = f'<form method="post" action="/job/{job.name}/rework"><button class="small">Fix all</button></form>'
-    rows = "".join(f'<li{"" if ok else " class=fix"}>{esc(msg)}{form if i == first else ""}</li>'
-                   for i, (ok, msg) in enumerate(results))
     script = any(not ok and part == "script" for (ok, _), part in zip(results, p.CHECK_PARTS))
     return (f'<section class="panel viral"><h2>Viral check <span class="score">{p.viral_score(job)}%</span></h2>'
             f'<p class="hint">A guess before posting. {how} The real numbers come from YouTube Studio once '
             'it is up. Fix all fixes every failing check in one go with Gemini: '
             + ('the script is rewritten and this video is made again (new scenes, images, voice, video, title and '
                'description), about 20 minutes.' if script else 'the title and description, in seconds.')
-            + f'</p><ul class="checks">{rows}</ul></section>')
+            + f'</p>{check_list(results, fix_all(job))}</section>')
+
+
+def fix_all(job: Path) -> str:
+    """The one Fix all button of a story's or an episode's checks (runner.rework, runner.rework_episode)."""
+    return f'<form method="post" action="/job/{job.name}/rework"><button class="small">Fix all</button></form>'
+
+
+BY_DESIGN = (1, 2, 4)  # skit_checks' Reveal, Subscribe and Length: an episode's Short is cut before its reveal and
+# ends on the episode's card, so they fail by design
 
 
 def skit_panels(job: Path, data: dict, rework: bool) -> str:
     """A skit's checks, with Rework script on the first failing one (rework: it may run now), then each line as
-    who: say, with its face, action and tone."""
+    who: say, with its face, action and tone. A Short cut from an episode leaves out the checks it fails by design."""
     results = skit.skit_checks(data)
-    first = next((i for i, (ok, _) in enumerate(results) if not ok), None)
+    if (job / "from_episode.json").exists():
+        results = [c for i, c in enumerate(results) if i not in BY_DESIGN]
     form = (f'<form method="post" action="/job/{job.name}/rework_skit"><button class="small">Rework script</button>'
             '</form>') if rework else ""
-    rows = "".join(f'<li{"" if ok else " class=fix"}>{esc(msg)}{form if i == first else ""}</li>'
-                   for i, (ok, msg) in enumerate(results))
     lines = "".join(f'<li><b>{esc(l["who"])}:</b> {esc(l["say"])}<span class="meta">'
                     + " · ".join(esc(x) for x in (l.get("face"), l.get("do"), l.get("tone"),
                                                   "reveal" if l.get("reveal") else "") if x and x != "none")
                     + "</span></li>" for l in data["lines"])
     return (f'<section class="panel viral"><h2>Skit check <span class="score">{sum(ok for ok, _ in results)}/'
-            f'{len(results)}</span></h2><p class="hint">The Short\'s rules, judged on the script\'s words. Rework '
-            'script asks Gemini to fix every failing check at once, then makes the voices and the video again.</p>'
-            f'<ul class="checks">{rows}</ul></section>'
+            f'{len(results)}</span></h2><p class="hint">The Short\'s rules, judged on the script\'s words.'
+            + (' Rework script asks Gemini to fix every failing check at once, then makes the voices and the video '
+               'again.' if rework else "") + f'</p>{check_list(results, form)}</section>'
             f'<section class="panel"><h2>Script</h2><ol class="lines">{lines}</ol></section>')
 
 
@@ -1461,6 +1549,64 @@ def pinned(job: Path) -> str:
     comment = read(job / "comment.txt").strip()
     return (f'{copy_label("comment", "Pinned comment")}<textarea id="comment" readonly rows="2">{esc(comment)}</textarea>'
             '<p class="hint">Post it as the first comment from the channel, then pin it.</p>') if comment else ""
+
+
+END_SCREEN = "End screen: in Studio, Editor → End screen → Import from video"  # the one step YouTube's API can't do
+
+
+def episode_panels(job: Path, status: str) -> list[str]:
+    """A long-form episode's page once Gemini has written it: its 16:9 video beside the post to copy (the title, and
+    the description with its chapters), then, while it can still be fixed, its checks with one Fix all; its chapters
+    with their times once its voices are made, and the Shorts cut from it. Once it is up, the end-screen step."""
+    script = job / episode.SCRIPT
+    if not script.exists():
+        return []
+    ep = json.loads(script.read_text(encoding="utf-8"))
+    folder, _ = series.season_of(job)
+    wavs = [job / "lines" / f"{i:02d}.wav" for i in range(1, len(ep["lines"]) + 1)]
+    times = episode_video.timings(wavs, ep) if all(w.exists() for w in wavs) else None
+    out = ([] if not (job / "video.mp4").exists() else [episode_post_panel(job, status)]
+           if status in ("rendered", "done") else  # rejected: its video, nothing to post
+           [f'<section class="panel solo">{video(job)}{downloads(job)}</section>'])
+    if status == "rendered":  # the review: checked against the voices' real lengths (the facts' verdict is cached)
+        n = json.loads((job / "episode.json").read_text(encoding="utf-8"))["n"]
+        results = episode.episode_checks(ep, episode.load_season(folder), n,
+                                         [end - start for start, end in times] if times else None)
+        fix = "" if (job / "youtube.txt").exists() else fix_all(job)  # up already: never made again
+        out.append('<section class="panel viral"><h2>Episode check <span class="score">'
+                   f'{sum(ok for ok, _ in results)}/{len(results)}</span></h2><p class="hint">The episode\'s rules, '
+                   'judged on its script. Fix all asks Gemini to rewrite it so every failing check passes, then checks '
+                   'its facts and makes its voices, video and Shorts again; its unposted Shorts are rejected.</p>'
+                   f'{check_list(results, fix)}</section>')
+    if times:
+        rows = "".join(f'<li><span class="t">{int(t) // 60:02d}:{int(t) % 60:02d}</span>{esc(name)}</li>'
+                       for t, name in episode_video.chapter_marks(ep, times))
+        out.append('<section class="panel"><h2>Chapters</h2><p class="hint">From the voices\' real times, as the '
+                   'description gives them to YouTube.</p>' + (f'<ol class="chapters">{rows}</ol>' if rows else
+                   '<p class="empty">None: YouTube shows chapters only when there are 3 or more, each 10 s or '
+                   'longer.</p>') + '</section>')
+    shorts = [j for j in runner.jobs() if from_episode(j).get("episode_job") == job.name]
+    out.append('<section class="panel"><h2>Shorts from this episode</h2>' + (
+        f'<ul class="cards shorts">{"".join(card(j, *stage(j)) for j in shorts)}</ul>' if shorts else
+        '<p class="empty">None yet: 2 or 3 are cut once its video is made, each sending viewers here.</p>')
+        + '</section>')
+    return out
+
+
+def episode_post_panel(job: Path, status: str) -> str:
+    """The episode's 16:9 video and thumbnail beside its title and description to copy; once it is up, the
+    end-screen step for Studio instead of the posting reminder."""
+    up, thumb = status == "done" or bool(youtube_link(job)), job / "thumbnail.jpg"
+    pic = (f'<img src="/files/{job.name}/thumbnail.jpg?v={thumb.stat().st_mtime_ns}" alt="Thumbnail" width="1280" '
+           'height="720">' if thumb.exists() else "")
+    step = (f'<p class="notice">{esc(END_SCREEN)}. YouTube\'s API can\'t set it; the video\'s last 15 s leave room '
+            'for it.</p>' if up else f'<p class="notice">{esc(REMINDER)}</p><p class="hint after">{best_time()}</p>')
+    return (f'<section class="panel watch wide"><div>{video(job)}{pic}{downloads(job)}</div>'
+            f'<div><h2>{"Posted" if up else "Ready to post"}</h2>'
+            f'{copy_label("title", "Title")}<input id="title" type="text" readonly value="{esc(p.posted_title(job))}">'
+            f'{copy_label("post", "Description")}'
+            f'<textarea id="post" readonly rows="14">{esc(p.caption(job))}</textarea>'
+            f'{pinned(job)}{step}</div></section>')
 
 
 def upload_offer(job: Path, actions: list[str], work: list[str]) -> None:
@@ -1534,7 +1680,12 @@ def job_page(job: Path) -> str:
             if runner.stalled(job):
                 actions.append(button(job, "retry", "Retry", "go"))
                 retry = True
-            if is_skit(job):  # Roommate Wars: runner makes it unattended from the topic; you watch, rework and post
+            if is_episode(job):  # a long-form episode, either channel: made unattended; you check, fix and post it
+                work += episode_panels(job, status)
+                if status == "rendered":
+                    actions[:0] = [button(job, "posted", "Mark posted", "go")]
+                    upload_offer(job, actions, work)
+            elif is_skit(job):  # Roommate Wars: runner makes it unattended from the topic; you watch, rework and post
                 if (job / "skit.json").exists():
                     data = skit.load(job)
                     redo = status == "rendered" and not (job / "from_episode.json").exists()  # not an episode's lines
@@ -1594,7 +1745,8 @@ def job_page(job: Path) -> str:
     kind = kind_label(job)
     body = (f'<a class="back" href="/"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>All jobs</a>'
             f'<header class="job-head"><h1>{esc(title)}</h1><p class="meta">{kind} · {esc(job.name)}'
-            + (f" · Topic score {score}%" if (score := p.viral(job)) is not None else "") + '</p></header>'
+            + (f" · Topic score {score}%" if (score := p.viral(job)) is not None else "") + '</p>'
+            + f'{origin(job)}</header>'
             f'<section class="panel status-card" aria-label="Progress">'
             f'<ol class="steps {t}" aria-label="{step_text(job, index)}">{steps}</ol>'
             f'<p class="status {t}">{doing(job) if t != "off" else ""}{line}</p>{bar(job) if t != "off" else ""}'
@@ -1609,6 +1761,15 @@ def job_page(job: Path) -> str:
         shown[-1] = f'<span class="last">{shown[-1]}</span>'
         body += f'<section class="panel"><h2>Activity</h2><pre class="log">{chr(10).join(shown)}</pre></section>'
     return page(f'<div class="job">{body}</div>', refresh=5 if busy else 0, title=title)
+
+
+def origin(job: Path) -> str:
+    """'From <season> Ep. N' under a Short cut from an episode, linked to the episode's page while it exists."""
+    if not (mark := from_episode(job)):
+        return ""
+    ep = find_job(str(mark.get("episode_job", "")))
+    return (f'<p class="meta">From <a href="/job/{ep.name}">{esc(read(ep / "topic.txt"))}</a></p>' if ep else
+            f'<p class="meta">From Ep. {esc(mark.get("n", ""))}</p>')
 
 
 def act(job: Path, action: str, form: dict[str, str]) -> None:
@@ -1665,8 +1826,8 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
         runner._save_scenes(job, data)
     if action == "describe":
         runner.start(runner.describe_post, job)  # Gemini takes seconds: the page shows it working
-    if action == "rework" and not is_skit(job):  # a skit has its own Rework script
-        runner.start(runner.rework, job)
+    if action == "rework" and not is_skit(job):  # a skit has its own Rework script; an episode its own Fix all
+        runner.start(runner.rework_episode if is_episode(job) else runner.rework, job)
     # A skit's Rework script: Gemini rewrites it, then the voices and the Short are made again. Never for a Short cut
     # from an episode: its lines are the episode's.
     if action == "rework_skit" and is_skit(job) and not (job / "from_episode.json").exists():
@@ -1682,6 +1843,11 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
     if action == "reject":
         runner.note(job, "")  # an old "press Retry" note would outlive the job
         runner.cancel(job)  # a running step stops at its next safe point
+        if is_episode(job):  # out of its season's story: Make next episode makes this number again
+            try:
+                series.unrecord(series.season_of(job)[0], job)
+            except (OSError, ValueError, KeyError):  # its season is gone: there's no story to leave
+                pass
     if action in ("approve_script", "approve_images", "repick", "rerender", "revise_script"):
         runner.start(runner.advance, job)
     if action == "youtube" and token_path(channels.job_channel(job)).exists() and not p.uploaded(job):
@@ -1851,6 +2017,29 @@ class Handler(BaseHTTPRequestHandler):
             default = p.DEFAULT_NICHE if ch.key == channels.DEFAULT else skit.DEFAULT_NICHE
             runner.suggest(theme or read(runner.niche_path(ch.key)).strip() or default, channel=ch.key)
             self.redirect("/")
+        elif parts == ["series", "propose"]:  # New season (or Other ideas): Gemini's 3 ideas, in the background
+            key = selected().key
+            if self.form.get("version") == fingerprint(read(runner.premises_path(key))) and not series.current(key):
+                runner.season_work(key, runner.propose_seasons)  # False on a double press: one ask
+            self.redirect("/#series")  # a page the panel moved past changes nothing: home shows where it is now
+        elif parts == ["series", "new"]:  # a picked idea becomes the season, written in the background
+            key, n = selected().key, self.form.get("pick", "")
+            picks = runner.premises(key)
+            if (self.form.get("version") == fingerprint(read(runner.premises_path(key))) and n.isdecimal()
+                    and int(n) < len(picks) and not series.current(key)):
+                runner.season_work(key, runner.create_season, picks[int(n)], title=picks[int(n)]["title"])
+            self.redirect("/#series")
+        elif parts == ["series", "next"]:  # Make next episode: one job a press (runner.new_episode's lock)
+            key = selected().key
+            try:
+                folder = series.current(key)
+                if folder and self.form.get("version") != fingerprint(folder.name):
+                    raise ValueError("the season changed since this page loaded; here it is now")
+                job = runner.new_episode(key)
+            except ValueError as e:  # the season is finished, or one of its episodes is still being made
+                return self.send_html(home(series_error=f"{str(e)[:1].upper()}{str(e)[1:]}."), 409)
+            runner.start(runner.advance, job)
+            self.redirect(f"/?started={job.name}")  # home stays: the season flies into Working, as Start now's topic
         elif parts == ["niche"]:  # the channel's niche; empty goes back to the default
             niche, path = " ".join(self.form.get("niche", "").split())[:200], runner.niche_path(selected().key)
             if niche:

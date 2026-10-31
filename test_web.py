@@ -9,9 +9,11 @@ from pipeline import get_status, new_job, set_status
 @contextmanager
 def dashboard():
     """Real server on an ephemeral port; JOBS and topics in a temp dir; runner.start only records calls."""
+    import series
     d = Path(tempfile.mkdtemp())
-    orig = (pipeline.JOBS, runner.TOPICS, runner.NICHE, runner.start, os.environ.get("KIT_DIR"))
+    orig = (pipeline.JOBS, runner.TOPICS, runner.NICHE, runner.start, os.environ.get("KIT_DIR"), series.seasons_dir)
     pipeline.JOBS, runner.TOPICS, runner.NICHE = d, d / "topics.txt", d / "niche.txt"
+    series.seasons_dir = lambda key: d / ".seasons" / key  # never the repo's own seasons
     os.environ["KIT_DIR"] = str(d / "kits")  # phone copies stay here, never in the real OneDrive
     started = []
     runner.start = lambda fn, *args: started.append((fn, *args))
@@ -39,11 +41,12 @@ def dashboard():
         server.server_close()
         pipeline.JOBS, runner.TOPICS, runner.NICHE, runner.start = orig[:4]
         os.environ.pop("KIT_DIR") if orig[4] is None else os.environ.__setitem__("KIT_DIR", orig[4])
+        series.seasons_dir = orig[5]
 
 
-def version(page: bytes) -> str:
-    """The topics fingerprint the home page's form will post back."""
-    return re.search(r'name="version" value="(\w*)"', page.decode())[1]
+def version(page: bytes, form: str = "topics") -> str:
+    """The fingerprint the home page's topics (or series) forms will post back."""
+    return re.search(rf'action="/{form}/\w+"><input type="hidden" name="version" value="(\w*)"', page.decode())[1]
 
 
 GOOD = {"title": "T", "hashtags": ["a"],
@@ -1441,6 +1444,18 @@ def test_episode_short_page():
         assert f'src="/files/{job.name}/thumbnail.jpg' in call("GET", "/")[1].decode()  # its card
         call("POST", f"/job/{job.name}/rework_skit", {})  # nor by its route
         assert not [s for s in started if s[0] == runner.rework_skit], started
+        # Cut before its reveal and ending on the episode's card, it fails Reveal, Subscribe and Length by design:
+        # those are left out. It says what it is and where it is from.
+        for msg in ("Reveal", "subscribe line", "Subscribe line", "Length:"):
+            assert msg not in page, msg
+        assert "Cold open:" in page and "Props:" in page and "Short · Ep. 3 · " in page
+        assert "From Ep. 3" in page  # its episode's job is gone
+        ep = new_job("Survive the Mothman Ep. 3")
+        (job / "from_episode.json").write_text(json.dumps({"season": "survive-the-mothman", "n": 3,
+                                                           "episode_job": ep.name}), encoding="utf-8")
+        page = call("GET", f"/job/{job.name}")[1].decode()
+        assert f'From <a href="/job/{ep.name}">Survive the Mothman Ep. 3</a>' in page
+        assert "Short · Ep. 3 · " in call("GET", "/")[1].decode()
 
 
 def test_pinned_comment_to_copy():
@@ -1498,6 +1513,289 @@ def test_rising_rivals_on_each_home():
             assert "<b>2,000</b>/day" in home
     finally:
         web.analytics.configured_channel, web.analytics.videos, web.analytics.rivals = orig
+
+
+@contextmanager
+def seasons():
+    """Both channels' seasons in a temp dir, never the repo's: Survive the Mothman (Lantern, 2 of 6 made, with its
+    article) and Prank War: The Thermostat (Roommate Wars, 2 of 7). Gemini's facts check answers "all hold"."""
+    import episode, series, test_episode as te
+    d, orig = Path(tempfile.mkdtemp()), (series.seasons_dir, pipeline.gemini)
+    series.seasons_dir = lambda key: d / key / "seasons"
+    pipeline.gemini = lambda prompt, json_mode=False, images=(): '{"problems": []}'
+    episode._problems.cache_clear()
+    for key, season in (("lantern", te.lantern_season()), ("skits", te.skit_season())):
+        folder = series.seasons_dir(key) / pipeline.slugify(season["title"])
+        series.save(folder, {k: v for k, v in season.items() if k != "source_text"})
+        if key == "lantern":
+            (folder / "source.txt").write_text(te.ARTICLE, encoding="utf-8")
+    try:
+        yield d
+    finally:
+        series.seasons_dir, pipeline.gemini = orig
+        episode._problems.cache_clear()
+        runner.SEASON_WORK.clear()
+        runner.SEASON_ERROR.clear()
+
+
+def season_folder(key: str) -> Path:
+    import series
+    return series.seasons_dir(key) / ("survive-the-mothman" if key == "lantern" else "prank-war-the-thermostat")
+
+
+def episode_job(key: str = "lantern", status: str = "rendered", voiced: bool = True) -> Path:
+    """Ep. 3 of the channel's stub season: test_episode's good script, and (voiced) 4 s of voice a line, so the
+    chapters have real times and the episode runs short of 8 minutes (Length fails)."""
+    import episode, test_episode as te, wave
+    lantern = key == "lantern"
+    job = new_job(f"{'Survive the Mothman' if lantern else 'Prank War: The Thermostat'} Ep. 3", channel=key)
+    (job / "episode.json").write_text(json.dumps({"season": season_folder(key).name, "n": 3}), encoding="utf-8")
+    ep = episode.parse_episode(te.raw(lantern), "shorts" if lantern else "skit", te.LANTERN if lantern else te.SKITS)
+    (job / episode.SCRIPT).write_text(json.dumps(ep), encoding="utf-8")
+    if voiced:
+        (job / "lines").mkdir()
+        for i in range(1, len(ep["lines"]) + 1):
+            with wave.open(str(job / "lines" / f"{i:02d}.wav"), "wb") as w:
+                w.setnchannels(1), w.setsampwidth(2), w.setframerate(100)
+                w.writeframes(b"\0\0" * 400)
+    set_status(job, status)
+    return job
+
+
+def test_series_panel_states():
+    with dashboard() as (call, started, port), skits_folder(), seasons() as d:
+        import series, shutil
+        shutil.rmtree(season_folder("lantern"))
+        home = call("GET", "/")[1].decode()  # no season: New season
+        assert 'id="series"' in home and 'action="/series/propose"' in home and ">New season</button>" in home
+        assert 'action="/series/next"' not in home and 'http-equiv="refresh"' not in home
+        assert home.index('id="h-niche"') < home.index('id="series"') < home.index('id="topics"')  # after the niche
+        picks = [{"title": f"Survive the <b>{n}</b>", "premise": f"You live legend {n}.", "source": n}
+                 for n in ("Mothman", "Bell Witch", "Jersey Devil")]
+        runner.premises_path("lantern").write_text(json.dumps(picks), encoding="utf-8")
+        home = call("GET", "/")[1].decode()  # Gemini's 3 ideas, each its own pick
+        assert home.count('action="/series/new"') == 3 and "Survive the &lt;b&gt;Bell Witch&lt;/b&gt;" in home
+        assert all(f'name="pick" value="{i}"' in home for i in range(3)) and "You live legend Jersey Devil." in home
+        assert ">Other ideas</button>" in home
+        runner.SEASON_WORK["lantern"] = ""  # New season pressed: Gemini thinks of ideas, the page follows by itself
+        home = call("GET", "/")[1].decode()
+        assert "Asking Gemini" in home and 'http-equiv="refresh" content="3"' in home and "/series/new" not in home
+        runner.SEASON_WORK["lantern"] = "Survive the Bell Witch"  # a pick: Gemini writes its season
+        home = call("GET", "/")[1].decode()
+        assert "Writing the season…" in home and "Survive the Bell Witch" in home and "/series/new" not in home
+        assert 'http-equiv="refresh"' not in call("GET", "/", Cookie=SKITS)[1].decode()  # the other channel's isn't
+        runner.SEASON_WORK.clear()
+        runner.SEASON_ERROR["lantern"] = "Couldn't write the season “Survive the Bell Witch”: boom"
+        home = call("GET", "/")[1].decode()  # said once, with the picks still there to try again
+        assert '<p class="alert after">Couldn&#x27;t write the season' in home
+        assert home.count('action="/series/new"') == 3
+        assert "boom" not in call("GET", "/")[1].decode()
+        import test_episode as te
+        series.save(season_folder("lantern"), {k: v for k, v in te.lantern_season().items() if k != "source_text"})
+        home = call("GET", "/")[1].decode()  # a season being made: where it is, the story so far, the next episode
+        assert "<h3>Survive the Mothman</h3>" in home and "Ep. 2 of 6 · Day 5-11" in home
+        assert "You search the TNT area with Mary Hyre&#x27;s notes. Something follows you home." in home
+        assert 'action="/series/next"' in home and ">Make next episode</button>" in home
+        assert "/series/new" not in home and "/series/propose" not in home  # its ideas wait for the next season
+        skits = call("GET", "/", Cookie=SKITS)[1].decode()  # Roommate Wars: its own season
+        assert "Prank War: The Thermostat" in skits and "Ep. 2 of 7 · Day 6-11" in skits
+        assert "Survive the Mothman" not in skits and "Mary Hyre" not in skits
+        assert "Prank War: The Thermostat" not in home
+        (season_folder("skits") / "season.json").write_text("{broken", encoding="utf-8")
+        skits = call("GET", "/", Cookie=SKITS)[1].decode()  # a broken season file never takes home down
+        assert "Can't read this channel's seasons: Expecting" in skits and 'id="topics"' in skits
+
+
+def test_new_season_in_the_background():
+    import series, shutil
+    picks = [{"title": f"Survive the {n}", "premise": f"You live the {n}.", "source": n}
+             for n in ("Mothman", "Bell Witch", "Jersey Devil")]
+    orig = (series.propose, series.create)
+    try:
+        with dashboard() as (call, started, port), skits_folder(), seasons():
+            shutil.rmtree(season_folder("lantern"))
+            home = call("GET", "/")[1]
+            resp, _ = call("POST", "/series/propose", {"version": version(home, "series")})
+            assert resp.status == 303 and started == [(runner.propose_seasons, "lantern")]
+            resp, _ = call("POST", "/series/propose", {"version": version(home, "series")})  # a double press: one ask
+            assert resp.status == 303 and len(started) == 1
+            runner.SEASON_WORK.clear()
+            for error in (RuntimeError("Gemini HTTP 500"), json.JSONDecodeError("Expecting value", "", 0)):
+                def fail(key, n=3, error=error):
+                    raise error
+                series.propose = fail
+                runner.SEASON_WORK["lantern"] = ""
+                runner.propose_seasons("lantern")  # what the press started, failing: never a 500
+                resp, home = call("GET", "/")
+                home = home.decode()
+                assert resp.status == 200 and "Couldn&#x27;t get season ideas" in home and str(error)[:10] in home
+                assert ">New season</button>" in home and not runner.SEASON_WORK  # offered again
+            series.propose = lambda key, n=3: picks
+            runner.SEASON_WORK["lantern"] = ""
+            runner.propose_seasons("lantern")
+            assert json.loads(runner.premises_path("lantern").read_text(encoding="utf-8")) == picks
+            home = call("GET", "/")[1]
+            for stale in ({"version": "old", "pick": "1"}, {"version": version(home, "series"), "pick": "3"},
+                          {"version": version(home, "series"), "pick": "x"}):
+                call("POST", "/series/new", stale)  # a page the ideas moved past, or no such pick
+            assert len(started) == 1
+            resp, _ = call("POST", "/series/new", {"version": version(home, "series"), "pick": "1"})
+            assert resp.status == 303 and started[1:] == [(runner.create_season, "lantern", picks[1])]
+            assert "Writing the season…" in call("GET", "/")[1].decode()
+            for pick in ("1", "2"):  # a double press, or another pick meanwhile: one season
+                call("POST", "/series/new", {"version": version(home, "series"), "pick": pick})
+            assert len(started) == 2
+            runner.SEASON_WORK.clear()
+            def fail(key, pick):
+                raise ValueError("no Wikipedia article to follow for 'Bell Witch'")
+            series.create = fail
+            runner.SEASON_WORK["lantern"] = "Survive the Bell Witch"
+            runner.create_season("lantern", picks[1])  # failing in the background: a note, and the picks again
+            home = call("GET", "/")[1].decode()
+            assert "Couldn&#x27;t write the season “Survive the Bell Witch”: no Wikipedia article" in home
+            assert home.count('action="/series/new"') == 3 and not runner.SEASON_WORK
+            def create(key, pick):
+                folder = series.seasons_dir(key) / pipeline.slugify(pick["title"])
+                series.save(folder, {**json.loads((season_folder("skits") / "season.json").read_text(
+                    encoding="utf-8")), "title": pick["title"], "episodes": []})
+                return folder
+            series.create = create
+            runner.create_season("lantern", picks[1])
+            home = call("GET", "/")[1]
+            assert not runner.premises_path("lantern").exists()  # used up: the next season asks again
+            assert "<h3>Survive the Bell Witch</h3>" in home.decode() and "Ep. 0 of 7" in home.decode()
+            for stale in (version(home, "series"), web.fingerprint("")):  # a season is being made: no new one
+                call("POST", "/series/propose", {"version": stale})
+            assert len(started) == 2
+            shutil.rmtree(season_folder("skits"))
+            call("POST", "/series/propose", {"version": web.fingerprint("")}, Cookie=SKITS)  # each channel its own
+            assert started[2:] == [(runner.propose_seasons, "skits")]
+    finally:
+        series.propose, series.create = orig
+
+
+def test_series_next_refuses():
+    # Review Focus 2: Make next episode makes one job a press, never two, and none past the season's end.
+    import series
+    with dashboard() as (call, started, port), seasons():
+        home = call("GET", "/")[1]
+        resp, _ = call("POST", "/series/next", {"version": version(home, "series")})
+        [job] = runner.jobs()
+        assert resp.status == 303 and resp.getheader("Location") == f"/?started={job.name}"  # Start now's flight
+        assert json.loads((job / "episode.json").read_text(encoding="utf-8")) == {"season": "survive-the-mothman",
+                                                                                  "n": 3}
+        assert started == [(runner.advance, job)]
+        assert f"#j-{job.name} {{ view-transition-name: started;" in call("GET", f"/?started={job.name}")[1].decode()
+        # a double press, or any press while Ep. 3 is unfinished
+        resp, body = call("POST", "/series/next", {"version": version(home, "series")})
+        assert resp.status == 409 and len(runner.jobs()) == 1 and len(started) == 1
+        assert "Survive the Mothman Ep. 3 is still being made" in body.decode()
+        set_status(job, "rendered")
+        resp, _ = call("POST", "/series/next", {"version": "another season"})  # a page from another season
+        assert resp.status == 409 and len(runner.jobs()) == 1
+        season = series.load(season_folder("lantern"))
+        series.save(season_folder("lantern"), {**season, "episodes": [  # all 6 made: finished
+            {**season["episodes"][0], "n": n} for n in range(1, 7)]})
+        resp, body = call("POST", "/series/next", {"version": version(home, "series")})
+        assert resp.status == 409 and len(runner.jobs()) == 1 and len(started) == 1
+        assert ">New season</button>" in body.decode() and "No season to continue" in body.decode()
+
+
+def test_rejected_episode_leaves_the_story():
+    # A rejected episode is out of its season's story, so Make next episode makes that number again.
+    import series
+    with dashboard() as (call, started, port), seasons():
+        job = episode_job()
+        series.record(season_folder("lantern"), 3, job, "Day 12-16", "You follow the lights.")
+        call("POST", f"/job/{job.name}/reject", {})
+        assert get_status(job) == "rejected"
+        assert [e["n"] for e in series.load(season_folder("lantern"))["episodes"]] == [1, 2]
+        home = call("GET", "/")[1]
+        assert "Ep. 2 of 6 · Day 5-11" in home.decode()
+        call("POST", "/series/next", {"version": version(home, "series")})
+        [again] = [j for j in runner.jobs() if j != job]
+        assert json.loads((again / "episode.json").read_text(encoding="utf-8"))["n"] == 3
+
+
+def test_episode_job_page():
+    import episode, episode_video
+    with dashboard() as (call, started, port), skits_folder() as sk, seasons():
+        job = episode_job()
+        (job / "video.mp4").write_bytes(b"v")
+        (job / "thumbnail.jpg").write_bytes(b"jpg")
+        short = new_job("Survive the Mothman Ep. 3: A shape with red eyes")
+        (short / "from_episode.json").write_text(json.dumps({"season": "survive-the-mothman", "n": 3,
+                                                             "episode_job": job.name}), encoding="utf-8")
+        set_status(short, "script_ok")
+        token, orig = Path(tempfile.mkdtemp()) / "youtube_token.json", web.p.YOUTUBE_TOKEN
+        token.write_text("{}", encoding="utf-8")
+        web.p.YOUTUBE_TOKEN = token
+        try:
+            resp, page = call("GET", f"/job/{job.name}")
+            page = page.decode()
+            assert resp.status == 200 and "Can't show this step" not in page and "Episode · " in page
+            assert f'src="/files/{job.name}/video.mp4"' in page and f'src="/files/{job.name}/thumbnail.jpg' in page
+            ep = json.loads((job / episode.SCRIPT).read_text(encoding="utf-8"))
+            wavs = sorted((job / "lines").glob("*.wav"))
+            marks = episode_video.chapter_marks(ep, episode_video.timings(wavs, ep))
+            assert marks[0] == (0, "Day 12: Night 1") and len(marks) == 5  # the 8 s cold open merges into it
+            for t, name in marks:  # the chapters with their times
+                assert f'<span class="t">{int(t) // 60:02d}:{int(t) % 60:02d}</span>{name}</li>' in page, name
+            assert '<span class="t">01:35</span>Day 13: Night 2</li>' in page
+            results = episode.episode_checks(ep, episode.load_season(season_folder("lantern")), 3,
+                                             [e - s for s, e in episode_video.timings(wavs, ep)])
+            assert [ok for ok, _ in results] == [True, True, True, False, True, True, True]  # 7:34: too short
+            for ok, msg in results:
+                assert web.esc(msg) in page, msg
+            assert "Facts: what it names matches" in page
+            assert f'<li class=fix>{web.esc(results[3][1])}<form method="post" action="/job/{job.name}/rework">' in page
+            assert page.count(">Fix all</button>") == 1
+            assert f'href="/job/{short.name}"' in page and "Shorts from this episode" in page  # its Shorts
+            assert f'action="/job/{job.name}/youtube"' in page and "Mark posted" in page  # post it
+            assert 'value="Survive the Mothman Ep. 3: Day 12-16 | The lights over the bunkers"' in page
+            assert "Chapters:\n00:00 Day 12: Night 1\n01:35 Day 13: Night 2" in page
+            assert "Would you open the door?</textarea>" in page
+            assert "End screen" not in page
+            call("POST", f"/job/{job.name}/rework", {})  # Fix all: the episode's own rework, in the background
+            assert started == [(runner.rework_episode, job)]
+            (job / "youtube.txt").write_text("https://youtube.com/watch?v=abc", encoding="utf-8")
+            page = call("GET", f"/job/{job.name}")[1].decode()  # up, its playlist add still to retry
+            assert "End screen: in Studio, Editor → End screen → Import from video" in page
+            assert f'action="/job/{job.name}/youtube"' in page and ">Fix all</button>" not in page
+            (job / "playlist.txt").write_text("PL1", encoding="utf-8")
+            set_status(job, "done")
+            page = call("GET", f"/job/{job.name}")[1].decode()
+            assert "End screen: in Studio, Editor → End screen → Import from video" in page
+            assert f'action="/job/{job.name}/youtube"' not in page and 'href="https://youtube.com/watch?v=abc"' in page
+            set_status(job, "rejected")
+            page = call("GET", f"/job/{job.name}")[1].decode()  # rejected: its video, nothing to post
+            assert f'src="/files/{job.name}/video.mp4"' in page and "Ready to post" not in page
+            set_status(job, "rendered")
+            home = call("GET", "/")[1].decode()  # its card: the 16:9 thumbnail, and what it is
+            assert f'<img class="thumb wide" src="/files/{job.name}/thumbnail.jpg' in home
+            assert "Episode · " in home and "Short · Ep. 3 · " in home
+            runner.BUSY.add(job.name)
+            try:  # while it is made: progress and Cancel, no checks
+                page = call("GET", f"/job/{job.name}")[1].decode()
+                assert f'action="/job/{job.name}/cancel"' in page and "Episode check" not in page
+            finally:
+                runner.BUSY.discard(job.name)
+            drafted = episode_job(status="drafted", voiced=False)
+            (drafted / episode.SCRIPT).unlink()  # Gemini hasn't written it yet: stalled, Retry
+            page = call("GET", f"/job/{drafted.name}")[1].decode()
+            assert "Can't show this step" not in page and f'action="/job/{drafted.name}/retry"' in page
+            rw = episode_job("skits")  # Roommate Wars: an episode's page, not a skit's
+            (rw / "video.mp4").write_bytes(b"v")
+            page = call("GET", f"/job/{rw.name}")[1].decode()
+            assert "Can't show this step" not in page and "Episode check" in page and "Skit check" not in page
+            assert "Prank War: The Thermostat Ep. 3: Day 12-16" in page and "Facts" not in page
+            call("POST", f"/job/{rw.name}/rework_skit", {})  # never a skit's rework
+            call("POST", f"/job/{rw.name}/rework", {})
+            assert started[1:] == [(runner.rework_episode, rw)]
+            for path in ("/", "/settings", "/archive", f"/job/{short.name}"):  # every page still renders
+                assert call("GET", path)[0].status == 200, path
+        finally:
+            web.p.YOUTUBE_TOKEN = orig
 
 
 if __name__ == "__main__":

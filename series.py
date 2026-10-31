@@ -238,6 +238,16 @@ def record(folder: Path, n: int, job: Path, day_range: str, summary: str) -> Non
     save(folder, data)
 
 
+def unrecord(folder: Path, job: Path) -> None:
+    """Takes a rejected episode job out of the season's story so far, so the next one made is that number again,
+    never written from a script that was thrown away. One that was never recorded leaves the file untouched (its
+    time picks the season current() continues)."""
+    data = load(folder)
+    episodes = [e for e in data["episodes"] if e["job"] != job.name]
+    if len(episodes) < len(data["episodes"]):
+        save(folder, {**data, "episodes": episodes})
+
+
 def season_of(job: Path) -> tuple[Path, dict]:
     """An episode job's season folder and season, from its episode.json marker ({"season": slug, "n": n})."""
     marker = json.loads((job / "episode.json").read_text(encoding="utf-8"))
