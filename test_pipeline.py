@@ -2112,6 +2112,41 @@ def test_episode_short_post_text():
     assert caption(job) == "Mothman Legend: who is behind you?\n\nRun.\n\n#LanternTales #mothman #cryptid"
 
 
+def test_episode_post_text():
+    # A long-form episode's post: "<season> Ep. N: <days> | <title>", no #shorts, at most 100 characters; its
+    # description, the chapters YouTube shows (from its voices), the credits (with the CC BY music it plays), and its
+    # comment question last.
+    import shutil, tempfile
+    from test_episode_shorts import made_episode
+    from test_skit_video import wav
+    line = 'Music: "Hush" by Kevin MacLeod (incompetech.com), licensed under CC BY 4.0'
+    with tempfile.TemporaryDirectory() as d, made_episode() as (job, folder, started):
+        bgm = Path(d) / "storage" / "bgm"
+        bgm.mkdir(parents=True)
+        for name in ("tense_01.mp3", "mystery_km-hush.mp3"):  # the cold open's, then every chapter's and the closing's
+            (bgm / name).write_bytes(b"x")
+        (bgm / "credits.json").write_text(json.dumps({"mystery_km-hush.mp3": line}), encoding="utf-8")
+        for i in (1, 2):  # a cold open of 12.3 s: a chapter of its own
+            wav(job / "lines" / f"{i:02d}.wav", (6.0, 0.1), rate=8000)
+        orig = os.environ.get("MPT_HOME")
+        os.environ["MPT_HOME"] = d
+        try:
+            assert posted_title(job) == "Survive the Mothman Ep. 3: Day 12-16 | The lights over the bunkers"
+            text = caption(job)
+            chapters = text.split("Chapters:\n", 1)[1].split("\n\n", 1)[0].splitlines()
+            assert text.startswith("You follow the lights.\n\nChapters:\n00:00 Cold open\n")
+            assert chapters[:3] == ["00:00 Cold open", "00:12 Day 12: Night 1", "01:18 Day 13: Night 2"]
+            assert len(chapters) == 6  # the cold open and 5 chapters, the last running into the closing
+            assert text.endswith(f"\n\n{CREDIT}\n{line}\n\nWould you open the door?")  # the music credited once
+            ep = json.loads((job / "episode_script.json").read_text(encoding="utf-8"))
+            (job / "episode_script.json").write_text(json.dumps({**ep, "title": "x" * 120}), encoding="utf-8")
+            assert len(posted_title(job)) == 100 and "#" not in posted_title(job)
+            shutil.rmtree(job / "lines")  # not voiced yet: no chapters
+            assert "Chapters:" not in caption(job) and caption(job).startswith("You follow the lights.\n\n")
+        finally:
+            os.environ.pop("MPT_HOME") if orig is None else os.environ.__setitem__("MPT_HOME", orig)
+
+
 def test_suggest_topics_sees_viewer_comments():
     # Comments on rival Shorts in the niche: Gemini reads them for ideas, keeping only the ones that fit the niche.
     import pipeline

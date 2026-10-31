@@ -8,6 +8,7 @@ with its job's channel token, when you press Upload to YouTube on its dashboard 
 Needs client_secrets.json (README step 9). After mzu-2410z/yt-automation's uploader.py (MIT).
 """
 import argparse
+import json
 import re
 import time
 import webbrowser
@@ -26,33 +27,87 @@ from googleapiclient.http import MediaFileUpload
 import channels
 import pipeline as p
 
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+# youtube: an episode's season playlist (playlists.insert and playlistItems.insert take no less); a token signed in
+# before it keeps uploading, as it is read with the scopes it was granted, until uploader.py is run again.
+SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube"]
 SECRETS = p.ROOT / "client_secrets.json"
 CATEGORY = "24"  # Entertainment
 COMEDY = "23"  # Roommate Wars skits
 
 
+def _sign_in(ch: channels.Channel) -> str:
+    """The command that signs the channel in again."""
+    return ".venv\\Scripts\\python uploader.py" + ("" if ch.key == channels.DEFAULT else f" --channel {ch.key}")
+
+
 def _youtube(ch: channels.Channel):
-    creds = Credentials.from_authorized_user_file(str(channels.token_file(ch)), SCOPES)
+    creds = Credentials.from_authorized_user_file(str(channels.token_file(ch)))
     try:
         creds.refresh(Request())
     except RefreshError as e:
-        again = "" if ch.key == channels.DEFAULT else f" --channel {ch.key}"
-        raise RuntimeError(f"YouTube sign-in expired or was revoked: run .venv\\Scripts\\python uploader.py{again} "
-                           "again") from e
+        raise RuntimeError(f"YouTube sign-in expired or was revoked: run {_sign_in(ch)} again") from e
     return build("youtube", "v3", credentials=creds, cache_discovery=False)
+
+
+def add_to_playlist(youtube, folder: Path, video_id: str) -> str:
+    """Adds the video to its season's playlist (folder: the season's), made public and titled after the season by the
+    first episode's upload and kept in season.json's playlist_id; returns the playlist's id."""
+    import series  # not at the top: it loads the drawing libraries, which a Short's upload never needs
+    season = series.load(folder)
+    playlist = season.get("playlist_id")
+    if not playlist:
+        playlist = youtube.playlists().insert(part="snippet,status", body={
+            "snippet": {"title": season["title"]}, "status": {"privacyStatus": "public"}}).execute()["id"]
+        series.save(folder, {**series.load(folder), "playlist_id": playlist})  # read again: keeps a new record
+    youtube.playlistItems().insert(part="snippet", body={"snippet": {
+        "playlistId": playlist, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}).execute()
+    return playlist
+
+
+def _link_shorts(job: Path, url: str) -> None:
+    """The episode's link at the end of the description of each Short cut from it (episode_shorts.py) that isn't
+    posted yet; never twice."""
+    for marker in p.JOBS.glob("*/from_episode.json"):
+        short, data = marker.parent, None
+        if (json.loads(marker.read_text(encoding="utf-8"))["episode_job"] == job.name
+                and not (short / "youtube.txt").exists()):
+            data = json.loads((short / "skit.json").read_text(encoding="utf-8"))
+        if data is not None and url not in data.get("description", ""):
+            data["description"] = f"{data.get('description', '')}\n\nFull episode: {url}"
+            (short / "skit.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _into_season(job: Path, youtube, url: str) -> str:
+    """An uploaded episode's last steps: its link in its Shorts, then into its season's playlist, playlist.txt marking
+    it done. A failed playlist add is a RuntimeError that says so: the video stays up, and the next press of Upload
+    to YouTube only adds it again."""
+    import series
+    _link_shorts(job, url)
+    try:
+        playlist = add_to_playlist(youtube, series.season_of(job)[0], url.rsplit("=", 1)[1])
+    except HttpError as e:
+        again = (f" after signing in again ({_sign_in(channels.job_channel(job))}): this sign-in can't manage "
+                 "playlists") if b"insufficientPermissions" in e.content else ""
+        raise RuntimeError(f"Uploaded ({url}), but not added to the season's playlist: {e.reason}. Press Upload to "
+                           f"YouTube again{again} to add it; the video won't upload twice") from e
+    (job / "playlist.txt").write_text(playlist, encoding="utf-8")
+    return url
 
 
 def upload(job: Path, on_step=None) -> str:
     """Uploads video.mp4 with the post's title, caption and hashtags, then its thumbnail; returns the video's link.
-    The link is saved in youtube.txt first, so a retry never uploads the same video twice."""
+    The link is saved in youtube.txt first, so a retry never uploads the same video twice. A long-form episode
+    (episode.json) then goes into its season's playlist (_into_season); a retry after that failed only adds it."""
     say = on_step or (lambda text: None)
-    saved = job / "youtube.txt"
+    saved, episode = job / "youtube.txt", (job / "episode.json").exists()
     if saved.exists():
-        return saved.read_text(encoding="utf-8").strip()
+        url = saved.read_text(encoding="utf-8").strip()
+        return url if p.uploaded(job) else _into_season(job, _youtube(channels.job_channel(job)), url)
     ch = channels.job_channel(job)
     youtube = _youtube(ch)
-    if ch.kind == "skit" or (job / "from_episode.json").exists():  # a skit, or a Short cut from an episode
+    if episode:  # a long-form episode, on either channel: its script's tags
+        tags, category = p._episode(job)[0]["tags"], COMEDY if ch.kind == "skit" else CATEGORY
+    elif ch.kind == "skit" or (job / "from_episode.json").exists():  # a skit, or a Short cut from an episode
         import skit  # not at the top: it loads the drawing libraries, which a Lantern story's upload never needs
         data = skit.load(job)
         tags, category = data.get("tags", []), COMEDY if ch.kind == "skit" else CATEGORY
@@ -77,7 +132,7 @@ def upload(job: Path, on_step=None) -> str:
         if b"quotaExceeded" in e.content or b"uploadLimitExceeded" in e.content:
             raise p.QuotaError("YouTube upload limit hit") from e
         raise
-    url = f"https://youtube.com/shorts/{response['id']}"
+    url = f"https://youtube.com/{'watch?v=' if episode else 'shorts/'}{response['id']}"
     saved.write_text(url, encoding="utf-8")
     if (job / "thumbnail.jpg").exists():
         try:  # needs a phone-verified channel; the video is up either way
@@ -85,7 +140,7 @@ def upload(job: Path, on_step=None) -> str:
                 str(job / "thumbnail.jpg"), mimetype="image/jpeg")).execute()
         except HttpError as e:
             say(f"Thumbnail not set: {e.reason}")
-    return url
+    return _into_season(job, youtube, url) if episode else url
 
 
 class Redirect:

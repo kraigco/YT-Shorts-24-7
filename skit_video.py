@@ -549,17 +549,20 @@ def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[s
         yield bytes(s.get_data())
 
 
-def _music(seconds: float, seed: str, k: int = 0, mood: str = "comedy") -> np.ndarray:
-    """A track of the mood from the bgm folder (comedy's when it has none, as for a mood it doesn't know), the seed's
-    (k: the k-th after it), looped to the length; silence when there is none. An episode's mood is Gemini's: only a
-    plain word picks."""
+def track(seed: str, k: int = 0, mood: str = "comedy") -> Path | None:
+    """The mood's track in the bgm folder (comedy's when it has none, as for a mood it doesn't know), the seed's (k: the
+    k-th after it); None when there is none. An episode's mood is Gemini's: only a plain word picks."""
     folder = pipeline.bgm_folder()
     tracks = (sorted(folder.glob(f"{mood}_*.mp3")) if mood.isalpha() else []) or sorted(folder.glob("comedy_*.mp3"))
+    return tracks[(zlib.crc32(seed.encode()) + k) % len(tracks)] if tracks else None
+
+
+def _music(seconds: float, seed: str, k: int = 0, mood: str = "comedy") -> np.ndarray:
+    """track's music, looped to the length; silence when there is none."""
     n = int(seconds * RATE)
-    if not tracks:
+    if not (path := track(seed, k, mood)):
         return np.zeros(n, np.float32)
-    track = tracks[(zlib.crc32(seed.encode()) + k) % len(tracks)]
-    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(track), "-f", "f32le", "-ac", "1", "-ar", str(RATE),
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(path), "-f", "f32le", "-ac", "1", "-ar", str(RATE),
                           "-"], capture_output=True, check=True).stdout
     x = np.frombuffer(raw, np.float32)
     return np.tile(x, n // max(len(x), 1) + 1)[:n] if len(x) else np.zeros(n, np.float32)

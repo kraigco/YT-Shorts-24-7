@@ -1345,9 +1345,10 @@ def post_panel(job: Path, data: dict) -> str:
 
 
 def youtube_link(job: Path) -> str:
-    """The uploaded Short's address (youtube.txt), only if it is one: it goes into an href."""
+    """The uploaded video's address (youtube.txt; an episode's is a watch link), only if it is one: it goes into an
+    href."""
     link = read(job / "youtube.txt").strip()
-    return link if re.fullmatch(r"https://youtube\.com/shorts/[\w-]+", link) else ""
+    return link if re.fullmatch(r"https://youtube\.com/(shorts/|watch\?v=)[\w-]+", link) else ""
 
 
 def style_panel(job: Path, data: dict) -> str:
@@ -1469,7 +1470,7 @@ def upload_offer(job: Path, actions: list[str], work: list[str]) -> None:
         flag = "" if ch.key == channels.DEFAULT else f" --channel {ch.key}"
         work.insert(0, '<p class="hint">Connect YouTube once to upload from here, on any device: on the '
                        rf'PC run <b>.venv\Scripts\python uploader.py{flag}</b> (README step 9).</p>')
-    elif not (job / "youtube.txt").exists():
+    elif not p.uploaded(job):  # an episode whose playlist add failed too: the press only adds it
         actions.insert(0, button(job, "youtube", "Upload to YouTube", "primary"))
 
 
@@ -1683,7 +1684,7 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
         runner.cancel(job)  # a running step stops at its next safe point
     if action in ("approve_script", "approve_images", "repick", "rerender", "revise_script"):
         runner.start(runner.advance, job)
-    if action == "youtube" and token_path(channels.job_channel(job)).exists() and not (job / "youtube.txt").exists():
+    if action == "youtube" and token_path(channels.job_channel(job)).exists() and not p.uploaded(job):
         runner.start(runner.upload_youtube, job)  # minutes for a big file: progress shows on the page
     if action in ("save_post", "thumbnail", "drop"):  # the phone copy follows every edit to what gets posted
         runner._phone_copy(job, pin=False)

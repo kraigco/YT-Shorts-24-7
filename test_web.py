@@ -831,6 +831,16 @@ def test_youtube_button():
             assert 'href="https://youtube.com/shorts/abc"' in page and f'/job/{job.name}/youtube"' not in page
             call("POST", f"/job/{job.name}/youtube", {})
             assert len(started) == 1  # never twice
+            # An episode up on YouTube whose playlist add failed: the next press only retries that (uploader.upload).
+            (job / "episode.json").write_text('{"season": "survive-the-mothman", "n": 1}', encoding="utf-8")
+            (job / "youtube.txt").write_text("https://youtube.com/watch?v=abc", encoding="utf-8")
+            set_status(job, "rendered")
+            assert web.youtube_link(job) == "https://youtube.com/watch?v=abc"
+            call("POST", f"/job/{job.name}/youtube", {})
+            assert started[1:] == [(runner.upload_youtube, job)]
+            (job / "playlist.txt").write_text("PL1", encoding="utf-8")
+            call("POST", f"/job/{job.name}/youtube", {})
+            assert len(started) == 2  # in its playlist: nothing left to do
         finally:
             web.p.YOUTUBE_TOKEN = orig
 

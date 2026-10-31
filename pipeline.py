@@ -1540,11 +1540,12 @@ def bgm_folder() -> Path:
     return ROOT / os.environ.get("MPT_HOME", "mpt_home") / "storage" / "bgm"
 
 
-def music_credit(job: Path) -> str:
+def music_credit(job: Path, track: str | None = None) -> str:
     """The credit line a licensed track needs in the post (bgm/credits.json, e.g. Kevin MacLeod's CC BY tracks);
-    '' for original music."""
+    '' for original music. track: the bgm file's name, the story's (bgm_file) when None."""
     try:
-        return json.loads((bgm_folder() / "credits.json").read_text(encoding="utf-8")).get(bgm_file(job), "")
+        return json.loads((bgm_folder() / "credits.json").read_text(encoding="utf-8")).get(
+            bgm_file(job) if track is None else track, "")
     except (OSError, ValueError, AttributeError):
         return ""
 
@@ -1638,10 +1639,28 @@ def titled(title: str, tags: list[str], brand: str = "") -> str:
     return out
 
 
+def _episode(job: Path) -> tuple[dict, dict, int]:
+    """A long-form episode job's script (episode_script.json), season and number (episode.json)."""
+    import episode, series  # not at the top: they import this module
+    _, season = series.season_of(job)
+    n = json.loads((job / "episode.json").read_text(encoding="utf-8"))["n"]
+    return json.loads((job / episode.SCRIPT).read_text(encoding="utf-8")), season, n
+
+
+def uploaded(job: Path) -> bool:
+    """Posted by Upload to YouTube with nothing left to do: its link saved (youtube.txt) and, an episode, in its
+    season's playlist (playlist.txt)."""
+    return (job / "youtube.txt").exists() and ((job / "playlist.txt").exists() or not (job / "episode.json").exists())
+
+
 def posted_title(job: Path) -> str:
     """The job's title with its hashtags (titled), for either channel: what gets uploaded and copied. A Short cut from
-    an episode (from_episode.json) is a skit's on either channel."""
+    an episode (from_episode.json) is a skit's on either channel. A long-form episode's is "<season> Ep. N: <days> |
+    <title>", cut to YouTube's 100 characters, with no hashtags: it isn't a Short."""
     from channels import job_channel  # not at the top: channels imports this module
+    if (job / "episode.json").exists():
+        ep, season, n = _episode(job)
+        return f"{season['title']} Ep. {n}: {ep['day_range']} | {ep['title'].strip()}"[:100].rstrip()
     ch = job_channel(job)
     if ch.kind == "skit" or (job / "from_episode.json").exists():
         import skit
@@ -1854,8 +1873,11 @@ def caption(job: Path) -> str:
     """The post's whole description: text, hashtags and credits, in one block to paste. One typed on the video page
     is used exactly as typed. Jobs from before captions existed use the title. The last line is always
     "Format: <label>", so analytics can read each Short's format back from YouTube's public feed. A Roommate Wars skit
-    and a Short cut from an episode get the skit's caption, with no format line."""
+    and a Short cut from an episode get the skit's caption, with no format line; a long-form episode its own
+    (episode_caption)."""
     from channels import job_channel  # not at the top: channels imports this module
+    if (job / "episode.json").exists():
+        return episode_caption(job)
     if job_channel(job).kind == "skit" or (job / "from_episode.json").exists():
         import skit
         return skit.caption(job)
@@ -1869,6 +1891,26 @@ def caption(job: Path) -> str:
         text = f"{text.rstrip()}\nFormat: {FORMATS[job_format(job)]['label']}"
     (job / "caption.txt").write_text(text, encoding="utf-8")
     return text
+
+
+def episode_caption(job: Path) -> str:
+    """A long-form episode's description: its sentences, the chapters YouTube shows (episode_video.chapter_marks, from
+    its voices: none before they are made), the credits (CREDIT, and each licensed track its parts play, as
+    render_episode picks them), then its comment question, the description's last sentence."""
+    import episode_video, skit_video  # not at the top: they import this module
+    from channels import job_channel
+    ep, _, _ = _episode(job)
+    text, said = ep["description"].strip(), split_sentences(ep["description"])
+    ask = said[-1] if len(said) > 1 and said[-1].endswith("?") else ""
+    parts = [text[:len(text) - len(ask)].rstrip()]
+    wavs = [job / "lines" / f"{i:02d}.wav" for i in range(1, len(ep["lines"]) + 1)]
+    if marks := all(w.exists() for w in wavs) and episode_video.chapter_marks(ep, episode_video.timings(wavs, ep)):
+        parts.append("Chapters:\n" + "\n".join(f"{int(t) // 60:02d}:{int(t) % 60:02d} {name}" for t, name in marks))
+    opening, closing = episode_video.AROUND[job_channel(job).kind]
+    tracks = [skit_video.track(job.name, k, mood) for k, mood in enumerate(
+        [opening, *(c["mood"] for c in ep["chapters"]), closing])]
+    parts.append("\n".join([CREDIT, *dict.fromkeys(c for t in tracks if t and (c := music_credit(job, t.name)))]))
+    return "\n\n".join(x for x in parts + [ask] if x)
 
 
 def next_action(job: Path) -> str:

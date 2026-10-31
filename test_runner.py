@@ -1012,8 +1012,12 @@ def test_episode_runs_to_video():
     # so far and the episode's Shorts.
     import series
     with episode_stubs() as (key, folder, calls):
-        job = runner.new_episode(key)
-        runner.advance(job)
+        job, orig = runner.new_episode(key), runner._phone_copy
+        runner._phone_copy = lambda job, pin=True: calls.append(("phone", job.name))
+        try:
+            runner.advance(job)
+        finally:
+            runner._phone_copy = orig
         assert get_status(job) == "rendered" and not runner.read_note(job), runner.read_note(job)
         assert json.loads((job / "episode.json").read_text(encoding="utf-8")) == {"season": folder.name, "n": 3}
         ep = json.loads((job / "episode_script.json").read_text(encoding="utf-8"))
@@ -1021,7 +1025,7 @@ def test_episode_runs_to_video():
         assert [c[1] for c in calls if c[0] == "gemini"] == ["episode", "facts"]  # no rework
         kinds = [c[0] for c in calls if c[0] != "gemini"]
         assert kinds[:110] == ["pictures"] + ["speak"] * 108 + ["release"], kinds  # one turn on the card
-        assert kinds[-3:] == ["render", "thumbnail", "shorts"], kinds
+        assert kinds[-4:] == ["render", "thumbnail", "shorts", "phone"], kinds  # then its phone kit, as every video
         assert {c[1] for c in calls if c[0] == "speak"} == {"narrator.wav"}  # "You": the narrator's VOICE_FILE
         assert ("render", "lantern", 108) in calls and calls.count(("shorts", job.name)) == 1
         text = " | ".join(runner.read_log(job, 100))
@@ -1235,6 +1239,22 @@ def test_pinned_comment_written_once():
     assert len(asked) == 1 and "Mothman: the bridge" in asked[0] and "Cap." in asked[0]
     assert "Pinned comment: Would you cross it?" in runner.kit(job)[1]
     assert "comment.txt" in runner.REMADE
+
+
+def test_episode_phone_kit():
+    # An episode's phone copy: post.txt has its episode title (no #shorts), its description with the chapters, its
+    # pinned comment (written from them) and the Made for kids = No line.
+    from test_episode_shorts import made_episode
+    with made_episode() as (job, folder, started):
+        (job / "video.mp4").write_bytes(b"v")
+        asked = []
+        pipeline.gemini = lambda prompt, json_mode=False, images=(): asked.append(prompt) or '{"comment": "Run?"}'
+        runner._phone_copy(job)
+        post = (Path(os.environ["KIT_DIR"]) / job.name / "post.txt").read_text(encoding="utf-8")
+    assert post.startswith("Survive the Mothman Ep. 3: Day 12-16 | The lights over the bunkers\n\n"
+                           "You follow the lights.\n\nChapters:\n00:00 "), post
+    assert "Pinned comment: Run?" in post and "Made for kids = No" in post and "#shorts" not in post
+    assert len(asked) == 1 and "Survive the Mothman Ep. 3" in asked[0]
 
 
 if __name__ == "__main__":

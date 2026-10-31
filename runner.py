@@ -423,6 +423,7 @@ def _advance_episode(job: Path, say) -> None:
             episode_shorts.make_shorts(job)
         except Exception as e:
             log(job, f"Shorts not made: {e}")
+        _phone_copy(job)
 
 
 def new_episode(key: str) -> Path:
