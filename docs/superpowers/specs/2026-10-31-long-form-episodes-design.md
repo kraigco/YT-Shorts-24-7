@@ -9,7 +9,9 @@ Date: 2026-10-31. Status: approved in chat, section by section. Built after the 
   consistent stickman hero, second-person narration, "DAY 48" title cards, AI cartoon scenes and episode
   thumbnails. The tutorial used Vizard, a paid tool; we build the same thing free.
 - Their choices:
-  - Shorts: episodes plus 2-3 Shorts cut from each one. Daily original Shorts stop.
+  - Shorts: episodes plus 2-3 Shorts cut from each one. Then, "as long as we still have the shorts of
+    roomwars and legends": every original Shorts flow stays exactly as it is, and episodes are added beside
+    them.
   - Lantern Tales: "Survive the legend".
   - Roommate Wars: "Prank War" seasons.
   - Engine: one episode engine with a code-drawn hero.
@@ -127,8 +129,9 @@ Standing rules that still apply:
     added to it (`playlistItems.insert`).
 - YouTube's API can't set end screens. The video carries its own "Next episode" card, and the dashboard
   shows the one-click "Import from video" step for Studio.
-- Quota: an upload costs about 1,600 of the free 10,000 daily units, shared with the Shorts. The upload
-  error already reports a quota hit, and the video stays postable.
+- Quota: an upload costs about 1,600 of the free 10,000 daily units, shared by both channels (one Google
+  Cloud project), so there are about 6 uploads a day across episodes and Shorts. The upload error already
+  reports a quota hit, and the video stays postable.
 
 ## Dashboard
 
@@ -137,10 +140,8 @@ Standing rules that still apply:
   - With a season: its name, "Ep. 3 of 8 · Day 9", the story so far (the last summary) and Make next
     episode.
 - The episode's job page shows its chapters, the episode checks and the Shorts made from it.
-- Daily original Shorts stop:
-  - The weekly GitHub batch (`.github/workflows/weekly.yml`, Sunday's 7 Lantern Shorts) loses its schedule
-    and can still be run by hand.
-  - Up next and Start now stay on both channels, for a one-off Short by hand.
+- Original Shorts stay untouched on both channels: Up next, Suggest, Find best, Start now, Start all and the
+  weekly GitHub batch all keep working as today. The Series panel sits beside them on the rail.
 
 ## Testing and rollout
 
