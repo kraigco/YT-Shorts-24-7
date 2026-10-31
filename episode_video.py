@@ -1,0 +1,243 @@
+"""A long-form episode on screen (docs/superpowers/specs/2026-10-31-long-form-episodes-design.md, "Making an
+episode"): the season's 16:9 pictures, each looked at once by Gemini; the episode drawn by skit_video.py in a child
+process at 1920x1080 (SKIT_PROFILE=landscape, so the dashboard's vertical Shorts never change), its music changing mood
+with each part; episode_motion.py's cards, subtitles and end screen over it, or burned-in subtitles when HyperFrames
+fails; its YouTube chapter marks; and its 1280x720 thumbnail."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import cairo
+
+import channels
+import episode
+import episode_motion as em
+import motion
+import pipeline as p
+import series
+import skit_video as sv
+from clips import ass_time
+from stickman import Pose, draw_character
+
+# skit_video's picture styles worded for 16:9; its own stay vertical, for the Shorts
+STYLE, PROP_STYLE = (s.replace("vertical", "wide 16:9") for s in (sv.STYLE, sv.PROP_STYLE))
+LOOK = """This picture was drawn for: "{prompt}"
+Does it show that subject{empty}, with no text, letters or numbers anywhere in it?
+Return only JSON: {{"ok": true}} when it does, {{"ok": false}} when it doesn't."""
+AROUND = {"shorts": ("tense", "mystery"), "skit": ("comedy", "comedy")}  # the cold open's and the closing's music
+MIN_MARK = 10  # s: YouTube's shortest chapter
+# The fallback subtitles: the Shorts' caption style on a 1920x1080 frame, in episode_motion's band under the feet,
+# wrapped at the frame's margins.
+SUBS_HEAD = p.CAPTIONS_HEAD.replace("PlayResX: 1080\nPlayResY: 1920", "PlayResX: 1920\nPlayResY: 1080")
+SUB_AT = r"{\pos(960,995)\q0\fs72\bord6\shad3\blur1}"
+THUMB = (1280, 720)
+
+
+def _creature(prompts: dict[str, str], season: dict) -> dict[str, str]:
+    """Each prompt that names the creature, Lantern's, with the season's one description of it, so it looks the same
+    in every picture."""
+    looks, legend = season.get("creature", ""), season["title"].split()[-1]  # "Survive the Mothman": Mothman
+    # ponytail: names it = says "creature" or the legend's last word; a prop of only its eyes slips by
+    names = re.compile(rf"\b(?:creature|{re.escape(legend)})\b", re.IGNORECASE)
+    return {name: f"{prompt} {looks}" if looks and looks not in prompt and names.search(f"{name} {prompt}") else prompt
+            for name, prompt in prompts.items()}
+
+
+def _looks_right(path: Path, prompt: str, background: bool) -> bool:
+    """Gemini's one look at a new picture: False only when it says the picture misses its subject, has text in it or
+    (a background) people; a Gemini error keeps the picture."""
+    try:
+        jpg = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(path), "-vf", "scale=384:-2", "-frames:v", "1",
+                              "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "-"],
+                             capture_output=True, check=True).stdout
+        verdict = json.loads(series.FENCE.sub("", p.gemini(LOOK.format(
+            prompt=prompt, empty=" as an empty place, no people in it" if background else ""),
+            json_mode=True, images=[jpg])))
+        return verdict.get("ok") is not False
+    except Exception:  # quota, Gemini down, a broken reply: kept as drawn
+        return True
+
+
+def _drawn(folder: Path, style: str, prompts: dict[str, str], background: bool) -> dict[str, Path]:
+    """One picture per name, folder/<name>.png at pipeline.WIDE, drawn once; a new one Gemini says is wrong is drawn
+    again, once."""
+    out = {}
+    for name, prompt in prompts.items():
+        path = folder / f"{p.slugify(name)}.png"
+        if not path.exists():
+            folder.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(p.draw(f"{style} {prompt}", None, p.WIDE))
+            if not _looks_right(path, prompt, background):
+                path.write_bytes(p.draw(f"{style} {prompt}", None, p.WIDE))
+        out[name] = path
+    return out
+
+
+def season_images(folder: Path, ep: dict) -> tuple[dict[str, Path], dict[str, Path]]:
+    """The episode's backgrounds (its locations) and inserts (its props), kept in the season folder (backgrounds/,
+    props/), so each place is drawn once a season."""
+    season = series.load(folder)
+    return (_drawn(folder / "backgrounds", STYLE, _creature(ep["locations"], season), True),
+            _drawn(folder / "props", PROP_STYLE, _creature(ep["props"], season), False))
+
+
+def timings(wavs: list[Path], ep: dict) -> list[tuple[float, float]]:
+    """Each line's (start, end) s from its voice, back to back with skit_video's gap: no reveal freeze, as an
+    episode's chapters each have one."""
+    if len(wavs) != len(ep["lines"]):
+        raise ValueError(f"{len(wavs)} voices for {len(ep['lines'])} lines")
+    return sv.spans([sv.line_seconds(w) for w in wavs])
+
+
+def _starts(ep: dict, times) -> list[float]:
+    """Each part's start s: the cold open (0), each chapter, the closing."""
+    return [next(times[i][0] for i, ln in enumerate(ep["lines"]) if ln["chapter"] == c)
+            for c in range(len(ep["chapters"]) + 2)]
+
+
+def chapter_marks(ep: dict, times) -> list[tuple[float, str]]:
+    """The episode's YouTube chapters, (start s, name): the cold open at 0, then "Day 9: <title>" per chapter. A mark
+    under MIN_MARK s before the next merges into it (the last, before the end, into the one before), and fewer than 3
+    are none: YouTube shows chapters only when there are 3 or more, each 10 s or longer."""
+    out = []
+    for t, name in zip(_starts(ep, times), ["Cold open"] + [f"{c['day'].capitalize()}: {c['title']}"
+                                                             for c in ep["chapters"]]):
+        if out and t - out[-1][0] < MIN_MARK:
+            out[-1] = (out[-1][0], name)
+        else:
+            out.append((t, name))
+    if len(out) > 1 and times[-1][1] - out[-1][0] < MIN_MARK:
+        out.pop()
+    return out if len(out) >= 3 else []
+
+
+def subtitles_ass(ep: dict, times, wavs: list[Path], lantern: bool, cast: dict) -> str:
+    """Burned-in subtitles for when the motion graphics fail: each line's words in episode_motion's cards of 2-7, each
+    from its first word until the next, the last held into the gap; Lantern's in capitals, a skit's in its speaker's
+    colour."""
+    events = []
+    for n, (ln, (a, b)) in enumerate(zip(ep["lines"], times)):
+        words = sv.printable(ln["say"].upper() if lantern else sv.capitalized(ln["say"], cast)).split()
+        t, cards = em.word_times(words, a, b, wavs[n]), em.chunks(words)
+        hold = min(b + p.LINGER, times[n + 1][0]) if n + 1 < len(times) else b
+        rgb = cast[ln["who"]][0].color
+        colour = "" if lantern else r"{\c&H%02X%02X%02X&}" % tuple(round(c * 255) for c in rgb[::-1])  # BGR
+        for j, card in enumerate(cards):
+            text = " ".join(words[i] for i in card)
+            text = text.replace("\\", "\\" + chr(0x2060)).replace("{", r"\{").replace("}", r"\}")  # as captions_ass
+            events.append(f"Dialogue: 0,{ass_time(a if j == 0 else t[card[0]])},"
+                          f"{ass_time(t[cards[j + 1][0]] if j + 1 < len(cards) else hold)},Word,,0,0,0,,"
+                          f"{SUB_AT}{colour}{text}\n")
+    return SUBS_HEAD + "".join(events)
+
+
+def render_episode(job: Path, ep: dict, key: str, wavs: list[Path], images: dict[str, Path], props: dict[str, Path],
+                   say, cancelled) -> Path:
+    """job/video.mp4: ep (episode.parse_episode's) drawn at 1920x1080 by `skit_video.py --plain` in a child process
+    (Cancel kills it), the music turning to each part's mood, then episode_motion's cards, subtitles and end screen
+    over it; burned-in subtitles instead when HyperFrames fails or isn't set up. key: the channel. However it ends,
+    only the voices and pictures stay: plain.json, plain.mp4, motion/ and every half-made file are removed."""
+    _, season = series.season_of(job)
+    n = json.loads((job / "episode.json").read_text(encoding="utf-8"))["n"]
+    kind, cast = channels.get(key).kind, series.cast(key)
+    times = timings(wavs, ep)
+    opening, closing = AROUND[kind]
+    plain, video, folder = job / "plain.mp4", job / "video.mp4", job / "motion"
+    try:
+        (job / "plain.json").write_text(json.dumps({
+            "cast": key, "skit": episode.as_skit(ep), "wavs": [str(w) for w in wavs], "times": times,
+            "images": {k: str(v) for k, v in images.items()}, "props": {k: str(v) for k, v in props.items()},
+            "chapters": _starts(ep, times), "moods": [opening, *(c["mood"] for c in ep["chapters"]), closing]},
+            ensure_ascii=False), encoding="utf-8")
+        say("Drawing the episode's frames…")
+        proc = p.run_cmd([sys.executable, str(p.ROOT / "skit_video.py"), "--plain", str(job)], cancelled,
+                         cwd=p.ROOT, env={**os.environ, "SKIT_PROFILE": "landscape"}, text=True, encoding="utf-8",
+                         errors="replace")
+        if proc.returncode != 0 or not plain.exists():
+            raise RuntimeError(f"Drawing the episode failed: {(proc.stderr or proc.stdout).strip()[-500:]}")
+        if motion.ready() and os.environ.get("MOTION", "on") != "off":
+            try:
+                say("Adding the motion graphics…")
+                motion.project(folder, em.page(ep, times, kind, season["title"], n, season["episodes_planned"],
+                                               cast=cast, wavs=wavs), plain)
+                motion.render(folder, video, sv.FPS, cancelled)
+                return video
+            except p.Cancelled:
+                raise
+            except Exception as e:
+                say(f"Motion graphics failed, plain subtitles instead: {(str(e) or type(e).__name__)[:200]}")
+        say("Burning in the subtitles…")
+        (job / "subtitles.ass").write_text(subtitles_ass(ep, times, wavs, kind == "shorts", cast), encoding="utf-8")
+        proc = p.run_cmd(["ffmpeg", "-loglevel", "error", "-y", "-i", plain.name, "-vf", "subtitles=subtitles.ass",
+                          "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "copy",
+                          "-movflags", "+faststart", "video.part.mp4"],  # relative (cwd=job): no drive colon to escape
+                         cancelled, cwd=job, text=True, encoding="utf-8", errors="replace")
+        if proc.returncode != 0:
+            raise RuntimeError(f"ffmpeg failed: {proc.stderr.strip()[-500:]}")
+        os.replace(job / "video.part.mp4", video)
+        return video
+    finally:  # with the child's own (mix.wav, raw.mp4) and motion.render's when Cancel cut them short
+        for name in ("plain.json", "plain.mp4", "mix.wav", "raw.mp4", "subtitles.ass", "video.part.mp4",
+                     "video.hf.mp4"):
+            (job / name).unlink(missing_ok=True)
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _text(ctx, text: str, x: float, y: float, size: float) -> None:
+    """One line of white Arial Black over a black outline, centred on (x, y)."""
+    sv.caption_font(ctx, size)
+    ctx.move_to(x - ctx.text_extents(text).x_advance / 2, y + size * 0.35)
+    ctx.text_path(text)
+    ctx.set_source_rgb(0, 0, 0)
+    ctx.set_line_width(size / 5)
+    ctx.set_line_join(cairo.LINE_JOIN_ROUND)
+    ctx.stroke_preserve()
+    ctx.set_source_rgb(1, 1, 1)
+    ctx.fill()
+
+
+def episode_thumbnail(job: Path, ep: dict, season: dict, n: int, images: dict[str, Path]) -> Path:
+    """job/thumbnail.jpg, 1280x720: the episode's first location, the season's hero big on the left with the hook's
+    face, pointing at ep["thumb"] in large words on the right, and a badge: Lantern's first DAY (the survival count),
+    Roommate Wars' EP. n."""
+    w, h = THUMB
+    key = channels.job_channel(job).key
+    first, png = ep["lines"][0], job / "thumbnail.png"
+    s = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h)
+    ctx = cairo.Context(s)
+    ctx.set_source_rgb(*sv.BACKDROP)
+    ctx.paint()
+    if bg := sv.background_for(first.get("where", ""), images):  # cairo reads png only; draw may give jpeg or webp
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(bg), "-vf",
+                        f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}", str(png)], check=True)
+        ctx.set_source_surface(cairo.ImageSurface.create_from_png(str(png)), 0, 0)
+        ctx.paint()
+    shade = cairo.LinearGradient(0.3 * w, 0, w, 0)  # the words' side darker
+    shade.add_color_stop_rgba(0, 0, 0, 0, 0)
+    shade.add_color_stop_rgba(1, 0, 0, 0, 0.6)
+    ctx.set_source(shade)
+    ctx.paint()
+    draw_character(ctx, series.cast(key)[season["hero"][0]][0], Pose(first["face"], "point", 1.0, 2),
+                   0.22 * w, 1.25 * h, h)
+    lines, size = sv.caption_layout(ctx, ep["thumb"].upper(), 140, 0.5 * w)
+    for k, line in enumerate(lines):
+        _text(ctx, line, 0.71 * w, 0.55 * h + (k - (len(lines) - 1) / 2) * size * 1.05, size)
+    badge = ep["chapters"][0]["day"] if channels.get(key).kind == "shorts" else f"EP. {n}"
+    sv.caption_font(ctx, 64)
+    bw = ctx.text_extents(badge).x_advance + 60
+    ctx.rectangle(w - 40 - bw, 36, bw, 100)
+    ctx.set_source_rgb(1.0, 0.71, 0.28)  # lantern amber
+    ctx.fill_preserve()
+    ctx.set_source_rgb(0, 0, 0)
+    ctx.set_line_width(8)
+    ctx.stroke()
+    _text(ctx, badge, w - 40 - bw / 2, 86, 64)
+    s.write_to_png(str(png))
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(png), "-q:v", "2", str(job / "thumbnail.jpg")],
+                   check=True)
+    png.unlink()
+    return job / "thumbnail.jpg"

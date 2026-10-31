@@ -57,7 +57,7 @@ The episode, in this order:
 {cold_opens}
 2. 4 to 6 chapters of about 90 seconds each (about 200 to 250 spoken words), the episode's story in order. Each
    chapter happens on one day, its "day" like "DAY {day}": this episode starts on Day {day} or later, and the days
-   only go forward. {opens}
+   only go forward. {opens}{mood}
    Each chapter ends on a small cliffhanger: its last line asks a question or holds something back, never the
    answer, and the next chapter picks it up.
 3. {final}
@@ -95,7 +95,7 @@ The examples in this prompt show the shape only: never reuse their wording.
 Return only JSON shaped like:
 {{"openings": ["...", "...", "..."], "title": "...", "description": "...", "tags": ["..."], "thumb": "...",
   "summary": "...", "locations": {{"name": "prompt"}}, "props": {{"name": "prompt"}}, "cold_open": [LINE],
-  "chapters": [{{"day": "DAY {day}", "title": "...", "lines": [LINE]}}], "closing": [LINE]}}
+  "chapters": [{{"day": "DAY {day}", "title": "...",{mood_key} "lines": [LINE]}}], "closing": [LINE]}}
 where each LINE is {line}"""
 
 LANTERN_LINES = """The narration: one narrator tells it all to "you", the viewer, in the second person and the present
@@ -196,7 +196,8 @@ def parse_episode(raw: str, kind: str, cast: dict) -> dict:
     chapters, k+1 the closing) and "narrated" (every Lantern line: the narrator says it, "You" acts it). day_range
     comes from the chapters' days. A ValueError when there's no episode to make: no title or summary, not 4-6
     chapters, a chapter with no day or title, a part with no lines, a speaker not in the cast, a line with no words,
-    or under half the length (a reply cut short)."""
+    or under half the length (a reply cut short). Each chapter's "mood" picks its music: Lantern's a pipeline.MOODS
+    word ("mystery" for any other), Roommate Wars' always "comedy"."""
     data = json.loads(series.FENCE.sub("", raw))
     if not isinstance(data, dict) or not isinstance(data.get("title"), str) or not data["title"].strip():
         raise ValueError("missing title")
@@ -206,16 +207,18 @@ def parse_episode(raw: str, kind: str, cast: dict) -> dict:
     chapters = data.get("chapters")
     if not isinstance(chapters, list) or not 4 <= len(chapters) <= 6:
         raise ValueError(f"{len(chapters) if isinstance(chapters, list) else 'no'} chapters, not 4 to 6")
+    lantern = kind == "shorts"
     heads, parts = [], [("the cold open", data.get("cold_open"))]
     for c, chapter in enumerate(chapters, 1):
         chapter = chapter if isinstance(chapter, dict) else {}
         day, title = re.search(r"\d+", str(chapter.get("day", ""))), chapter.get("title")
         if not day or not isinstance(title, str) or not title.strip():
             raise ValueError(f"chapter {c} has no day or title")
-        heads.append({"day": f"DAY {int(day[0])}", "title": title.strip()})
+        mood = chapter.get("mood")  # list(): Gemini may send anything, and only == compares a list
+        heads.append({"day": f"DAY {int(day[0])}", "title": title.strip(),
+                      "mood": "comedy" if not lantern else mood if mood in list(p.MOODS) else "mystery"})
         parts.append((f"chapter {c}", chapter.get("lines")))
     parts.append(("the closing", data.get("closing")))
-    lantern = kind == "shorts"
     places, props = _named(data.get("locations")), dict(list(_named(data.get("props")).items())[:10])
     lines = []
     for c, (name, part) in enumerate(parts):
@@ -281,6 +284,8 @@ def _prompt(season: dict, n: int, cast: dict, kind: str) -> str:
         opens=(f'Each chapter\'s first line says its day, like "Day {day}. The fog came in at noon."' if lantern else
                f'Each chapter\'s first line is its card, said by one of the cast like an announcer, exactly like '
                f'"Prank War, Day {day}." with that chapter\'s day.'),
+        mood=f" Each chapter's \"mood\" picks its music, exactly one of: {', '.join(p.MOODS)}." if lantern else "",
+        mood_key=' "mood": "...",' if lantern else "",
         final=(f"This is the season finale: the last chapter closes the season's arc ("
                f"{'you get out of the legend alive' if lantern else 'the war ends, with a last twist'}), and only it "
                "may end on its answer.") if finale else

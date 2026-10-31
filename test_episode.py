@@ -109,7 +109,8 @@ def test_parse_episode_good():
     ep = episode.parse_episode("```json\n" + raw() + "\n```", "shorts", LANTERN)
     assert set(ep) == {"title", "description", "tags", "thumb", "summary", "day_range", "locations", "props",
                        "chapters", "lines"}
-    assert 4 <= len(ep["chapters"]) <= 6 and ep["chapters"][0] == {"day": "DAY 12", "title": "Night 1"}
+    assert 4 <= len(ep["chapters"]) <= 6 and ep["chapters"][0] == {"day": "DAY 12", "title": "Night 1",
+                                                                    "mood": "mystery"}  # no mood given: mystery
     assert ep["day_range"] == "Day 12-16" and ep["title"] == "The lights over the bunkers"
     assert ep["summary"].startswith("You follow the lights")
     assert ep["props"] == {"red eyes": "two red lights in the dark"}
@@ -125,10 +126,17 @@ def test_parse_episode_good():
     odd["cold_open"][1].update(who="Narrator", face="furious", do="moonwalk", sfx="airhorn", where="moon", show="x",
                                say="  i can't look.  ")
     odd["chapters"][2]["day"] = "day 14!"
-    line = episode.parse_episode(json.dumps(odd), "shorts", LANTERN)["lines"][1]
+    odd["chapters"][0]["mood"], odd["chapters"][1]["mood"] = "eerie", "haunted"  # a mood; one with no music
+    odd["chapters"][2]["mood"] = ["tense"]  # not even a word
+    odd_ep = episode.parse_episode(json.dumps(odd), "shorts", LANTERN)
+    line = odd_ep["lines"][1]
     assert line == {"who": "You", "say": "I can't look.", "face": "neutral", "tone": "normal", "do": "none", "sfx": "",
                     "where": "TNT area", "show": "", "reveal": False, "chapter": 0, "narrated": True}
-    sk = episode.parse_episode(raw(lantern=False), "skit", SKITS)
+    assert [c["mood"] for c in odd_ep["chapters"]] == ["eerie", "mystery", "mystery", "mystery", "mystery"]
+    moody = reply(lantern=False)
+    moody["chapters"][0]["mood"] = "eerie"
+    sk = episode.parse_episode(json.dumps(moody), "skit", SKITS)
+    assert [c["mood"] for c in sk["chapters"]] == ["comedy"] * 5  # Roommate Wars is always comedy
     assert len(sk["chapters"]) == 5 and all(l["narrated"] is False for l in sk["lines"])
     assert {l["who"] for l in sk["lines"]} == {"Jake", "Ben", "Mia"}
     assert all(l["face"] in FACES and l["do"] in ACTIONS for l in sk["lines"])
@@ -351,6 +359,7 @@ def test_episode_prompt():
         assert "TNT area: abandoned concrete bunkers" in prompt  # the season's places, to reuse
         assert series.LANTERN_SAFE in prompt and "corpse" in prompt  # the ad bans
         assert '"you"' in prompt and "never stated as history" in prompt
+        assert '"mood": "..."' in prompt and all(m in prompt for m in pipeline.MOODS)  # each chapter's music
         shapes = [h for h in pipeline.HOOKS if h in prompt]
         assert len(shapes) == 1
         episode.write_episode(season, 2, LANTERN, "shorts")
@@ -372,6 +381,7 @@ def test_episode_prompt():
         episode.write_episode(skit_season(episodes=[]), 1, SKITS, "skit")
         prompt = prompts[0]
         assert "Prank War, Day" in prompt and "Day 1" in prompt and "(none yet)" in prompt
+        assert '"mood"' not in prompt  # always comedy
         assert all(f"- {name}: {SKITS[name].role}" in prompt for name in ("Jake", "Ben", "Mia"))
         assert "Mr. Grumble" not in prompt  # not on screen this season
         assert series.SKIT_SAFE in prompt and "Wikipedia" not in prompt and "RoommateWars" in prompt
