@@ -44,6 +44,7 @@ def _clip(voice: str) -> str:
 
 class PocketEngine:
     """Pocket TTS: the model loads on first use, then one state per voice is cached. Face and tone are ignored."""
+    name = "pocket"  # as in ENGINES, recorded with the lines it voices (runner._voice_lines) for the post's credits
 
     def __init__(self):
         self.model, self.states = None, {}
@@ -64,6 +65,7 @@ class ChatterboxEngine:
     """Chatterbox, cloning the voice's clip, through tools/voice_worker.py in .venv-voices: started on the first line
     and kept for the next (the model loads once, 30 to 75 s); a worker that stopped (idle 2 minutes, or crashed)
     is started again."""
+    name = "chatterbox"
 
     def __init__(self):
         self.proc = None

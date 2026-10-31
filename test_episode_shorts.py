@@ -96,6 +96,7 @@ def test_make_shorts_jobs():
     for lantern in (True, False):
         with made_episode(lantern) as (job, folder, started):
             ep = json.loads((job / episode.SCRIPT).read_text(encoding="utf-8"))
+            (job / "lines" / "engine.txt").write_text("chatterbox", encoding="utf-8")  # whose voices they are
             shorts = es.make_shorts(job)
             assert len(shorts) == 2 and started == [(runner.advance, s) for s in shorts]
             for short, (first, last) in zip(shorts, [(3, 14), (45, 56)]):
@@ -112,8 +113,9 @@ def test_make_shorts_jobs():
                 assert data["episode_label"] == f"Full episode: {title} Ep. 3"
                 assert data["title"] == "Mothman Legend: what stood behind you?" and data["tags"][1] == "mothman"
                 assert data["description"] == "You are not alone." and data["thumb"] == "Behind You"
-                wavs = sorted((short / "lines").iterdir())
+                wavs = sorted((short / "lines").glob("*.wav"))
                 assert [w.name for w in wavs] == [f"{n:02d}.wav" for n in range(1, last - first + 2)]
+                assert (short / "lines" / "engine.txt").read_text(encoding="utf-8") == "chatterbox"  # for the credits
                 assert all(w.read_bytes() == (job / "lines" / f"{first + n:02d}.wav").read_bytes()
                            for n, w in enumerate(wavs, 1))
                 place = pipeline.slugify(ep["lines"][first]["where"])

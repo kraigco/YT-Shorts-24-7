@@ -16,6 +16,7 @@ import wsgiref.simple_server
 import wsgiref.util
 from pathlib import Path
 
+import httplib2
 from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -66,30 +67,37 @@ def add_to_playlist(youtube, folder: Path, video_id: str) -> str:
 
 def _link_shorts(job: Path, url: str) -> None:
     """The episode's link at the end of the description of each Short cut from it (episode_shorts.py) that isn't
-    posted yet; never twice."""
+    posted yet; never twice. A broken or half-made Short (its from_episode.json or skit.json unreadable) is skipped."""
     for marker in p.JOBS.glob("*/from_episode.json"):
-        short, data = marker.parent, None
-        if (json.loads(marker.read_text(encoding="utf-8"))["episode_job"] == job.name
-                and not (short / "youtube.txt").exists()):
+        short = marker.parent
+        try:
+            if (json.loads(marker.read_text(encoding="utf-8"))["episode_job"] != job.name
+                    or (short / "youtube.txt").exists()):
+                continue
             data = json.loads((short / "skit.json").read_text(encoding="utf-8"))
-        if data is not None and url not in data.get("description", ""):
-            data["description"] = f"{data.get('description', '')}\n\nFull episode: {url}"
-            (short / "skit.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            if url not in data.get("description", ""):
+                data["description"] = f"{data.get('description', '')}\n\nFull episode: {url}"
+                (short / "skit.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception:  # never in the way of the playlist add
+            continue
 
 
 def _into_season(job: Path, youtube, url: str) -> str:
     """An uploaded episode's last steps: its link in its Shorts, then into its season's playlist, playlist.txt marking
-    it done. A failed playlist add is a RuntimeError that says so: the video stays up, and the next press of Upload
-    to YouTube only adds it again."""
+    it done. A failed playlist add (YouTube's refusal or the network) is a RuntimeError that says so: the video stays
+    up, and the next press of Upload to YouTube only adds it again."""
     import series
     _link_shorts(job, url)
     try:
         playlist = add_to_playlist(youtube, series.season_of(job)[0], url.rsplit("=", 1)[1])
-    except HttpError as e:
-        again = (f" after signing in again ({_sign_in(channels.job_channel(job))}): this sign-in can't manage "
-                 "playlists") if b"insufficientPermissions" in e.content else ""
-        raise RuntimeError(f"Uploaded ({url}), but not added to the season's playlist: {e.reason}. Press Upload to "
-                           f"YouTube again{again} to add it; the video won't upload twice") from e
+    except (HttpError, OSError, httplib2.HttpLib2Error) as e:  # YouTube's refusal, or the network (timeout, reset)
+        if isinstance(e, HttpError) and b"insufficientPermissions" in e.content:
+            raise RuntimeError(f"The video is up ({url}), but this YouTube sign-in can't add it to the season's "
+                               f"playlist. Run {_sign_in(channels.job_channel(job))} on the PC to sign in again, then "
+                               "press Upload to YouTube again to finish") from e
+        why = e.reason if isinstance(e, HttpError) else str(e) or type(e).__name__
+        raise RuntimeError(f"The video is up ({url}), but adding it to the season's playlist failed: {why}. Press "
+                           "Upload to YouTube again to add it; the video won't upload twice") from e
     (job / "playlist.txt").write_text(playlist, encoding="utf-8")
     return url
 

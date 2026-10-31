@@ -91,8 +91,9 @@ def make_shorts(job: Path) -> list[Path]:
     from script_ok by the skit path, from_episode.json ({"season", "n", "episode_job"}) naming the episode. It is on
     the episode's channel, its topic "<season> Ep. N: <first line>"; its skit.json the moment's lines (narrated kept),
     the places and props they use, _post's text, "episode_label" and its chapter's music "mood"; lines/NN.wav byte
-    copies of the episode's voices, from 01; backgrounds/ and props/ the season's pictures it uses, only their drawn
-    <name>.png: the 16:9 render's cover and soft copies beside them would fill a vertical frame wrong."""
+    copies of the episode's voices, from 01, with its lines/engine.txt (their credit); backgrounds/ and props/ the
+    season's pictures it uses, only their drawn <name>.png: the 16:9 render's cover and soft copies beside them would
+    fill a vertical frame wrong."""
     import runner  # not at the top: runner imports this module once an episode is made
     folder, season = series.season_of(job)
     n = json.loads((job / "episode.json").read_text(encoding="utf-8"))["n"]
@@ -115,6 +116,8 @@ def make_shorts(job: Path) -> list[Path]:
         (short / "lines").mkdir()
         for k, wav in enumerate(wavs[first:last + 1], 1):
             shutil.copyfile(wav, short / "lines" / f"{k:02d}.wav")
+        if (used := job / "lines" / "engine.txt").exists():  # whose voices they are, for its credits
+            shutil.copyfile(used, short / "lines" / used.name)
         for sub, names in (("backgrounds", places), ("props", props)):
             for name in names:  # one the season lacks is drawn by the skit path, vertically
                 if (src := folder / sub / f"{p.slugify(name)}.png").exists():

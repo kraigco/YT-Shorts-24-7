@@ -1241,6 +1241,26 @@ def test_pinned_comment_written_once():
     assert "comment.txt" in runner.REMADE
 
 
+def test_voices_record_their_engine():
+    # The post credits the engine that voiced the lines: each engine that voices any of them is kept in
+    # lines/engine.txt; lines already voiced record nothing.
+    import types, voices
+    job, data, used = tmp_job("script_ok"), {"lines": [{"say": "Hi.", "who": "A", "face": "neutral"}] * 2}, []
+    orig = voices.speak, voices.release, voices.ENGINE
+    voices.speak = lambda text, voice, face, out, tone="normal": used.append(out.name) or out.write_bytes(b"wav")
+    voices.release = lambda: None
+    try:
+        for engine, voiced, recorded in (("pocket", ["01.wav", "02.wav"], "pocket"), ("chatterbox", [], "pocket"),
+                                         ("chatterbox", ["02.wav"], "chatterbox pocket")):
+            voices.ENGINE, used[:] = types.SimpleNamespace(name=engine), []
+            if voiced == ["02.wav"]:
+                (job / "lines" / "02.wav").unlink()
+            runner._voice_lines(job, data, {"A": (None, "a.wav")})
+            assert used == voiced and (job / "lines" / "engine.txt").read_text(encoding="utf-8") == recorded
+    finally:
+        voices.speak, voices.release, voices.ENGINE = orig
+
+
 def test_episode_phone_kit():
     # An episode's phone copy: post.txt has its episode title (no #shorts), its description with the chapters, its
     # pinned comment (written from them) and the Made for kids = No line.

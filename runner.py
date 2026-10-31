@@ -281,7 +281,8 @@ def _skit_cast() -> dict:
 
 
 def _voice_lines(job: Path, data: dict, cast: dict) -> list[Path]:
-    """One wav per line in job/lines, NN.wav; lines voiced before (a retry) are kept. Chatterbox nearly fills the
+    """One wav per line in job/lines, NN.wav; lines voiced before (a retry) are kept. lines/engine.txt names every
+    voices engine that voiced any, for the post's voice credit (pipeline.voice_credits). Chatterbox nearly fills the
     4 GB graphics card, so it holds the card's lock, which every local image takes (Lantern's Redo image too), and
     lets go of the card before releasing it."""
     import voices
@@ -290,6 +291,9 @@ def _voice_lines(job: Path, data: dict, cast: dict) -> list[Path]:
     if all(w.exists() for w in wavs):
         return wavs
     with p._gpu_lock:
+        used = job / "lines" / "engine.txt"
+        names = set(used.read_text(encoding="utf-8").split()) if used.exists() else set()
+        used.write_text(" ".join(sorted(names | {voices.engine().name})), encoding="utf-8")
         try:
             for ln, out in zip(data["lines"], wavs):
                 if not out.exists():

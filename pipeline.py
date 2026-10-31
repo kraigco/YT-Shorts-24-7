@@ -29,6 +29,8 @@ import httpx
 ROOT = Path(__file__).resolve().parent
 JOBS = ROOT / "jobs"
 CREDIT = "Voice: Kyutai Pocket TTS (CC-BY-4.0)"
+# Each voices.py engine's credit, by the name runner records in lines/engine.txt when it voices a job's lines.
+VOICE_CREDITS = {"pocket": CREDIT, "chatterbox": "Voice: Chatterbox by Resemble AI (MIT)"}
 YOUTUBE_TOKEN = ROOT / "youtube_token.json"  # made once by `python uploader.py`; then videos upload at a button press
 # Who every viewer-facing text is written for: tier-1 countries pay the highest ad rates.
 AUDIENCE = "viewers in the United States, Canada, the UK and Australia"
@@ -1639,6 +1641,15 @@ def titled(title: str, tags: list[str], brand: str = "") -> str:
     return out
 
 
+def voice_credits(job: Path) -> list[str] | None:
+    """The credit of each engine that voiced the job's lines (lines/engine.txt, runner._voice_lines); None when none
+    is recorded, as for jobs voiced before it was."""
+    used = job / "lines" / "engine.txt"
+    if not used.exists():
+        return None
+    return [VOICE_CREDITS[name] for name in used.read_text(encoding="utf-8").split() if name in VOICE_CREDITS]
+
+
 def _episode(job: Path) -> tuple[dict, dict, int]:
     """A long-form episode job's script (episode_script.json), season and number (episode.json)."""
     import episode, series  # not at the top: they import this module
@@ -1873,12 +1884,18 @@ def caption(job: Path) -> str:
     """The post's whole description: text, hashtags and credits, in one block to paste. One typed on the video page
     is used exactly as typed. Jobs from before captions existed use the title. The last line is always
     "Format: <label>", so analytics can read each Short's format back from YouTube's public feed. A Roommate Wars skit
-    and a Short cut from an episode get the skit's caption, with no format line; a long-form episode its own
-    (episode_caption)."""
+    and a Short cut from an episode get the skit's caption, with no format line; a Short cut from an episode then
+    credits its voices (voice_credits) and its chapter's music (a CC BY track needs it), as the episode does. A
+    long-form episode gets its own (episode_caption)."""
     from channels import job_channel  # not at the top: channels imports this module
     if (job / "episode.json").exists():
         return episode_caption(job)
-    if job_channel(job).kind == "skit" or (job / "from_episode.json").exists():
+    if (job / "from_episode.json").exists():
+        import skit, skit_video
+        song = skit_video.track(job.name, 0, skit.load(job).get("mood", "comedy"))  # as skit_video._mix plays it
+        credits = [*(voice_credits(job) or []), music_credit(job, song.name) if song else ""]
+        return "\n\n".join(x for x in (skit.caption(job), "\n".join(c for c in credits if c)) if x)
+    if job_channel(job).kind == "skit":
         import skit
         return skit.caption(job)
     data = _scenes(job)
@@ -1895,8 +1912,9 @@ def caption(job: Path) -> str:
 
 def episode_caption(job: Path) -> str:
     """A long-form episode's description: its sentences, the chapters YouTube shows (episode_video.chapter_marks, from
-    its voices: none before they are made), the credits (CREDIT, and each licensed track its parts play, as
-    render_episode picks them), then its comment question, the description's last sentence."""
+    its voices: none before they are made), the credits (its voices' engine, CREDIT when none is recorded, and each
+    licensed track its parts play, as render_episode picks them), then its comment question, the description's last
+    sentence."""
     import episode_video, skit_video  # not at the top: they import this module
     from channels import job_channel
     ep, _, _ = _episode(job)
@@ -1909,7 +1927,9 @@ def episode_caption(job: Path) -> str:
     opening, closing = episode_video.AROUND[job_channel(job).kind]
     tracks = [skit_video.track(job.name, k, mood) for k, mood in enumerate(
         [opening, *(c["mood"] for c in ep["chapters"]), closing])]
-    parts.append("\n".join([CREDIT, *dict.fromkeys(c for t in tracks if t and (c := music_credit(job, t.name)))]))
+    voice = voice_credits(job)
+    parts.append("\n".join([*([CREDIT] if voice is None else voice),
+                            *dict.fromkeys(c for t in tracks if t and (c := music_credit(job, t.name)))]))
     return "\n\n".join(x for x in parts + [ask] if x)
 
 

@@ -2110,6 +2110,24 @@ def test_episode_short_post_text():
                                                "tags": ["LanternTales", "mothman", "cryptid"], "lines": []}))
     assert posted_title(job) == "Mothman Legend: who is behind you? #shorts #viralshorts #mothman #cryptid"
     assert caption(job) == "Mothman Legend: who is behind you?\n\nRun.\n\n#LanternTales #mothman #cryptid"
+    # Its chapter's CC BY music (its own seed, k=0, its mood) and the engine that voiced it are credited after.
+    line = 'Music: "Hush" by Kevin MacLeod (incompetech.com), licensed under CC BY 4.0'
+    with tempfile.TemporaryDirectory() as d:
+        bgm = Path(d) / "storage" / "bgm"
+        bgm.mkdir(parents=True)
+        (bgm / "mystery_km-hush.mp3").write_bytes(b"x")
+        (bgm / "credits.json").write_text(json.dumps({"mystery_km-hush.mp3": line}), encoding="utf-8")
+        data = json.loads((job / "skit.json").read_text(encoding="utf-8"))
+        (job / "skit.json").write_text(json.dumps({**data, "mood": "mystery"}))
+        (job / "lines").mkdir()
+        (job / "lines" / "engine.txt").write_text("chatterbox", encoding="utf-8")
+        orig = os.environ.get("MPT_HOME")
+        os.environ["MPT_HOME"] = d
+        try:
+            assert caption(job) == ("Mothman Legend: who is behind you?\n\nRun.\n\n#LanternTales #mothman #cryptid\n\n"
+                                    f"Voice: Chatterbox by Resemble AI (MIT)\n{line}")
+        finally:
+            os.environ.pop("MPT_HOME") if orig is None else os.environ.__setitem__("MPT_HOME", orig)
 
 
 def test_episode_post_text():
@@ -2138,6 +2156,12 @@ def test_episode_post_text():
             assert chapters[:3] == ["00:00 Cold open", "00:12 Day 12: Night 1", "01:18 Day 13: Night 2"]
             assert len(chapters) == 6  # the cold open and 5 chapters, the last running into the closing
             assert text.endswith(f"\n\n{CREDIT}\n{line}\n\nWould you open the door?")  # the music credited once
+            # The voice credit is the engine's that voiced it (lines/engine.txt); no record, as above, keeps CREDIT.
+            (job / "lines" / "engine.txt").write_text("chatterbox", encoding="utf-8")
+            assert caption(job).endswith(f"\n\nVoice: Chatterbox by Resemble AI (MIT)\n{line}\n\nWould you open the "
+                                         "door?") and "Pocket" not in caption(job)
+            (job / "lines" / "engine.txt").write_text("pocket", encoding="utf-8")
+            assert caption(job).endswith(f"\n\n{CREDIT}\n{line}\n\nWould you open the door?")
             ep = json.loads((job / "episode_script.json").read_text(encoding="utf-8"))
             (job / "episode_script.json").write_text(json.dumps({**ep, "title": "x" * 120}), encoding="utf-8")
             assert len(posted_title(job)) == 100 and "#" not in posted_title(job)
