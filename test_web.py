@@ -552,7 +552,7 @@ def test_title_and_caption():
         set_status(job, "rendered")
         (job / "scenes.json").write_text(json.dumps({**GOOD, "title": '<b>"T"</b>', "caption": "Cap line"}))
         text = call("GET", f"/job/{job.name}")[1].decode()
-        assert 'id="title" type="text" name="title" required maxlength="100" value="&lt;b&gt;&quot;T&quot;&lt;/b&gt; #shorts #viralshorts #a"' in text
+        assert 'id="title" type="text" name="title" required maxlength="100" value="&lt;b&gt;&quot;T&quot;&lt;/b&gt; #shorts #a"' in text
         assert ">Cap line\n\n#a\n\n" in text and "<b>" not in text.split('id="title"')[1][:80]
         assert "10 characters" in text and "No name, number or date" in text  # the title checks
 
@@ -860,7 +860,7 @@ def test_downloads():
         assert f'filename="{job.name}.zip"' in resp.getheader("Content-Disposition")
         z = zipfile.ZipFile(io.BytesIO(data))
         assert sorted(z.namelist()) == ["post.txt", "scenes/01.png", "script.txt", "video.mp4"]
-        assert z.read("video.mp4") == b"video" and z.read("post.txt").decode().startswith("Flannan Isles: gone #shorts #viralshorts #a\n\nCap.")
+        assert z.read("video.mp4") == b"video" and z.read("post.txt").decode().startswith("Flannan Isles: gone #shorts #a\n\nCap.")
         clip = new_job("Podcast")
         set_status(clip, "clips_ready")
         (clip / "layout.txt").write_text("fit", encoding="utf-8")
@@ -939,10 +939,10 @@ def test_review_and_revise_at_the_end():
             "New title", "New words.\n\n#one #two_three\n\nVoice: x", ["one", "two_three"])
         assert pipeline.caption(job) == "New words.\n\n#one #two_three\n\nVoice: x\nFormat: 3 facts"
         assert (Path(os.environ["KIT_DIR"]) / job.name / "post.txt").read_text(encoding="utf-8").startswith(
-            "New title #shorts #viralshorts #one #two_three")  # the phone copy follows the edit
+            "New title #shorts #one #two_three")  # the phone copy follows the edit
         # The title box shows the title to post, hashtags added; saving keeps the title itself, hashtags off its end
-        assert 'value="New title #shorts #viralshorts #one #two_three"' in call("GET", f"/job/{job.name}")[1].decode()
-        call("POST", f"/job/{job.name}/save_post", {"title": "New title #shorts #viralshorts #one #two_three",
+        assert 'value="New title #shorts #one #two_three"' in call("GET", f"/job/{job.name}")[1].decode()
+        call("POST", f"/job/{job.name}/save_post", {"title": "New title #shorts #one #two_three",
                                                     "description": scenes()["description"]})
         assert scenes()["title"] == "New title"
         call("POST", f"/job/{job.name}/save_post", {"title": "  ", "description": ""})
@@ -1072,7 +1072,7 @@ def test_start_next_topic_now():
     with dashboard() as (call, started, port):
         runner.TOPICS.write_text("First: a hook [80% viral]\nSecond\n", encoding="utf-8")
         page = call("GET", "/")[1]
-        assert page.decode().count('action="/topics/start"') == 1  # only the next topic has it
+        assert page.decode().count('action="/topics/start"') == 2  # every topic has one; past the first, on hover
         resp, _ = call("POST", "/topics/start", {"version": version(page)})
         [job] = runner.jobs()
         assert resp.status == 303 and resp.getheader("Location") == f"/?started={job.name}"  # home stays
@@ -1080,7 +1080,7 @@ def test_start_next_topic_now():
         assert f'id="j-{job.name}"' in home and f"#j-{job.name} {{ view-transition-name: started;" in home
         assert "@view-transition { navigation: auto; }" in home  # page swaps cross-fade, the topic flies over
         for bad in ("x%3C%2Fstyle%3E", "nope", ""):  # a made-up or unsafe name adds nothing
-            assert "view-transition-name: none" not in call("GET", f"/?started={bad}")[1].decode()
+            assert "animation: arrived" not in call("GET", f"/?started={bad}")[1].decode()
         assert (job / "topic.txt").read_text(encoding="utf-8") == "First: a hook"  # the score is not part of it
         assert pipeline.viral(job) == 80  # but it stays with the job
         assert started == [(runner.advance, job)] and runner.TOPICS.read_text(encoding="utf-8") == "Second\n"
@@ -1088,6 +1088,30 @@ def test_start_next_topic_now():
         assert resp.status == 303 and resp.getheader("Location") == "/" and len(runner.jobs()) == 1
         runner.TOPICS.write_text("", encoding="utf-8")
         assert 'action="/topics/start"' not in call("GET", "/")[1].decode()
+
+
+def test_start_any_topic_or_all():
+    with dashboard() as (call, started, port):
+        runner.TOPICS.write_text("First\nSecond: a hook\nThird\n", encoding="utf-8")
+        page = call("GET", "/")[1]
+        text = page.decode()
+        assert text.count('class="go"') == 2 and 'aria-label="Start Second now"' in text  # rows 2+, shown on hover
+        assert "@media (hover: hover)" in text and 'formaction="/topics/start_all">Start all' in text
+        call("POST", "/topics/start", {"version": version(page), "n": "1"})
+        [job] = runner.jobs()
+        assert (job / "topic.txt").read_text(encoding="utf-8") == "Second: a hook"
+        assert runner.TOPICS.read_text(encoding="utf-8") == "First\nThird\n"
+        page = call("GET", "/")[1]
+        for bad in ("9", "-1", "x"):  # no such topic: nothing starts
+            call("POST", "/topics/start", {"version": version(page), "n": bad})
+        assert len(runner.jobs()) == 1
+        call("POST", "/topics/start_all", {"version": "stale"})  # a page from before the list changed: nothing
+        assert len(runner.jobs()) == 1
+        resp, _ = call("POST", "/topics/start_all", {"version": version(page)})
+        assert resp.status == 303 and runner.TOPICS.read_text(encoding="utf-8") == ""
+        assert sorted((j / "topic.txt").read_text(encoding="utf-8") for j in runner.jobs()) == [
+            "First", "Second: a hook", "Third"] and len(started) == 3
+        assert "Start all" not in call("GET", "/")[1].decode()  # nothing left to start
 
 
 def test_studio_board():

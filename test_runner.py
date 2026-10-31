@@ -44,7 +44,7 @@ def test_phone_kit_in_onedrive():
         folder = home / "Shorts Studio" / job.name
         assert sorted(f.name for f in folder.iterdir()) == ["post.txt", "thumbnail.jpg", "video.mp4"]
         post = (folder / "post.txt").read_text(encoding="utf-8")
-        assert post.startswith("Mothman: 1966 #shorts #viralshorts #a #b\n\nCap.\n\n#a #b") and "Made for kids = No" in post
+        assert post.startswith("Mothman: 1966 #shorts #a #b\n\nCap.\n\n#a #b") and "Made for kids = No" in post
         assert not (home / "Shorts Studio" / drafting.name).exists()
         (job / "video.mp4").write_bytes(b"re-rendered")  # a newer video replaces the copy; text is rewritten
         os.utime(job / "video.mp4", (time.time() + 60, time.time() + 60))

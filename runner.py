@@ -454,13 +454,15 @@ def weekly_niches(today: date | None = None) -> None:
                 print(f"{channels.get(key).name}'s weekly niche not updated, trying again tomorrow: {e}")
 
 
-def pop_topic(path: Path | None = None) -> str | None:
+def pop_topic(path: Path | None = None, n: int = 0) -> str | None:
+    """Takes topic n (0: the next one) out of the list; None when there is no such topic."""
     path = path or TOPICS
     lines = _lines(path)
-    if not lines:
+    if not 0 <= n < len(lines):
         return None
-    path.write_text("".join(l + "\n" for l in lines[1:]), encoding="utf-8")
-    return lines[0]  # with its "[NN% viral]" score, if any: new_job keeps that aside
+    topic = lines.pop(n)
+    path.write_text("".join(l + "\n" for l in lines), encoding="utf-8")
+    return topic  # with its "[NN% viral]" score, if any: new_job keeps that aside
 
 
 def _lines(path: Path) -> list[str]:

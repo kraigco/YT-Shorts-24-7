@@ -423,7 +423,14 @@ progress.bar::-webkit-progress-value { background: var(--cyan); border-radius: 3
 progress.bar::-moz-progress-bar { background: var(--cyan); border-radius: 3px; }
 .rail { display: grid; gap: 16px; }
 .queue { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 2px; counter-reset: q; }
-.queue .end { display: flex; align-items: center; gap: 2px; }
+.queue .end { display: flex; align-items: center; gap: 2px; position: relative; }
+/* Rows 2+ have their own Start now; with a mouse it shows on hover or keyboard focus, over the row's end, so the list
+   stays calm. Touch screens have no hover: there it sits in the row. */
+@media (hover: hover) {
+  .queue .go { position: absolute; right: 100%; margin-right: 6px; opacity: 0; pointer-events: none;
+               transition: opacity 0.15s; }
+  .queue li:is(:hover, :focus-within) .go { opacity: 1; pointer-events: auto; }
+}
 button.icon { min-height: 32px; width: 32px; padding: 0; justify-content: center; color: var(--faint);
               background: transparent; border-color: transparent; }
 button.icon:hover { color: var(--red); background: var(--red-soft); border-color: transparent; }
@@ -546,6 +553,8 @@ video { display: block; width: 100%; max-height: 78vh; border-radius: 6px; backg
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.25s; }
   ::view-transition-group(started) { animation-duration: 0.6s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
   .queue li:first-child { view-transition-name: started; }
+  .queue:has(.go:focus-within) li:first-child { view-transition-name: none; }  /* another row's Start now: */
+  .queue li:has(.go:focus-within) { view-transition-name: started; }  /* that row flies instead */
 }
 @keyframes arrived { from { box-shadow: 0 0 0 2px var(--amber), 0 0 28px var(--amber-soft); } }
 @media (prefers-reduced-motion: reduce) {
@@ -1078,12 +1087,16 @@ def queue(topics: str, daily: str, empty: str) -> str:
         score = (f'<span class="score" title="Gemini\'s guess blended with Wikipedia lookups and the views of the top '
                  f'YouTube Shorts about it, not a promise">'
                  f'{m[1]}%</span>') if m else ""
+        go = (f'<form class="go" method="post" action="/topics/start"><input type="hidden" name="version" '
+              f'value="{fingerprint(topics)}"><input type="hidden" name="n" value="{n}">'
+              f'<button class="primary small" aria-label="Start {esc(title)} now">Start now</button>{channel_field()}'
+              '</form>') if n else ""  # the first has its own under its hook; these show on hover (CSS)
         trash = (f'<form method="post" action="/topics/remove"><input type="hidden" name="version" '
                  f'value="{fingerprint(topics)}"><input type="hidden" name="n" value="{n}">'
                  f'<button class="icon" aria-label="Remove {esc(title)}" title="Remove">{TRASH}</button>{channel_field()}'
                  '</form>')
         items.append(f'<li><div><b>{esc(title)}</b>{f"<span class=hook>{esc(hook)}</span>" if hook else ""}{when}'
-                     f'</div><div class="end">{score}{trash}</div></li>')
+                     f'</div><div class="end">{go}{score}{trash}</div></li>')
     return f'<ol class="queue">{"".join(items)}</ol>' if items else f'<p class="empty">{empty}</p>'
 
 
@@ -1110,7 +1123,8 @@ def topics_panel(ch: channels.Channel, nudge: bool = False) -> str:
             f'<form method="post" action="/topics/suggest"><input type="hidden" name="version" '
             f'value="{fingerprint(topics)}"><div class="actions"><button{" class=\"primary\"" if nudge and not topics.strip() else ""} '
             'formaction="/topics/suggest"'
-            f'{" disabled" if asking else ""}>{"Asking Gemini…" if asking else "Suggest 5 topics"}</button></div>'
+            f'{" disabled" if asking else ""}>{"Asking Gemini…" if asking else "Suggest 5 topics"}</button>'
+            f'{"<button formaction=\"/topics/start_all\">Start all</button>" if topics.strip() else ""}</div>'
             f'{after}{channel_field()}</form></section>')
 
 
@@ -1783,12 +1797,19 @@ class Handler(BaseHTTPRequestHandler):
             topics = runner.topics_path(selected().key)
             if self.form.get("version") != fingerprint(read(topics)):  # the daily run took it meanwhile
                 return self.redirect("/")
-            topic = runner.pop_topic(topics)
+            n = self.form.get("n", "0")  # the topic's place in the list: its own Start now (0, the first, by default)
+            topic = runner.pop_topic(topics, int(n)) if n.isdecimal() else None
             if not topic:
                 return self.redirect("/")
             job = p.new_job(topic, channel=selected().key)
             runner.start(runner.advance, job)
             self.redirect(f"/?started={job.name}")  # home stays: the topic flies into Working (view transition)
+        elif parts == ["topics", "start_all"]:  # Start all: every topic, in order; they take turns on the card
+            topics = runner.topics_path(selected().key)
+            if self.form.get("version") == fingerprint(read(topics)):  # not from a page the list has moved past
+                while topic := runner.pop_topic(topics):
+                    runner.start(runner.advance, p.new_job(topic, channel=selected().key))
+            self.redirect("/")
         elif parts == ["topics", "suggest"]:
             if self.form.get("version") != fingerprint(read(runner.topics_path(selected().key))):  # e.g. a double click
                 return self.send_html(home(), 409)
