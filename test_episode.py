@@ -86,11 +86,18 @@ def raw(lantern: bool = True, **over) -> str:
     return json.dumps(reply(lantern, **over))
 
 
-def stub_facts(fn):
-    """pipeline.fact_check stubbed with fn, its in-process cache emptied; returns the real one to restore."""
-    orig = pipeline.fact_check
-    pipeline.fact_check = fn
-    episode._fact_checked.cache_clear()
+def stub_facts(reply_or_error, calls: list | None = None):
+    """pipeline.gemini stubbed to answer the facts prompt with reply_or_error (an exception is raised), the facts
+    cache emptied; each call's (prompt, json_mode) goes in calls. Returns the real gemini to restore."""
+    def gemini(prompt, json_mode=False, images=()):
+        if calls is not None:
+            calls.append((prompt, json_mode))
+        if isinstance(reply_or_error, Exception):
+            raise reply_or_error
+        return reply_or_error
+    orig = pipeline.gemini
+    pipeline.gemini = gemini
+    episode._problems.cache_clear()
     return orig
 
 
@@ -201,16 +208,18 @@ def test_parse_episode_rejects():
 
 def test_episode_checks():
     calls = []
-    orig = stub_facts(lambda script, brief, name="": calls.append((script, brief, name)) or script)
+    orig = stub_facts('{"problems": []}', calls)
     try:
         season = lantern_season()
         ep = episode.parse_episode(raw(), "shorts", LANTERN)
         checks = episode.episode_checks(ep, season, 3)
         assert len(checks) == 7 and all(ok for ok, _ in checks), checks
         assert "TNT" in checks[2][1]  # what it picked up from episode 2
-        script, brief, name = calls[0]
-        assert name == "Mothman" and ARTICLE in brief and "November 1966" in script
-        assert "red eyes is standing right behind you" in script and "Subscribe" in script
+        prompt, json_mode = calls[0]
+        assert json_mode and ARTICLE in prompt and "Survive the Mothman" in prompt and "November 1966" in prompt
+        assert "red eyes is standing right behind you" in prompt and "Subscribe" in prompt
+        assert "living the" in prompt and "no claim" in prompt  # "you" living the legend is allowed
+        assert "7 words" not in prompt and "reveal" not in prompt  # no Shorts rules
         episode.episode_checks(ep, season, 3)
         assert len(calls) == 1  # the same words: no second Gemini call
         n_lines = len(ep["lines"])
@@ -238,6 +247,11 @@ def test_episode_checks():
                 if l["reveal"]:
                     l["say"] = "Is that what made the noise?"
         assert failing(mutated(end_on_asking_reveal), season, 3) == []
+        unmarked = mutated(lambda e: [l.update(reveal=False) for l in e["lines"]])  # every reveal left false
+        assert failing(unmarked, season, 3) == [2]
+        assert "chapter 1 (DAY 12) marks no reveal" in episode.episode_checks(unmarked, season, 3)[1][1]
+        one = mutated(lambda e: [l.update(reveal=False) for l in e["lines"] if l["chapter"] == 4])
+        assert "chapter 4 (DAY 15) marks no reveal" in episode.episode_checks(one, season, 3)[1][1]
 
         def forget(e):
             for l in e["lines"]:
@@ -276,21 +290,39 @@ def test_episode_checks():
         assert failing(mutated(last_on_reveal, last_ep), finale, 3) == []  # the finale's last chapter closes the arc
         assert failing(mutated(last_on_reveal), season, 3) == [2]
 
-        stub_facts(lambda script, brief, name="": script.replace("November 1966", "December 1967"))
+        stub_facts(json.dumps({"problems": [{"claim": "It is November 1966",
+                                             "fix": "the sightings began on November 15, 1966"},
+                                            {"claim": "the fog", "fix": "cut it"}]}))
         checks = episode.episode_checks(ep, season, 3)
         assert [i + 1 for i, (ok, _) in enumerate(checks) if not ok] == [7]
-        assert "December 1967" in checks[6][1] and checks[6][1].count("November 1966") == 1  # each fix once
-        stub_facts(lambda script, brief, name="": " ".join(script.split()).replace(".", " ."))  # spacing only
-        assert failing(ep, season, 3) == []
+        # the note rework gets: the first claim and its fix
+        assert "“It is November 1966”: the sightings began on November 15, 1966" in checks[6][1]
+
+        calls.clear()
+        stub_facts(pipeline.QuotaError("Gemini free-tier quota hit"), calls)
+        for _ in range(2):
+            checks = episode.episode_checks(ep, season, 3)
+            assert [i + 1 for i, (ok, _) in enumerate(checks) if not ok] == [7]
+            assert "couldn't be checked" in checks[6][1]
+        assert len(calls) == 2  # never cached: the next look asks again
+        for broken in ('{"problems": [{"claim": "Nov', '{"verdict": "fine"}', '{"problems": "none"}', "[]"):
+            stub_facts(broken)  # cut off, or not the shape asked for
+            assert "couldn't be checked" in episode.episode_checks(ep, season, 3)[6][1], broken
+        stub_facts("```json\n{\"problems\": []}\n```")
+        assert failing(ep, season, 3) == []  # a fenced verdict reads the same
+
         no_article = episode.episode_checks(ep, lantern_season(source_text=""), 3)
         assert [ok for ok, _ in no_article][6] is False and "source.txt" in no_article[6][1]
 
-        stub_facts(lambda script, brief, name="": 1 / 0)  # skits have no article: never asked
+        calls.clear()
+        stub_facts(ZeroDivisionError(), calls)  # skits have no article: never asked
         sk = episode.parse_episode(raw(lantern=False), "skit", SKITS)
         checks = episode.episode_checks(sk, skit_season(), 3)
         assert len(checks) == 6 and all(ok for ok, _ in checks), checks
+        assert calls == []
     finally:
-        stub_facts(orig)
+        pipeline.gemini = orig
+        episode._problems.cache_clear()
 
 
 def test_episode_prompt():

@@ -3,7 +3,6 @@ one 8-10 minute episode of a season as a cold open, 4-6 chapters and a closing, 
 makes it safe to voice and draw, and episode_checks flags an episode that breaks its rules. Lantern Tales' episodes are
 narrated to "you", the stickman on screen, and keep to the legend's Wikipedia article; Roommate Wars' are a Prank War
 between the cast."""
-import difflib
 import functools
 import json
 import math
@@ -119,7 +118,8 @@ Each line is one sentence of 3 to 15 spoken words and gives:
 - "sfx": one on line 1 and on the big frights; most lines have "" for none. Exactly one of: {sfx}.
 - "where": one of the location names.
 - "show": a prop name when the line names that thing or reacts to it, so viewers see what is talked about; else "".
-- "reveal": true on the line that answers a chapter's question, false on every other."""
+- "reveal": true on one line in each chapter, the one that answers its question, a line or two before the chapter
+  ends; false on every other."""
 
 SKIT_LINES = """The dialogue, spoken by the cast above only (no narrator, no extras), in character: their roles drive
 the jokes. Teen and adult humor, sharp and grown-up, never a kids' show (no baby talk, no lessons).
@@ -158,11 +158,26 @@ Rewrite it so every rule above holds, keeping its story, its days and its best m
 Draft:
 {draft}"""
 
-# The fact check's brief (pipeline.FACT_CHECK reads it, then the article): what in an episode is a claim.
-FACT_BRIEF = """An episode of "{title}", narrated to "you", the viewer, in the second person: you live the legend where
-and when it happened. What you go through is the episode's own survival story, told as you living it ("you hear it
-before you see it"), never stated as history, so it is no claim. Every real name, date, place, number and report is a
-claim, and is exactly what the article says."""
+# Lantern's facts check. Not pipeline.FACT_CHECK: that one rewrites a Short by the Shorts' rules (a 7-word hook, no
+# reveal in the first half), which an episode breaks by design.
+FACTS_PROMPT = """Check the facts of an episode of "{title}", narrated to "you", the viewer, in the second person: you
+live the legend where and when it happened.
+- What you go through (what you see, hear, feel and do) is the episode's own survival story, framed as you living the
+  legend: it is allowed, and it is no claim.
+- Every real-world fact said as true is a claim: a name, date, place, number, what witnesses reported, what
+  investigators said and how sure they were. It must be exactly what the article below says, and a report or a theory
+  stays one, never told as proven.
+List every claim the article doesn't support or contradicts: the episode's exact words, and the fix (what the article
+says, or "cut it" when it says nothing).
+Return only JSON shaped like:
+{{"problems": [{{"claim": "the episode's exact words", "fix": "what the article says"}}]}}, with "problems": [] when
+every claim holds.
+
+The article:
+{article}
+
+The episode's spoken lines:
+{said}"""
 
 
 def load_season(folder: Path) -> dict:
@@ -338,26 +353,22 @@ def _names(summary: str, season: dict) -> list[tuple[str, int]]:
 
 
 @functools.lru_cache(maxsize=8)
-def _fact_checked(said: str, brief: str, name: str) -> str:
+def _problems(said: str, article: str, title: str) -> tuple[tuple[str, str], ...]:
+    """Gemini's verdict on the episode's facts: the (claim, fix) pairs the article doesn't back, () when all hold.
+    Raises on a Gemini error or a broken reply, and lru_cache keeps only what returns, so a failed check asks again."""
     # ponytail: an in-process cache, so the job page's checks don't ask Gemini on every view; a restart asks again
-    return p.fact_check(said, brief, name)
-
-
-def _changes(said: str, checked: str) -> str:
-    """The first 3 different changes the fact check made to said, word for word with a word around each ("“seven
-    people saw” → “two people saw”"); "" when it changed no word (spacing and punctuation aside)."""
-    a, b = (re.findall(r"\w+(?:['’]\w+)*", t) for t in (said, checked))
-    words = [[w.lower().replace("’", "'") for w in ws] for ws in (a, b)]
-    ops = [op for op in difflib.SequenceMatcher(None, *words, autojunk=False).get_opcodes() if op[0] != "equal"]
-    fixes = dict.fromkeys(f"“{' '.join(a[max(i - 1, 0):j + 1])}” → “{' '.join(b[max(k - 1, 0):m + 1])}”"
-                          for _, i, j, k, m in ops)
-    return "; ".join(list(fixes)[:3])
+    data = json.loads(series.FENCE.sub("", p.gemini(FACTS_PROMPT.format(title=title, article=article, said=said),
+                                                    json_mode=True)))
+    if not isinstance(data, dict) or not isinstance(data.get("problems"), list):
+        raise ValueError("no problems list")
+    return tuple((str(x.get("claim", "")).strip(), str(x.get("fix", "")).strip()) if isinstance(x, dict)
+                 else (str(x).strip(), "") for x in data["problems"])
 
 
 def episode_checks(ep: dict, season: dict, n: int, seconds: list[float] | None = None) -> list[tuple[bool, str]]:
     """The episode's rules, (passed, message) each, in this order: hook, cliffhangers, continuity, length, ending,
-    ad-safe words, and for Lantern (a season with a source article) its facts, from pipeline.fact_check against the
-    article (load_season's "source_text"). seconds is each line's length (estimated from its words when None); lines
+    ad-safe words, and for Lantern (a season with a source article) its facts, Gemini's verdict against the article
+    (load_season's "source_text"). seconds is each line's length (estimated from its words when None); lines
     are skit.GAP apart. The finale ends the season: its last chapter may close the arc, and it promises no next
     episode."""
     lines = ep["lines"]
@@ -379,9 +390,13 @@ def episode_checks(ep: dict, season: dict, n: int, seconds: list[float] | None =
     ends = {l["chapter"]: l for l in lines}  # each part's last line
     spoiled = [c for c in range(k if finale else k + 1) if c in ends and ends[c]["reveal"]
                and not re.search(r"\?\W*$", ends[c]["say"])]
+    # Without a marked reveal, "the last line isn't the reveal" proves nothing: each chapter marks its answer.
+    unmarked = [c for c in range(1, k + 1) if not any(l["reveal"] for l in lines if l["chapter"] == c)]
     where = (lambda c: "the cold open" if c == 0 else f"chapter {c} ({ep['chapters'][c - 1]['day']})")
     cliff = ((False, f"Cliffhanger: {where(spoiled[0])} ends on its reveal; end it on a question or something held "
                      "back, with the reveal a line or two before") if spoiled else
+             (False, f"Cliffhangers: {where(unmarked[0])} marks no reveal; mark the line that answers its question "
+                     "\"reveal\": true, a line or two before it ends on something held back") if unmarked else
              (True, "Cliffhangers: every chapter ends on a question or something held back"))
 
     last = max((e for e in season["episodes"] if e["n"] < n), key=lambda e: e["n"], default=None)
@@ -413,12 +428,21 @@ def episode_checks(ep: dict, season: dict, n: int, seconds: list[float] | None =
     checks = [hook, cliff, continuity, length, ending, ad]
 
     if season.get("source"):
-        article = season.get("source_text", "").strip()
-        brief = FACT_BRIEF.format(title=season["title"]) + p.ARTICLE_NOTE.format(also="", source=article)
-        changed = _changes(said, _fact_checked(said, brief, season["source"])) if article else ""
-        checks.append((False, "Facts: the season's article (source.txt) is missing, so nothing can be checked")
-                      if not article else
-                      (False, f"Facts: the article says otherwise: {changed}; keep to it, and tell the rest as you "
-                              "living the legend") if changed else
-                      (True, f"Facts: what it names matches the article “{season['source']}”"))
+        checks.append(_facts(said, season))
     return checks
+
+
+def _facts(said: str, season: dict) -> tuple[bool, str]:
+    """Lantern's facts check: a pass only on Gemini's real verdict that every claim matches the article."""
+    article = season.get("source_text", "").strip()
+    if not article:
+        return False, "Facts: the season's article (source.txt) is missing, so nothing can be checked"
+    try:
+        problems = _problems(said, article, season["title"])
+    except Exception:  # quota, Gemini down, a cut-off or broken reply: unchecked is never a pass
+        return False, "Facts: couldn't be checked (Gemini error or a broken reply); press Fix all or retry later"
+    if not problems:
+        return True, f"Facts: what it names matches the article “{season['source']}”"
+    notes = "; ".join(f"“{claim}”: {fix}" if fix else f"“{claim}”" for claim, fix in problems[:3])
+    return False, (f"Facts: the article doesn't back {notes}" + (f" (and {len(problems) - 3} more)"
+                   if len(problems) > 3 else "") + "; keep to it, and tell the rest as you living the legend")
