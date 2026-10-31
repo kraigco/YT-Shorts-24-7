@@ -342,16 +342,19 @@ def _advance_skit(job: Path, say, cast: dict | None = None) -> None:
         log(job, "Video ready")
 
 
-UNCHECKED = "Facts: couldn't be checked"  # episode.episode_checks' facts message when Gemini couldn't give a verdict
-UNCHECKED_NOTE = "Facts couldn't be checked (Gemini busy); press Retry later"
+UNCHECKED = {  # episode.episode_checks' facts messages with no verdict, and the note each stops an episode with
+    "Facts: couldn't be checked": "Facts couldn't be checked (Gemini busy); press Retry later",
+    "Facts: the season's article (source.txt) is missing": "Facts can't be checked: the season's article is missing "
+                                                           "({article}). Put it back, then press Retry"}
 
 
 def _advance_episode(job: Path, say) -> None:
     """A long-form episode (episode.py, episode_video.py) of the season its episode.json names: Gemini writes it into
-    episode_script.json, and a failing check gets one rework, the version passing more checks kept; in one turn on
-    the graphics card the season's pictures are drawn, then the voices made; then the 16:9 video and its thumbnail,
-    the episode in the season's story so far, and its Shorts. It is never drawn with facts Gemini couldn't check. Each
-    step's work is kept, so a retry resumes where it stopped."""
+    episode_script.json, and failing checks get one rework ("reworked" in the script), the version passing more
+    checks kept; in one turn on the graphics card the season's pictures are drawn, then the voices made; then the
+    16:9 video and its thumbnail, the episode in the season's story so far, and its Shorts. Facts with no verdict stop
+    it before the rework and the pictures: it is never made with unchecked facts, and its rework fixes the facts' too.
+    Each step's work is kept, so a retry resumes where it stopped."""
     import episode
     import episode_video
     import series
@@ -362,23 +365,31 @@ def _advance_episode(job: Path, say) -> None:
 
     def failing(ep: dict) -> list[str]:
         return [msg for ok, msg in episode.episode_checks(ep, season, n) if not ok]
+
+    def unchecked(failed: list[str]) -> str:  # the note for facts with no verdict; "" when they had one
+        return next((why.format(article=folder / "source.txt") for msg in failed
+                     for start, why in UNCHECKED.items() if msg.startswith(start)), "")
+
+    def save(ep: dict) -> None:
+        script.write_text(json.dumps(ep, ensure_ascii=False, indent=1), encoding="utf-8")
     if p.get_status(job) == "drafted":
         if script.exists():  # a retry: checked again, as the facts may not have been
             ep = json.loads(script.read_text(encoding="utf-8"))
-            failed = failing(ep)
         else:
             say("Writing the episode with Gemini…")
             ep = episode.write_episode(season, n, cast, ch.kind)
-            failed = failing(ep)
-            if any(not msg.startswith(UNCHECKED) for msg in failed):  # a rework can't make Gemini check the facts
-                log(job, f"Reworking the episode with Gemini: {' | '.join(failed)}")  # no Cancel point: keeps the draft
-                redo = episode.rework_episode(ep, season, n, cast, ch.kind, failed)
-                if len(again := failing(redo)) < len(failed):
-                    ep, failed = redo, again
-            script.write_text(json.dumps(ep, ensure_ascii=False, indent=1), encoding="utf-8")
-        if any(msg.startswith(UNCHECKED) for msg in failed):
-            note(job, UNCHECKED_NOTE)  # stays drafted: resume_all and Retry check it again
-            return log(job, "Stopped: the facts couldn't be checked")
+            save(ep)  # kept, should the rework fail
+        failed = failing(ep)
+        if failed and not unchecked(failed) and not ep.get("reworked"):  # one rework, sent only checked failures
+            say(f"Reworking the episode with Gemini: {' | '.join(failed)}")
+            redo = episode.rework_episode(ep, season, n, cast, ch.kind, failed)
+            if len(again := failing(redo)) < len(failed):
+                ep, failed = redo, again
+            ep = {**ep, "reworked": True}
+            save(ep)
+        if why := unchecked(failed):
+            note(job, why)  # stays drafted: resume_all and Retry check it again
+            return log(job, f"Stopped: {why}")
         log(job, "Episode script ready" + (f", still failing: {' | '.join(failed)}" if failed else ""))
         if not _promote(job, "drafted", "script_ok"):
             return

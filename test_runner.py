@@ -954,8 +954,9 @@ def test_skit_rework_remakes_the_short():
 def episode_stubs(lantern: bool = True, episode=None, rework=None, facts='{"problems": []}', fail_render=None):
     """Episode 3 of a season with 2 made, in temporary seasons and jobs folders. Gemini answers the episode prompt
     with episode (a reply dict; test_episode's good one by default), the rework prompt with rework and the facts
-    prompt with facts (an exception is raised); the pictures, voices, render, thumbnail and episode_shorts are stubbed.
-    Yields (key, season folder, calls)."""
+    prompt with facts (an exception is raised; a list answers each call in turn); the pictures, voices, render,
+    thumbnail and episode_shorts are stubbed. Yields (key, season folder, calls); Gemini's are ("gemini", part, prompt).
+    """
     import sys, types
     import episode as episode_mod, episode_video, series, voices
     from test_episode import ARTICLE, lantern_season, reply, skit_season
@@ -968,8 +969,9 @@ def episode_stubs(lantern: bool = True, episode=None, rework=None, facts='{"prob
     def gemini(prompt, json_mode=False, images=()):
         part = ("facts" if "Check the facts" in prompt else "rework" if "A draft of this episode" in prompt else
                 "episode")
-        calls.append(("gemini", part))
+        calls.append(("gemini", part, prompt))
         answer = {"facts": facts, "rework": rework, "episode": episode or reply(lantern)}[part]
+        answer = answer.pop(0) if isinstance(answer, list) else answer
         if isinstance(answer, Exception):
             raise answer
         return answer if isinstance(answer, str) else json.dumps(answer)
@@ -1016,7 +1018,7 @@ def test_episode_runs_to_video():
         assert json.loads((job / "episode.json").read_text(encoding="utf-8")) == {"season": folder.name, "n": 3}
         ep = json.loads((job / "episode_script.json").read_text(encoding="utf-8"))
         assert ep["day_range"] == "Day 12-16" and len(ep["lines"]) == 108
-        assert [c for c in calls if c[0] == "gemini"] == [("gemini", "episode"), ("gemini", "facts")]  # no rework
+        assert [c[1] for c in calls if c[0] == "gemini"] == ["episode", "facts"]  # no rework
         kinds = [c[0] for c in calls if c[0] != "gemini"]
         assert kinds[:110] == ["pictures"] + ["speak"] * 108 + ["release"], kinds  # one turn on the card
         assert kinds[-3:] == ["render", "thumbnail", "shorts"], kinds
@@ -1119,11 +1121,43 @@ def test_episode_unchecked_facts_stop_before_the_pictures():
         assert runner.read_note(job) == "Facts couldn't be checked (Gemini busy); press Retry later"
         assert [c[1] for c in calls] == ["episode", "facts"]  # no rework, no pictures, voices or render
         assert runner.unfinished(job)  # the daily run tries again
-    with episode_stubs() as (key, folder, calls):
+        (folder / "source.txt").unlink()  # the season's article lost: nothing to check the facts against
+        runner.advance(job)
+        assert get_status(job) == "drafted" and len(calls) == 2, calls
+        assert "article" in runner.read_note(job) and str(folder / "source.txt") in runner.read_note(job)
+    with episode_stubs() as (key, folder, calls):  # the article back, and Gemini
         pipeline.JOBS = job.parent  # the same job, Gemini back: checked, then made
         runner.advance(job)
         assert get_status(job) == "rendered" and not runner.read_note(job)
         assert [c[1] for c in calls if c[0] == "gemini"] == ["facts"]
+
+
+def test_episode_facts_found_on_retry_get_the_one_rework():
+    # Facts Gemini couldn't check stop the job before any rework, so the one rework, on Retry, fixes the facts too;
+    # it is never sent a check that got no verdict, and never repeated.
+    from test_episode import reply
+    bad, better = reply(), reply()
+    for ep in (bad, better):
+        ep["cold_open"][0]["face"] = "neutral"  # the hook fails, in the rework too
+    bad["closing"][0]["say"] = "See you next time."  # no subscribe ask
+    problem = '{"problems": [{"claim": "in 1967", "fix": "November 15, 1966"}]}'
+    busy = QuotaError("Gemini free-tier quota hit")
+    with episode_stubs(episode=bad, rework=better, facts=[busy, problem, busy, '{"problems": []}']) as (
+            key, folder, calls):
+        job = runner.new_episode(key)
+        runner.advance(job)  # the facts unchecked: stopped, no rework yet
+        assert get_status(job) == "drafted" and [c[1] for c in calls] == ["episode", "facts"]
+        runner.advance(job)  # Retry: a facts problem and the ending; one rework, whose facts Gemini couldn't check
+        assert [c[1] for c in calls] == ["episode", "facts", "facts", "rework", "facts"]
+        assert get_status(job) == "drafted" and "Gemini busy" in runner.read_note(job)
+        [asked] = [c[2] for c in calls if c[1] == "rework"]
+        assert "the article doesn't back" in asked and "Ending:" in asked and "couldn't be checked" not in asked
+        saved = json.loads((job / "episode_script.json").read_text(encoding="utf-8"))
+        assert saved["reworked"] and "Subscribe" in saved["lines"][-1]["say"]  # the better one, kept
+        runner.advance(job)  # Retry again: checked, and its hook still fails, but never reworked twice
+        assert [c[1] for c in calls if c[0] == "gemini"] == ["episode", "facts", "facts", "rework", "facts", "facts"]
+        assert get_status(job) == "rendered" and not runner.read_note(job)
+        assert "still failing: Hook" in " | ".join(runner.read_log(job, 100))
 
 
 def test_topics_per_channel():
