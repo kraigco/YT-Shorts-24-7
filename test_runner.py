@@ -127,29 +127,38 @@ def test_rewrite_description():
 
 
 def test_rework():
-    # Rework: a title is fixed in place; a script fix makes the video again from the new script, but only once
-    # Gemini has written it, so a failure leaves the finished video as it was.
+    # Fix all: one pass for every failing check. Title and description are fixed in place; a failing script check
+    # makes the video again from the new script (which remakes title and description too), but only once Gemini has
+    # written it, so a failure leaves the finished video as it was.
     job, made = tmp_job("rendered"), []
     (job / "scenes.json").write_text(json.dumps(GOOD), encoding="utf-8")
     (job / "script.txt").write_text("Old words.", encoding="utf-8")
     (job / "video.mp4").write_bytes(b"v")
-    orig = (runner.p.rework_title, runner.p.rework_script, runner.advance)
+    orig = (runner.p.rework_title, runner.p.rework_script, runner.p.write_description, runner.p.viral_checks,
+            runner.advance)
     def down(j):
         raise QuotaError("Gemini free-tier quota hit")
+    def failing(*parts):  # every check of these parts fails
+        runner.p.viral_checks = lambda j: [(part not in parts, "") for part in runner.p.CHECK_PARTS]
     runner.p.rework_title, runner.p.rework_script = lambda j: made.append("title"), down
+    runner.p.write_description = lambda j: made.append("description")
     runner.advance = lambda j: made.append(get_status(j))
     try:
-        runner.rework(job, "title")
-        assert made == ["title"] and get_status(job) == "rendered"
-        runner.rework(job, "script")
-        assert "Couldn't rework the script: Gemini free-tier quota hit" in runner.read_note(job)
-        assert made == ["title"] and get_status(job) == "rendered" and (job / "video.mp4").exists()
+        failing("title", "description")
+        runner.rework(job)
+        assert made == ["title", "description"] and get_status(job) == "rendered"
+        failing("script", "title")
+        runner.rework(job)
+        assert "Couldn't fix the viral checks: Gemini free-tier quota hit" in runner.read_note(job)
+        assert made == ["title", "description"] and get_status(job) == "rendered" and (job / "video.mp4").exists()
         runner.p.rework_script = lambda j: "New words."
-        runner.rework(job, "script")
-        assert made == ["title", "script_ok"] and (job / "script.txt").read_text(encoding="utf-8") == "New words."
+        runner.rework(job)  # the script fix covers the title: no separate title pass
+        assert made == ["title", "description", "script_ok"]
+        assert (job / "script.txt").read_text(encoding="utf-8") == "New words."
         assert not any((job / f).exists() for f in ("scenes.json", "video.mp4"))
     finally:
-        runner.p.rework_title, runner.p.rework_script, runner.advance = orig
+        (runner.p.rework_title, runner.p.rework_script, runner.p.write_description, runner.p.viral_checks,
+         runner.advance) = orig
 
 
 def test_upload_to_youtube():

@@ -641,27 +641,32 @@ def unmake(job: Path) -> None:
         shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
 
 
-def rework(job: Path, part: str) -> None:
-    """A failing viral check's Rework button, in the background: Gemini fixes the title or description in place, or
-    rewrites the script and the video is made again from it. The finished video stays until Gemini has answered."""
+def rework(job: Path) -> None:
+    """The viral check's Fix all button, in the background: one pass for every failing check. A failing script check
+    rewrites the script and the video is made again from it, which writes a new title and description too; otherwise
+    Gemini fixes the title and description in place. The finished video stays until Gemini has answered."""
     if not _claim(job):
         return
     remake = False
     try:
         note(job, "")
-        log(job, f"Reworking the {part} with Gemini…")
-        if part == "script":
+        log(job, "Fixing the viral checks with Gemini…")
+        failing = {part for (ok, _), part in zip(p.viral_checks(job), p.CHECK_PARTS) if not ok}
+        if "script" in failing:
             (job / "script.txt").write_text(p.rework_script(job), encoding="utf-8")
             unmake(job)
             p.set_status(job, "script_ok")
             remake = True
         else:
-            p.rework_title(job) if part == "title" else p.write_description(job)
+            if "title" in failing:
+                p.rework_title(job)
+            if "description" in failing:
+                p.write_description(job)
             _phone_copy(job)
-        log(job, f"Reworked the {part}")
+        log(job, "Fixed the viral checks")
     except Exception as e:  # quota, network: everything stays as it was
-        note(job, f"Couldn't rework the {part}: {e}")
-        log(job, f"Couldn't rework the {part}: {e}")
+        note(job, f"Couldn't fix the viral checks: {e}")
+        log(job, f"Couldn't fix the viral checks: {e}")
     finally:
         _release(job)
     if remake:

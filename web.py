@@ -1402,14 +1402,18 @@ def viral_panel(job: Path) -> str:
     """The finished Short's chance before posting: the topic's score and the checks a creator can still fix."""
     how = ("Half the topic's score when it started, half these checks." if p.viral(job) is not None else
            "These checks alone: this topic started without a score.")
-    rows = "".join(f'<li>{esc(msg)}</li>' if ok else
-                   f'<li class=fix>{esc(msg)}<form method="post" action="/job/{job.name}/rework">'
-                   f'<input type="hidden" name="part" value="{part}"><button class="small">Rework {part}</button></form></li>'
-                   for (ok, msg), part in zip(p.viral_checks(job), p.CHECK_PARTS))
+    results = p.viral_checks(job)
+    first = next((i for i, (ok, _) in enumerate(results) if not ok), None)  # one Fix all, on the first failing check
+    form = f'<form method="post" action="/job/{job.name}/rework"><button class="small">Fix all</button></form>'
+    rows = "".join(f'<li{"" if ok else " class=fix"}>{esc(msg)}{form if i == first else ""}</li>'
+                   for i, (ok, msg) in enumerate(results))
+    script = any(not ok and part == "script" for (ok, _), part in zip(results, p.CHECK_PARTS))
     return (f'<section class="panel viral"><h2>Viral check <span class="score">{p.viral_score(job)}%</span></h2>'
             f'<p class="hint">A guess before posting. {how} The real numbers come from YouTube Studio once '
-            'it is up. Rework fixes a check with Gemini: the title and description in seconds. Rework script '
-            f'replaces this video: new scenes, images, voice and video, about 20 minutes.</p><ul class="checks">{rows}</ul></section>')
+            'it is up. Fix all fixes every failing check in one go with Gemini: '
+            + ('the script is rewritten and this video is made again (new scenes, images, voice, video, title and '
+               'description), about 20 minutes.' if script else 'the title and description, in seconds.')
+            + f'</p><ul class="checks">{rows}</ul></section>')
 
 
 def skit_panels(job: Path, data: dict, rework: bool) -> str:
@@ -1656,8 +1660,8 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
         runner._save_scenes(job, data)
     if action == "describe":
         runner.start(runner.describe_post, job)  # Gemini takes seconds: the page shows it working
-    if action == "rework" and form.get("part") in p.CHECK_PARTS:
-        runner.start(runner.rework, job, form["part"])
+    if action == "rework" and not is_skit(job):  # a skit has its own Rework script
+        runner.start(runner.rework, job)
     if action == "rework_skit" and is_skit(job):  # Gemini rewrites it, then the voices and the Short are made again
         runner.start(runner.rework_skit, job)
     if action == "drop":
