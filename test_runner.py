@@ -968,7 +968,7 @@ def episode_stubs(lantern: bool = True, episode=None, rework=None, facts='{"prob
     series.save(folder, season)
     if lantern:
         (folder / "source.txt").write_text(ARTICLE, encoding="utf-8")
-    def gemini(prompt, json_mode=False, images=()):
+    def gemini(prompt, json_mode=False, images=(), timeout=60):
         part = ("facts" if "Check the facts" in prompt else "rework" if "A draft of this episode" in prompt else
                 "episode")
         calls.append(("gemini", part, prompt))

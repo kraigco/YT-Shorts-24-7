@@ -20,6 +20,7 @@ from stickman import ACTIONS, FACES
 MIN_S, MAX_S, HOOK_S = 480, 600, 10  # seconds: an episode's spoken length, and when its first line is heard by
 # The spoken words that fill MIN_S-MAX_S at the voices' rate, rounded inward to hundreds: (1300, 1500).
 WORDS = (math.ceil(MIN_S * skit.WORDS_PER_SECOND / 100) * 100, math.floor(MAX_S * skit.WORDS_PER_SECOND / 100) * 100)
+WRITE_S = 300  # s Gemini may take to write an episode: ~27k tokens with Flash's thinking, minutes, not a Short's 60
 SCRIPT = "episode_script.json"  # an episode job's script as parse_episode gave it; its cold open is never reused
 HOOK_FACES = ("shocked", "scared", "angry")
 # Roommate Wars' cold-open shapes; Lantern's are pipeline.HOOKS. An episode's shape turns with n, so no two episodes
@@ -309,7 +310,7 @@ def _written(prompt: str, kind: str, cast: dict) -> dict:
     """Gemini's episode for prompt; a broken reply gets one more try, then its ValueError stands."""
     for retry in (True, False):
         try:
-            return parse_episode(p.gemini(prompt, json_mode=True), kind, cast)
+            return parse_episode(p.gemini(prompt, json_mode=True, timeout=WRITE_S), kind, cast)
         except ValueError:
             if not retry:
                 raise

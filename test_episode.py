@@ -186,7 +186,8 @@ def test_parse_episode_rejects():
     orig = pipeline.gemini
     replies, asked = [], []
     try:
-        pipeline.gemini = lambda prompt, json_mode=False, images=(): asked.append(json_mode) or replies.pop(0)
+        pipeline.gemini = lambda prompt, json_mode=False, images=(), timeout=60: (
+            asked.append(json_mode) or replies.pop(0))
         replies[:] = [json.dumps(reply(chapters=chapters(3))), raw()]
         ep = episode.write_episode(lantern_season(), 3, LANTERN, "shorts")
         assert ep == episode.parse_episode(raw(), "shorts", LANTERN) and asked == [True, True]  # the second reply
@@ -346,8 +347,11 @@ def test_episode_prompt():
             ep = episode.parse_episode(raw(cold_open=[{"say": opener, "face": "shocked", "do": "jump"}]), "shorts",
                                        LANTERN)
             (tmp / e["job"] / episode.SCRIPT).write_text(json.dumps(ep), encoding="utf-8")
-        pipeline.gemini = lambda prompt, json_mode=False, images=(): prompts.append(prompt) or raw()
+        waits = []  # an episode's reply is ~27k tokens with Flash's thinking: minutes, past Gemini's usual 60 s
+        pipeline.gemini = lambda prompt, json_mode=False, images=(), timeout=60: prompts.append(prompt) or waits.append(
+            timeout) or raw()
         episode.write_episode(season, 3, LANTERN, "shorts")
+        assert waits == [episode.WRITE_S] and episode.WRITE_S >= 240
         prompt = prompts[0]
         assert season["premise"] in prompt and "Survive the Mothman" in prompt
         assert all(e["summary"] in prompt for e in season["episodes"])
@@ -366,10 +370,11 @@ def test_episode_prompt():
         assert shapes[0] not in prompts[1]  # the next episode opens another way
 
         ep = episode.parse_episode(raw(), "shorts", LANTERN)
-        pipeline.gemini = lambda prompt, json_mode=False, images=(): prompts.append(prompt) or raw(title="Reworked")
+        pipeline.gemini = lambda prompt, json_mode=False, images=(), timeout=60: prompts.append(prompt) or waits.append(
+            timeout) or raw(title="Reworked")
         assert episode.rework_episode(ep, season, 3, LANTERN, "shorts", ["Hook: line 1 has a neutral face",
                                                                         "Length: 5:00"])["title"] == "Reworked"
-        assert prompts[-1].startswith(prompts[0])  # the same brief, then the notes and the draft
+        assert prompts[-1].startswith(prompts[0]) and waits[-1] == episode.WRITE_S  # the same brief, notes, draft
         assert "- Hook: line 1 has a neutral face\n- Length: 5:00" in prompts[-1]
         draft = json.loads(prompts[-1].rsplit("Draft:\n", 1)[1])
         assert draft["chapters"][0]["day"] == "DAY 12" and len(draft["chapters"][0]["lines"]) == 21
@@ -377,7 +382,7 @@ def test_episode_prompt():
         assert episode.parse_episode(json.dumps(draft), "shorts", LANTERN) == ep  # the draft parses back as it was
 
         prompts.clear()
-        pipeline.gemini = lambda prompt, json_mode=False, images=(): prompts.append(prompt) or raw(lantern=False)
+        pipeline.gemini = lambda prompt, json_mode=False, images=(), timeout=60: prompts.append(prompt) or raw(lantern=False)
         episode.write_episode(skit_season(episodes=[]), 1, SKITS, "skit")
         prompt = prompts[0]
         assert "Prank War, Day" in prompt and "Day 1" in prompt and "(none yet)" in prompt

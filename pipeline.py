@@ -340,10 +340,11 @@ def job_source(job: Path) -> str:
 GEMINI_WAITS = (0, 20, 60)  # seconds before each round: several videos at once trip the per-minute limit
 
 
-def gemini(prompt: str, json_mode: bool = False, images=()) -> str:
+def gemini(prompt: str, json_mode: bool = False, images=(), timeout: float = 60) -> str:
     """Tries GEMINI_MODEL, then GEMINI_FALLBACK_MODEL when the first is overloaded, slow or out of quota; when both
     fail, waits and tries the round again (GEMINI_WAITS), since a per-minute limit clears in a minute. images: JPEG
-    bytes sent inline after the prompt (both default models see images on the free tier)."""
+    bytes sent inline after the prompt (both default models see images on the free tier). timeout: seconds each reply
+    may take, a hang counting as overloaded (an episode's long reply passes its own)."""
     models = dict.fromkeys([os.environ.get("GEMINI_MODEL") or "gemini-flash-latest",
                             os.environ.get("GEMINI_FALLBACK_MODEL") or "gemini-flash-lite-latest"])
     body = {"contents": [{"parts": [{"text": prompt}] + [
@@ -360,7 +361,7 @@ def gemini(prompt: str, json_mode: bool = False, images=()) -> str:
                 headers={"Content-Type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]},
             )
             try:
-                with urllib.request.urlopen(req, timeout=60) as resp:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
                     return json.load(resp)["candidates"][0]["content"]["parts"][0]["text"]
             except urllib.error.HTTPError as e:
                 if e.code != 429 and e.code < 500:

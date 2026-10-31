@@ -1040,6 +1040,10 @@ def test_gemini_falls_back_when_overloaded():
         for failure in (busy, TimeoutError("The read operation timed out")):
             pipeline.urllib.request.urlopen, tried = _fake_gemini({"main": failure, "lite": "hello"})
             assert gemini("hi") == "hello" and tried == ["main", "lite"]
+        waited = []  # a long reply (an episode) waits longer than the usual 60 s
+        pipeline.urllib.request.urlopen = lambda req, timeout=None: waited.append(timeout) or io.BytesIO(
+            json.dumps({"candidates": [{"content": {"parts": [{"text": "long"}]}}]}).encode())
+        assert gemini("write an episode", timeout=300) == "long" and gemini("hi") == "long" and waited == [300, 60]
         quota = urllib.error.HTTPError("u", 429, "quota", {}, None)
         pipeline.urllib.request.urlopen, tried = _fake_gemini({"main": quota, "lite": quota})
         try: gemini("hi"); assert False
