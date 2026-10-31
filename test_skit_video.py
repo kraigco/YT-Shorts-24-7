@@ -1,4 +1,4 @@
-import contextlib, itertools, json, math, os, shutil, subprocess, tempfile
+import bisect, contextlib, hashlib, itertools, json, math, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 import cairo
@@ -11,7 +11,8 @@ import skit as sk
 import skit_video as sv
 from stickman import Pose
 
-CAST = sk.load_cast(Path(__file__).parent / "channels" / "skits" / "cast.json")
+HERE = Path(__file__).parent
+CAST = sk.load_cast(HERE / "channels" / "skits" / "cast.json")
 
 
 def wav(path: Path, *parts: tuple[float, float], rate: int = 24000) -> Path:
@@ -303,7 +304,7 @@ def test_floor_take_face_above_the_caption():
 
 def test_props_drawn_once_named_by_slug():
     job, prompts, orig = Path(tempfile.mkdtemp()), [], pipeline.draw
-    pipeline.draw = lambda prompt, ref: prompts.append(prompt) or b"png"
+    pipeline.draw = lambda prompt, ref, size=None: prompts.append(prompt) or b"png"
     try:
         skit = {"props": {"Glued Stapler!": "a stapler glued to a desk"}}
         assert sv.props(job, skit) == sv.props(job, skit) == {"Glued Stapler!": job / "props" / "glued-stapler.png"}
@@ -614,6 +615,172 @@ def test_mix_lands_a_falls_bonk():
         sv._music, sv.sfx.sound = music, sound
     # the fall's as he lands, the other on the voice
     assert list(np.flatnonzero(out)) == [int(sv.FALL_LAND * sv.RATE), int(times[1][0] * sv.RATE)], np.flatnonzero(out)
+
+
+def test_drawn_at_a_size():
+    job, sizes, orig = Path(tempfile.mkdtemp()), [], pipeline.draw
+    pipeline.draw = lambda prompt, ref, size: sizes.append(size) or b"png"
+    try:
+        sv._drawn(job, "style", {"road": "a road"}, pipeline.WIDE)  # an episode's
+        sv._drawn(job, "style", {"hall": "a hall"})  # a Short's
+    finally:
+        pipeline.draw = orig
+    assert sizes == [pipeline.WIDE, (pipeline.IMAGE_W, pipeline.IMAGE_H)], sizes
+
+
+def test_narrated_mouth_shut():
+    # Lantern's hero acts each line while the narrator speaks it: his mouth stays shut, as on a silent line
+    d = Path(tempfile.mkdtemp())
+    loud, quiet = sv.mouth_track(wav(d / "loud.wav", (0.5, 0.5))), sv.mouth_track(wav(d / "quiet.wav", (0.5, 0.0)))
+    frames = lambda ln, mouth: [hashlib.md5(f).digest() for f in sv._frames({"lines": [ln]}, CAST, {}, {},
+                                                                              [(0.0, 0.5)], [mouth], captions=False)]
+    said = line("Ben", "a", "shocked")
+    assert frames(dict(said, narrated=True), loud) == frames(said, quiet)
+    assert frames(said, loud) != frames(said, quiet)  # spoken, it opens
+
+
+def test_music_per_chapter():
+    # an episode's music changes track at each chapter (the next track each time), crossfaded over a second; a Short
+    # keeps one track
+    d = Path(tempfile.mkdtemp())
+    skit = {"lines": [line("Ben", "a"), line("Jake", "b")]}
+    wavs = [wav(d / f"{n}.wav", (1.0, 0.0)) for n in range(2)]
+    times, calls = [(0.0, 4.9), (5.1, 10.0)], []
+
+    def music(seconds, seed, k=0):  # track k plays at level k + 1
+        calls.append((seconds, seed, k))
+        return np.full(int(seconds * sv.RATE), k + 1, np.float32)
+
+    orig = sv._music, sv.sfx.sound
+    try:
+        sv._music, sv.sfx.sound = music, lambda name: np.zeros(0, np.float32)
+        out = sv._mix(skit, wavs, times, "ep", chapters=[0, 5])
+        assert [(round(s, 3), seed, k) for s, seed, k in calls] == [(6.0, "ep", 0), (5.0, "ep", 1)], calls
+        at = lambda s: out[int(s * sv.RATE)] / sv.BGM_VOLUME
+        assert abs(at(2) - 1) < 1e-3 and abs(at(5.5) - 1.5) < 1e-2 and abs(at(8) - 2) < 1e-3, (at(2), at(5.5), at(8))
+        calls.clear()
+        sv._mix(skit, wavs, times, "ep")
+        assert calls == [(10.0, "ep", 0)], calls  # as today
+    finally:
+        sv._music, sv.sfx.sound = orig
+
+
+def landscape(*args: str) -> str:
+    """The stdout of python args, run in a child with SKIT_PROFILE=landscape, as episode_video.py runs it (this
+    process imported skit_video in portrait, as the dashboard does). VOICE_FILE is set for Lantern's cast."""
+    proc = subprocess.run([sys.executable, *args], cwd=HERE, capture_output=True, text=True,
+                          env={**os.environ, "SKIT_PROFILE": "landscape", "VOICE_FILE": "narrator.wav"})
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    return proc.stdout
+
+
+def test_landscape_profile_in_a_child():
+    assert landscape("-c", "import skit_video as v; print(v.W, v.H, v.CAPTION_Y)").split() == ["1920", "1080", "990"]
+    assert (sv.W, sv.H) == (1080, 1920)  # here the Shorts stay vertical
+
+
+def room_png(path: Path) -> Path:
+    """A tiny 16:9 room: a wall with a window, the floor in the lower third."""
+    s = cairo.ImageSurface(cairo.FORMAT_RGB24, 160, 90)
+    ctx = cairo.Context(s)
+    for rgb, rect in (((0.78, 0.72, 0.6), (0, 0, 160, 60)), ((0.55, 0.38, 0.25), (0, 60, 160, 30)),
+                      ((0.6, 0.75, 0.9), (100, 12, 30, 24))):
+        ctx.set_source_rgb(*rgb)
+        ctx.rectangle(*rect)
+        ctx.fill()
+    s.write_to_png(str(path))
+    return path
+
+
+def landscape_fit() -> None:
+    """test_landscape_figures_fit's half run in its landscape child: Lantern's hero and Jake through line 1's insert,
+    the close snapping in on him, a two-shot and a pushed medium. Each figure's ink stays 20 px inside the frame (a
+    single's body may run off the bottom, as a medium's does), every head centre 120 px or more above the caption
+    line, a single's whole face in frame. Saves the two-shot to out/landscape.png."""
+    import series
+    assert (sv.W, sv.H) == (1920, 1080)
+    test_background_covers_the_frame()  # the same check, at 16:9
+    d = Path(tempfile.mkdtemp())
+    cast = {"You": (series.HERO, ""), "Jake": CAST["Jake"]}
+    skit = {"props": {"clue": "a muddy footprint"},
+            "lines": [dict(line("You", "Something moved.", "shocked", where="room"), show="clue"),
+                      line("Jake", "You did this!", "angry", "point", where="room"),
+                      line("You", "Not me.", do="shrug", where="room")]}
+    times = sv.spans([2.0, 1.0, 2.6])
+    edit = sv.cuts(skit, sv.shot_plan(skit, frozenset({"clue"})), times)
+    starts = [s for s, _ in edit]
+    assert [c["kind"] for _, c in edit] == ["insert", "close", "two", "med"], edit
+    assert [c["move"] for _, c in edit] == ["hook", "snap", "", "push"], edit
+    pad, figures, orig = 600, [], sv.draw_character
+
+    def spy(ctx, who, pose, x, feet, tall):  # draws, and inks a mask pad px bigger than the frame on each side
+        orig(ctx, who, pose, x, feet, tall)
+        s = cairo.ImageSurface(cairo.FORMAT_A8, sv.W + 2 * pad, sv.H + 2 * pad)
+        mask = cairo.Context(s)
+        mask.translate(pad, pad)
+        mask.transform(ctx.get_matrix())
+        orig(mask, who, pose, x, feet, tall)
+        s.flush()
+        a = np.frombuffer(s.get_data(), np.uint8).reshape(s.get_height(), s.get_stride())[:, :s.get_width()] > 0
+        rows, cols = np.flatnonzero(a.any(axis=1)) - pad, np.flatnonzero(a.any(axis=0)) - pad
+        lean, drop = sv.stickman._tilt(pose.action, pose.t)
+        r, f, m = math.radians(lean), -1 if pose.facing < 0 else 1, ctx.get_matrix()
+        head = ctx.user_to_device(x - f * sv.stickman.HEAD_Y * math.sin(r) * tall,
+                                  feet + (sv.stickman.HEAD_Y * math.cos(r) + drop) * tall)
+        figures.append((who.name, rows[[0, -1]], cols[[0, -1]], head, sv.R * tall * math.hypot(m.xx, m.yx)))
+
+    sv.draw_character, still, seen = spy, round(sum(times[1]) / 2 * sv.FPS), set()
+    try:
+        images, props = {"room": room_png(d / "room.png")}, {"clue": solid_png(d / "clue.png", (0.3, 0.25, 0.2))}
+        for f, frame in enumerate(sv._frames(skit, cast, images, props, times, [[2] * 99] * 3, captions=False)):
+            kind = edit[bisect.bisect_right(starts, f / sv.FPS + 1e-9) - 1][1]["kind"]
+            whole = kind in ("two", "insert")
+            for who, (top, bottom), (left, right), (hx, hy), rad in figures:
+                seen.add((kind, who))
+                where = (f, kind, who, top, bottom, left, right, hx, hy, rad)
+                assert 20 <= left and right < sv.W - 20 and 20 <= top and (bottom < sv.H - 20 or not whole), where
+                assert hy <= sv.CAPTION_Y - 120, where
+                assert whole or (20 <= hx - rad and hx + rad < sv.W - 20 and 20 <= hy - rad), where  # the face
+            figures.clear()
+            if f == still:
+                (HERE / "out").mkdir(exist_ok=True)
+                cairo.ImageSurface.create_for_data(bytearray(frame), cairo.FORMAT_RGB24, sv.W, sv.H).write_to_png(
+                    str(HERE / "out" / "landscape.png"))
+    finally:
+        sv.draw_character = orig
+    assert seen == {("insert", "You"), ("close", "You"), ("two", "You"), ("two", "Jake"), ("med", "You")}, seen
+
+
+def test_landscape_figures_fit():
+    assert landscape("-c", "import test_skit_video as t; t.landscape_fit(); print('fit')").split()[-1:] == ["fit"]
+
+
+def test_plain_cli():
+    # an episode's picture and sound: plain.json drawn by the CLI in a landscape child, 16:9 with no captions over the
+    # mix, as long as its lines
+    job = Path(tempfile.mkdtemp()) / "an episode"
+    job.mkdir()
+    wavs = [wav(job / f"{n:02d}.wav", (1.0, 0.0)) for n in (1, 2)]
+    times = sv.spans([sv.line_seconds(w) for w in wavs])
+    lines = [dict(line("You", "Day 9. The calls stopped at midnight.", "scared", where="road"), narrated=True),
+             dict(line("You", "So you walk out into the dark.", do="walk_out", where="road"), narrated=True)]
+    (job / "plain.json").write_text(json.dumps(
+        {"cast": "lantern", "skit": {"lines": lines}, "wavs": [w.name for w in wavs], "times": times, "images": {},
+         "props": {}, "chapters": [0, times[1][0]]}), encoding="utf-8")
+    landscape("skit_video.py", "--plain", str(job))
+    video = job / "plain.mp4"
+    streams = json.loads(subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,r_frame_rate,duration", "-of",
+         "json", str(video)], capture_output=True, text=True, check=True).stdout)["streams"]
+    v, a = (next(s for s in streams if s["codec_type"] == k) for k in ("video", "audio"))
+    assert (v["width"], v["height"], v["r_frame_rate"]) == (1920, 1080, "24/1"), v
+    assert abs(float(a["duration"]) - times[-1][1]) < 0.1, (a, times)
+    assert sorted(p.name for p in job.iterdir()) == ["01.wav", "02.wav", "plain.json", "plain.mp4"]  # no leftovers
+    # no captions: as he walks out, whole and above it, the caption band (990) has no black outline
+    frame = np.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", str(sum(times[1]) / 2), "-i",
+                                          str(video), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                                         capture_output=True, check=True).stdout, np.uint8).reshape(1080, 1920, 3)
+    assert (frame[930:1050].astype(int).sum(axis=2) < 150).sum() < 50
 
 
 if __name__ == "__main__":
