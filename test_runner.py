@@ -1325,6 +1325,10 @@ def test_voices_record_their_engine():
                 (job / "lines" / "02.wav").unlink()
             runner._voice_lines(job, data, {"A": (None, "a.wav")})
             assert used == voiced and (job / "lines" / "engine.txt").read_text(encoding="utf-8") == recorded
+        voices.ENGINE, used[:] = voices.ChatterboxEngine(), []  # Lantern's narrator is Pocket's: credited as Pocket
+        (job / "lines" / "engine.txt").unlink(), (job / "lines" / "01.wav").unlink()
+        runner._voice_lines(job, data, {"A": (None, "bill_boerst")})
+        assert used == ["01.wav"] and (job / "lines" / "engine.txt").read_text(encoding="utf-8") == "pocket"
     finally:
         voices.speak, voices.release, voices.ENGINE = orig
 

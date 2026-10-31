@@ -295,7 +295,8 @@ def _voice_lines(job: Path, data: dict, cast: dict) -> list[Path]:
     with p._gpu_lock:
         used = job / "lines" / "engine.txt"
         names = set(used.read_text(encoding="utf-8").split()) if used.exists() else set()
-        used.write_text(" ".join(sorted(names | {voices.engine().name})), encoding="utf-8")
+        now = {voices.engine(cast[ln["who"]][1]).name for ln, out in zip(data["lines"], wavs) if not out.exists()}
+        used.write_text(" ".join(sorted(names | now)), encoding="utf-8")
         try:
             for ln, out in zip(data["lines"], wavs):
                 if not out.exists():
@@ -334,7 +335,7 @@ def _advance_skit(job: Path, say, cast: dict | None = None) -> None:
     if p.get_status(job) == "script_ok":
         _on_card(job, say, lambda: (say("Drawing the backgrounds…"), skit_video.backgrounds(job, data),
                                     skit_video.props(job, data)),
-                 lambda: (say("Making the voices (Chatterbox)…"), _voice_lines(job, data, cast)))
+                 lambda: (say("Making the voices…"), _voice_lines(job, data, cast)))
         log(job, "Backgrounds and voices ready")
         if not _promote(job, "script_ok", "images_ok"):
             return
@@ -406,7 +407,7 @@ def _advance_episode(job: Path, say) -> None:
     data = episode.as_skit(ep)
     if p.get_status(job) == "script_ok":
         _on_card(job, say, lambda: (say("Drawing the season's pictures…"), episode_video.season_images(folder, ep)),
-                 lambda: (say("Making the voices (Chatterbox)…"), _voice_lines(job, data, cast)))
+                 lambda: (say("Making the voices…"), _voice_lines(job, data, cast)))
         log(job, "Pictures and voices ready")
         if not _promote(job, "script_ok", "images_ok"):
             return

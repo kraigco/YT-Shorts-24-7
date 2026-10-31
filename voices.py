@@ -119,17 +119,23 @@ class ChatterboxEngine:
 
 ENGINES = {"chatterbox": ChatterboxEngine, "pocket": PocketEngine}
 ENGINE = None  # picked on the first line (after .env loads), unless set already
+_POCKET = None  # Pocket for the voices Chatterbox can't clone, made on the first one
 # ponytail: one line at a time across all callers (one model, one graphics card)
 _lock = threading.Lock()
 
 
-def engine():
-    global ENGINE
+def engine(voice: str = ""):
+    """The engine that voices `voice`: SKIT_VOICE_ENGINE's, but Chatterbox clones only from a .wav clip, so any other
+    voice (a Pocket built-in name or export, as Lantern's narrator VOICE_FILE) is always Pocket's."""
+    global ENGINE, _POCKET
     if ENGINE is None:
         name = os.environ.get("SKIT_VOICE_ENGINE", "").strip().lower() or "chatterbox"
         if name not in ENGINES:
             raise ValueError(f"SKIT_VOICE_ENGINE={name!r}: use one of {', '.join(ENGINES)}")
         ENGINE = ENGINES[name]()
+    if voice and not voice.endswith(".wav") and isinstance(ENGINE, ChatterboxEngine):
+        _POCKET = _POCKET or PocketEngine()
+        return _POCKET
     return ENGINE
 
 
@@ -154,7 +160,7 @@ def speak(text: str, voice: str, face: str, out: Path, tone: str = "normal") -> 
     """Writes a 16-bit mono wav through a temp file, at the tone's tempo, with the lead-in cut to 0.05 s; returns
     out."""
     with _lock:
-        rate, samples = engine().generate(text, voice, face, tone)
+        rate, samples = engine(voice).generate(text, voice, face, tone)
         samples = _tempo(rate, samples, settings(face, tone)[2])
         # same rule as pipeline.narrate, copied because pipeline.py is shared
         loud = np.flatnonzero(np.abs(samples.astype(np.int32)) > 1000)
