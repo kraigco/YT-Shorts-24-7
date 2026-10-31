@@ -389,7 +389,30 @@ def test_motion_graphics_or_plain_captions():
         assert not list((d / "cancelled").iterdir())
     skit["episode_label"] = "Full episode: Survive the Mothman Ep. 3"  # a Short cut from an episode closes on it
     _, calls, _ = render("episode")
-    assert '<div id="end-card">Full episode: Survive the Mothman Ep. 3</div>' in calls[0][0]
+    assert ">Full episode: Survive the Mothman Ep. 3<" in calls[0][0] and f">{sv.END_ASK}<" in calls[0][0]
+
+
+def test_episode_short_end_card_without_motion():
+    # With plain captions, a Short cut from an episode still closes on its card: the label and the subscribe ask as
+    # the caption over its last END_S s. Other skits caption their lines to the end.
+    d = Path(tempfile.mkdtemp())
+    skit = {"lines": [line("Ben", "Why is the fridge screaming?", "shocked"), line("Jake", "Not me.", "smug")]}
+    wavs = [wav(d / f"{n}.wav", (3.0, 0.4)) for n in range(2)]
+    times = sv.spans([sv.line_seconds(w) for w in wavs])
+    mouths = [sv.mouth_track(w) for w in wavs]
+    end = next(f for f in range(1000) if f / sv.FPS >= times[-1][1] - sv.END_S)  # the card's first frame
+    seen, orig = [], sv._caption
+    sv._caption = lambda ctx, text, size, color: seen.append(text)
+    try:
+        for label in ("", "Full episode: Survive the Mothman Ep. 3"):
+            seen.clear()
+            for _ in sv._frames({**skit, "episode_label": label} if label else skit, CAST, {}, {}, times, mouths):
+                pass
+            card = f"Full episode: Survive the Mothman Ep. 3 — {sv.END_ASK}"
+            assert seen[end - 1] == "Not me." and set(seen[end:]) == ({card} if label else {"Not me."}), seen[end - 2:]
+            assert seen[0] == "Why is the fridge screaming?"
+    finally:
+        sv._caption = orig
 
 
 def test_render_small_skit():
@@ -667,6 +690,9 @@ def test_music_per_chapter():
         calls.clear()
         sv._mix(skit, wavs, times, "ep")
         assert calls == [(10.0, "ep", 0, "comedy")], calls  # as today
+        calls.clear()
+        sv._mix({**skit, "mood": "eerie"}, wavs, times, "ep")  # a Short cut from an episode: its chapter's mood
+        assert calls == [(10.0, "ep", 0, "eerie")], calls
     finally:
         sv._music, sv.sfx.sound = orig
 

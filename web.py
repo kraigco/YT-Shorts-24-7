@@ -1666,7 +1666,9 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
         runner.start(runner.describe_post, job)  # Gemini takes seconds: the page shows it working
     if action == "rework" and not is_skit(job):  # a skit has its own Rework script
         runner.start(runner.rework, job)
-    if action == "rework_skit" and is_skit(job):  # Gemini rewrites it, then the voices and the Short are made again
+    # A skit's Rework script: Gemini rewrites it, then the voices and the Short are made again. Never for a Short cut
+    # from an episode: its lines are the episode's.
+    if action == "rework_skit" and is_skit(job) and not (job / "from_episode.json").exists():
         runner.start(runner.rework_skit, job)
     if action == "drop":
         n = form.get("n", "")

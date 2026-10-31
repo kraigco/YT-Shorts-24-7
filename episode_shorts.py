@@ -90,9 +90,9 @@ def make_shorts(job: Path) -> list[Path]:
     """A Short job per moment of the rendered episode job (pick_moments), each started at once: runner.advance takes it
     from script_ok by the skit path, from_episode.json ({"season", "n", "episode_job"}) naming the episode. It is on
     the episode's channel, its topic "<season> Ep. N: <first line>"; its skit.json the moment's lines (narrated kept),
-    the places and props they use, _post's text and "episode_label"; lines/NN.wav byte copies of the episode's voices,
-    from 01; backgrounds/ and props/ the season's pictures it uses, only their drawn <name>.png: the 16:9 render's
-    cover and soft copies beside them would fill a vertical frame wrong."""
+    the places and props they use, _post's text, "episode_label" and its chapter's music "mood"; lines/NN.wav byte
+    copies of the episode's voices, from 01; backgrounds/ and props/ the season's pictures it uses, only their drawn
+    <name>.png: the 16:9 render's cover and soft copies beside them would fill a vertical frame wrong."""
     import runner  # not at the top: runner imports this module once an episode is made
     folder, season = series.season_of(job)
     n = json.loads((job / "episode.json").read_text(encoding="utf-8"))["n"]
@@ -107,10 +107,11 @@ def make_shorts(job: Path) -> list[Path]:
         props = {k: v for k, v in ep["props"].items() if any(ln["show"] == k for ln in lines)}
         post = _post(lines, season["title"], n, ch)  # before the folder: a Gemini error leaves nothing half made
         short = p.new_job(f"{season['title']} Ep. {n}: {lines[0]['say']}", channel=ch.key, status=None)
-        label = f"Full episode: {season['title']} Ep. {n}"
+        label, part = f"Full episode: {season['title']} Ep. {n}", lines[0]["chapter"]
+        mood = ep["chapters"][part - 1]["mood"] if part else episode_video.AROUND[ch.kind][0]  # its chapter's music
         (short / "skit.json").write_text(json.dumps({**post, "locations": places, "props": props, "lines": lines,
-                                                     "episode_label": label}, ensure_ascii=False, indent=1),
-                                         encoding="utf-8")
+                                                     "episode_label": label, "mood": mood},
+                                                    ensure_ascii=False, indent=1), encoding="utf-8")
         (short / "lines").mkdir()
         for k, wav in enumerate(wavs[first:last + 1], 1):
             shutil.copyfile(wav, short / "lines" / f"{k:02d}.wav")

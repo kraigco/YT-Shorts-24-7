@@ -89,6 +89,9 @@ BGM_VOLUME = 0.3  # as the Lantern Shorts: the music sits well under the voices
 # Shouted lines and stings peak far above the talk; squeezing them first lets add_whooshes' limiter reach -14 LUFS
 # instead of stopping near -16, and evens the voices on phone speakers.
 COMPRESS = "acompressor=threshold=0.08:ratio=4:attack=5:release=150:makeup=2"
+# A Short cut from an episode (episode_shorts.py, its skit's "episode_label") closes on a card over its last END_S s:
+# the label, then this ask. skit_motion draws it; with plain captions it is the caption.
+END_S, END_ASK = 2.0, "Subscribe for every episode"
 
 
 def spans(seconds: list[float], freeze_after: int | None = None) -> list[tuple[float, float]]:
@@ -475,8 +478,9 @@ def _caption(ctx, text: str, size: float, color) -> None:
 
 def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[str, Path],
             times: list[tuple[float, float]], mouths: list[list[int]], captions: bool = True):
-    """Yields each frame's BGRx bytes: the edit's shot through its camera, under the caption of the line heard."""
-    lines = skit["lines"]
+    """Yields each frame's BGRx bytes: the edit's shot through its camera, under the caption of the line heard (an
+    episode Short's closing card over its last END_S s)."""
+    lines, label = skit["lines"], skit.get("episode_label", "")
     edit = cuts(skit, shot_plan(skit, frozenset(prop_images)), times)
     starts = [s0 for s0, _ in edit]
     total = times[-1][1]
@@ -536,7 +540,9 @@ def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[s
             draw_character(ctx, cast[who][0], Pose(ln["face"], do, lt / arrive if do == "walk_in" else lt, mouth,
                                                     blink(who), face), x_me, feet, tall)
         ctx.identity_matrix()
-        if captions:
+        if captions and label and t >= total - END_S:
+            _caption(ctx, f"{label} — {END_ASK}", CAPTION_SIZE, (1.0, 1.0, 1.0))
+        elif captions:
             _caption(ctx, says[n], REVEAL_SIZE if lines[n].get("reveal") else CAPTION_SIZE,
                      cast[lines[n]["who"]][0].color)
         s.flush()
@@ -587,8 +593,10 @@ def _mix(skit: dict, wavs: list[Path], times: list[tuple[float, float]], seed: s
     """Voices at their lines' starts, each line's sound effect (line 1 always has one; a fall's bonk or crash as he
     lands), a sting on the reveal's freeze, and the music under it all, hard-cut at the end so the Short loops back to
     the opening. An episode's music changes track at each of its chapters' start times, to that chapter's mood (moods,
-    in step with chapters; comedy without)."""
+    in step with chapters; comedy without); a Short cut from one plays its chapter's mood (the skit's "mood")."""
     total = times[-1][1]
+    if not chapters and skit.get("mood"):  # one chapter; any other skit has no mood: one comedy track, as always
+        chapters, moods = [0.0], [skit["mood"]]
     out = BGM_VOLUME * _bed(total, seed, chapters or [], moods or [])
 
     def put(x: np.ndarray, at: float) -> None:

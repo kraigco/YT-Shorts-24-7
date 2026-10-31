@@ -124,6 +124,7 @@ def test_make_shorts_jobs():
                 assert props == (["red-eyes.png"] if first == 3 else [])  # the inserts its lines show
                 assert data["props"] == ({"red eyes": ep["props"]["red eyes"]} if first == 3 else {})
                 assert set(data["locations"]) == {ep["lines"][first]["where"]}
+                assert data["mood"] == ep["chapters"][ep["lines"][first]["chapter"] - 1]["mood"]  # its chapter's music
     with made_episode() as (job, folder, started):  # no moment fits: said, for the episode's log
         pipeline.gemini = lambda prompt, json_mode=False, images=(): picked((3, 5))
         try:

@@ -1429,6 +1429,8 @@ def test_episode_short_page():
         assert 'value="Mothman Legend: who is behind you? #shorts #viralshorts #mothman"' in page
         assert f'src="/files/{job.name}/video.mp4"' in page and "rework_skit" not in page
         assert f'src="/files/{job.name}/thumbnail.jpg' in call("GET", "/")[1].decode()  # its card
+        call("POST", f"/job/{job.name}/rework_skit", {})  # nor by its route
+        assert not [s for s in started if s[0] == runner.rework_skit], started
 
 
 def test_pinned_comment_to_copy():
