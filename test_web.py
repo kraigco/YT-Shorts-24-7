@@ -552,7 +552,7 @@ def test_title_and_caption():
         set_status(job, "rendered")
         (job / "scenes.json").write_text(json.dumps({**GOOD, "title": '<b>"T"</b>', "caption": "Cap line"}))
         text = call("GET", f"/job/{job.name}")[1].decode()
-        assert 'id="title" type="text" name="title" required maxlength="100" value="&lt;b&gt;&quot;T&quot;&lt;/b&gt; #shorts #a"' in text
+        assert 'id="title" type="text" name="title" required maxlength="100" value="&lt;b&gt;&quot;T&quot;&lt;/b&gt; #shorts #viralshorts #a"' in text
         assert ">Cap line\n\n#a\n\n" in text and "<b>" not in text.split('id="title"')[1][:80]
         assert "10 characters" in text and "No name, number or date" in text  # the title checks
 
@@ -860,7 +860,7 @@ def test_downloads():
         assert f'filename="{job.name}.zip"' in resp.getheader("Content-Disposition")
         z = zipfile.ZipFile(io.BytesIO(data))
         assert sorted(z.namelist()) == ["post.txt", "scenes/01.png", "script.txt", "video.mp4"]
-        assert z.read("video.mp4") == b"video" and z.read("post.txt").decode().startswith("Flannan Isles: gone #shorts #a\n\nCap.")
+        assert z.read("video.mp4") == b"video" and z.read("post.txt").decode().startswith("Flannan Isles: gone #shorts #viralshorts #a\n\nCap.")
         clip = new_job("Podcast")
         set_status(clip, "clips_ready")
         (clip / "layout.txt").write_text("fit", encoding="utf-8")
@@ -939,10 +939,10 @@ def test_review_and_revise_at_the_end():
             "New title", "New words.\n\n#one #two_three\n\nVoice: x", ["one", "two_three"])
         assert pipeline.caption(job) == "New words.\n\n#one #two_three\n\nVoice: x\nFormat: 3 facts"
         assert (Path(os.environ["KIT_DIR"]) / job.name / "post.txt").read_text(encoding="utf-8").startswith(
-            "New title #shorts #one #two_three")  # the phone copy follows the edit
+            "New title #shorts #viralshorts #one #two_three")  # the phone copy follows the edit
         # The title box shows the title to post, hashtags added; saving keeps the title itself, hashtags off its end
-        assert 'value="New title #shorts #one #two_three"' in call("GET", f"/job/{job.name}")[1].decode()
-        call("POST", f"/job/{job.name}/save_post", {"title": "New title #shorts #one #two_three",
+        assert 'value="New title #shorts #viralshorts #one #two_three"' in call("GET", f"/job/{job.name}")[1].decode()
+        call("POST", f"/job/{job.name}/save_post", {"title": "New title #shorts #viralshorts #one #two_three",
                                                     "description": scenes()["description"]})
         assert scenes()["title"] == "New title"
         call("POST", f"/job/{job.name}/save_post", {"title": "  ", "description": ""})
