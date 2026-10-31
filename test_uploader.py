@@ -69,6 +69,24 @@ def test_skit_upload_uses_skit_token_and_comedy():
     assert url == "https://youtube.com/shorts/vid1" == (job / "youtube.txt").read_text(encoding="utf-8")
 
 
+def test_episode_short_upload_uses_skit_json():
+    # A Lantern Short cut from an episode: Lantern's token and category, its post from skit.json.
+    job = Path(tempfile.mkdtemp())  # no channel.txt: Lantern's
+    (job / "from_episode.json").write_text('{"season": "survive-the-mothman", "n": 3, "episode_job": "ep"}')
+    (job / "skit.json").write_text(json.dumps({"title": "Mothman Legend: who is behind you?", "description": "Run.",
+                                               "tags": ["LanternTales", "mothman"], "lines": []}), encoding="utf-8")
+    tokens, yt, restore = stub_youtube()
+    try:
+        uploader.upload(job)
+    finally:
+        restore()
+    assert tokens == [pipeline.ROOT / "youtube_token.json"]
+    (part, body, media), = yt.inserted
+    assert body["snippet"] == {"title": "Mothman Legend: who is behind you? #shorts #viralshorts #mothman",
+                               "description": "Mothman Legend: who is behind you?\n\nRun.\n\n#LanternTales #mothman",
+                               "tags": ["LanternTales", "mothman"], "categoryId": "24"}  # Entertainment
+
+
 def test_lantern_upload_unchanged():
     job = Path(tempfile.mkdtemp())  # no channel.txt: a Lantern job, as every job before the switch
     (job / "scenes.json").write_text(json.dumps({"title": " Mothman: the bridge omen ", "hashtags": ["#mothman", "wv "],

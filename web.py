@@ -621,7 +621,8 @@ def stages(job: Path) -> tuple[str, ...]:
 
 
 def is_skit(job: Path) -> bool:
-    return channels.job_channel(job).kind == "skit"
+    """Roommate Wars' jobs, and a Short cut from an episode on either channel: made from skit.json."""
+    return channels.job_channel(job).kind == "skit" or (job / "from_episode.json").exists()
 
 
 def kind_label(job: Path) -> str:
@@ -1535,8 +1536,9 @@ def job_page(job: Path) -> str:
             if is_skit(job):  # Roommate Wars: runner makes it unattended from the topic; you watch, rework and post
                 if (job / "skit.json").exists():
                     data = skit.load(job)
+                    redo = status == "rendered" and not (job / "from_episode.json").exists()  # not an episode's lines
                     work += [skit_post_panel(job, data) if (job / "video.mp4").exists() else "",
-                             skit_panels(job, data, rework=status == "rendered")]
+                             skit_panels(job, data, rework=redo)]
                 if status == "rendered":
                     actions[:0] = [button(job, "posted", "Mark posted", "go")]
                     upload_offer(job, actions, work)

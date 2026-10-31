@@ -177,6 +177,9 @@ def advance(job: Path) -> None:
         note(job, "")
         if (job / "episode.json").exists():  # a long-form episode, on either channel
             return _advance_episode(job, say)
+        if (job / "from_episode.json").exists():  # a Short cut from an episode (episode_shorts.py): the season's cast
+            import series
+            return _advance_skit(job, say, series.cast(channels.job_channel(job).key))
         if channels.job_channel(job).kind == "skit":  # Roommate Wars: its own steps, no story-format pick
             return _advance_skit(job, say)
         while True:
@@ -307,7 +310,8 @@ def _voiced(job: Path, data: dict, cast: dict, say) -> list[Path]:
 def _advance_skit(job: Path, say, cast: dict | None = None) -> None:
     """A Roommate Wars skit (skit.py, skit_video.py): Gemini writes it; in one turn on the graphics card the
     backgrounds are drawn, then the voices made; then the Short and its thumbnail. Each step's work is kept, so a
-    retry resumes where it stopped. cast: who plays it, Roommate Wars' cast.json when None."""
+    retry resumes where it stopped. cast: who plays it, Roommate Wars' cast.json when None. A Short cut from an episode
+    (episode_shorts.py) comes in at script_ok with its skit.json, voices and pictures already there."""
     import skit
     import skit_video
     cast = cast or _skit_cast()

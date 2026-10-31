@@ -52,10 +52,10 @@ def upload(job: Path, on_step=None) -> str:
         return saved.read_text(encoding="utf-8").strip()
     ch = channels.job_channel(job)
     youtube = _youtube(ch)
-    if ch.kind == "skit":
-        import skit  # not at the top: it loads the drawing libraries, which a Lantern upload never needs
+    if ch.kind == "skit" or (job / "from_episode.json").exists():  # a skit, or a Short cut from an episode
+        import skit  # not at the top: it loads the drawing libraries, which a Lantern story's upload never needs
         data = skit.load(job)
-        tags, category = data.get("tags", []), COMEDY
+        tags, category = data.get("tags", []), COMEDY if ch.kind == "skit" else CATEGORY
     else:
         data = p._scenes(job)
         tags, category = data["hashtags"] + data.get("searched", []), CATEGORY  # + what people type in YouTube search

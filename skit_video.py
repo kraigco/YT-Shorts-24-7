@@ -628,7 +628,7 @@ def render_skit(job: Path, skit: dict, cast: dict, wavs: list[Path], say=None,
             _encode(job, skit, cast, wavs, times, images, prop_images, say, plain, captions=False)
             say("Adding the motion graphics…")
             sting = times[reveal][1] if reveal is not None else None  # _mix's sting, at the reveal line's end
-            motion.project(folder, skit_motion.page(skit, cast, wavs, times, sting), plain)
+            motion.project(folder, skit_motion.page(skit, cast, wavs, times, sting, skit.get("episode_label", "")), plain)
             motion.render(folder, video, FPS, cancelled)
             return video
         except pipeline.Cancelled:

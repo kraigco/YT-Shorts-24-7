@@ -1639,10 +1639,11 @@ def titled(title: str, tags: list[str], brand: str = "") -> str:
 
 
 def posted_title(job: Path) -> str:
-    """The job's title with its hashtags (titled), for either channel: what gets uploaded and copied."""
+    """The job's title with its hashtags (titled), for either channel: what gets uploaded and copied. A Short cut from
+    an episode (from_episode.json) is a skit's on either channel."""
     from channels import job_channel  # not at the top: channels imports this module
     ch = job_channel(job)
-    if ch.kind == "skit":
+    if ch.kind == "skit" or (job / "from_episode.json").exists():
         import skit
         data = skit.load(job)
         return titled(data["title"], data.get("tags", []), ch.name)
@@ -1853,9 +1854,9 @@ def caption(job: Path) -> str:
     """The post's whole description: text, hashtags and credits, in one block to paste. One typed on the video page
     is used exactly as typed. Jobs from before captions existed use the title. The last line is always
     "Format: <label>", so analytics can read each Short's format back from YouTube's public feed. A Roommate Wars skit
-    gets its own caption, with no format line."""
+    and a Short cut from an episode get the skit's caption, with no format line."""
     from channels import job_channel  # not at the top: channels imports this module
-    if job_channel(job).kind == "skit":
+    if job_channel(job).kind == "skit" or (job / "from_episode.json").exists():
         import skit
         return skit.caption(job)
     data = _scenes(job)

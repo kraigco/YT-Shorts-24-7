@@ -1406,6 +1406,31 @@ def test_skit_page_shows_lines_and_checks():
         assert started[-1] == (runner.rework_skit, job) and len(started) == 2
 
 
+def test_episode_short_page():
+    # A Lantern Short cut from an episode has skit.json, not scenes.json: its page and card are a skit's, with no
+    # Rework script (its lines are the episode's).
+    say = lambda text, **kw: {"who": "You", "say": text, "face": "scared", "do": "none", "sfx": "", "where": "TNT area",
+                              "show": "", "reveal": False, "chapter": 1, "narrated": True, **kw}
+    data = {"title": "Mothman Legend: who is behind you?", "description": "Run.", "tags": ["LanternTales", "mothman"],
+            "thumb": "Behind You", "locations": {"TNT area": "bunkers"}, "props": {},
+            "lines": [say("A shape stands behind you.", do="jump"), say("You do not turn around.")],
+            "episode_label": "Full episode: Survive the Mothman Ep. 3"}
+    with dashboard() as (call, started, port):
+        job = new_job("Survive the Mothman Ep. 3: A shape stands behind you.")
+        (job / "from_episode.json").write_text('{"season": "survive-the-mothman", "n": 3, "episode_job": "ep"}')
+        (job / "skit.json").write_text(json.dumps(data), encoding="utf-8")
+        set_status(job, "script_ok")
+        assert "Can't show this step" not in call("GET", f"/job/{job.name}")[1].decode()
+        (job / "video.mp4").write_bytes(b"v")
+        (job / "thumbnail.jpg").write_bytes(b"jpg")
+        set_status(job, "rendered")
+        page = call("GET", f"/job/{job.name}")[1].decode()
+        assert "Can't show this step" not in page and "<b>You:</b> A shape stands behind you." in page
+        assert 'value="Mothman Legend: who is behind you? #shorts #viralshorts #mothman"' in page
+        assert f'src="/files/{job.name}/video.mp4"' in page and "rework_skit" not in page
+        assert f'src="/files/{job.name}/thumbnail.jpg' in call("GET", "/")[1].decode()  # its card
+
+
 def test_pinned_comment_to_copy():
     scene = pipeline.ROOT / "channels" / "skits" / "test_scene.json"
     with dashboard() as (call, started, port), skits_folder():

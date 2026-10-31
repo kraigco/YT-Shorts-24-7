@@ -27,6 +27,21 @@ def test_page():
     assert 'id="sting"' not in sm.page(skit, CAST, wavs, times, None)
 
 
+def test_end_label():
+    # A Short cut from an episode closes on a 2 s card pointing to the full episode; other Shorts have none.
+    d = Path(tempfile.mkdtemp())
+    skit = {"lines": [line("Ben", "Why is the fridge screaming?", "shocked"), line("Jake", "Not me.", "smug")]}
+    wavs = [wav(d / f"{n}.wav", (2.0, 0.4)) for n in range(2)]
+    times = sv.spans([sv.line_seconds(w) for w in wavs])
+    total = times[-1][1]
+    html = sm.page(skit, CAST, wavs, times, None, end_label="Full episode: Survive the <Mothman> Ep. 3")
+    assert f'id="end" class="clip cap" data-start="{total - 2:.3f}" data-duration="2.000"' in html  # the last 2 s
+    assert ">Full episode: Survive the &lt;Mothman&gt; Ep. 3<" in html
+    assert json.loads(re.search(r"const D = (\{.*\});", html).group(1))["end"] == round(total - 2, 3)
+    plain = sm.page(skit, CAST, wavs, times, None)
+    assert 'id="end"' not in plain and json.loads(re.search(r"const D = (\{.*\});", plain).group(1))["end"] is None
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:

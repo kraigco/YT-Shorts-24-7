@@ -387,6 +387,9 @@ def test_motion_graphics_or_plain_captions():
         raise AssertionError("Cancel was swallowed")
     except pipeline.Cancelled:
         assert not list((d / "cancelled").iterdir())
+    skit["episode_label"] = "Full episode: Survive the Mothman Ep. 3"  # a Short cut from an episode closes on it
+    _, calls, _ = render("episode")
+    assert '<div id="end-card">Full episode: Survive the Mothman Ep. 3</div>' in calls[0][0]
 
 
 def test_render_small_skit():

@@ -2101,6 +2101,17 @@ def test_posted_title_has_hashtags():
     assert posted_title(job) == "Mothman #shorts #viralshorts #cryptid" and post_title(job) == "Mothman"
 
 
+def test_episode_short_post_text():
+    # A Lantern Short cut from an episode is a skit-format job: its title and description come from skit.json.
+    import tempfile
+    job = Path(tempfile.mkdtemp())  # no channel.txt: Lantern's
+    (job / "from_episode.json").write_text('{"season": "survive-the-mothman", "n": 3, "episode_job": "ep"}')
+    (job / "skit.json").write_text(json.dumps({"title": "Mothman Legend: who is behind you?", "description": "Run.",
+                                               "tags": ["LanternTales", "mothman", "cryptid"], "lines": []}))
+    assert posted_title(job) == "Mothman Legend: who is behind you? #shorts #viralshorts #mothman #cryptid"
+    assert caption(job) == "Mothman Legend: who is behind you?\n\nRun.\n\n#LanternTales #mothman #cryptid"
+
+
 def test_suggest_topics_sees_viewer_comments():
     # Comments on rival Shorts in the niche: Gemini reads them for ideas, keeping only the ones that fit the niche.
     import pipeline
