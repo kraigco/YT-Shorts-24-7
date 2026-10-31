@@ -650,6 +650,28 @@ def test_password_login():
         web.LOGIN_DELAY = delay
 
 
+def test_login_flood_waits_only_for_its_own_address():
+    # A stranger's wrong guesses through the Funnel wait their turn; the owner, from another address, doesn't queue.
+    delay, web.LOGIN_DELAY = web.LOGIN_DELAY, 0.6
+    try:
+        with env(DASHBOARD_PASSWORD="correct horse battery", PUBLIC_HOST=None), dashboard() as (call, started, port):
+            flood = [threading.Thread(target=call, args=("POST", "/login", {"password": "wrong"}),
+                                      kwargs={"X_Forwarded_For": "203.0.113.9"}) for _ in range(3)]
+            for t in flood:
+                t.start()
+            time.sleep(0.1)
+            t0 = time.time()
+            resp, _ = call("POST", "/login", {"password": "correct horse battery"}, X_Forwarded_For="198.51.100.7")
+            assert resp.status == 303 and time.time() - t0 < 0.5  # not behind the flood's 3 x 0.6 s
+            for t in flood:
+                t.join()
+            t0 = time.time()
+            assert call("POST", "/login", {"password": "wrong"}, X_Forwarded_For="198.51.100.7")[0].status == 401
+            assert time.time() - t0 >= 0.6  # a wrong guess still costs its own address the delay
+    finally:
+        web.LOGIN_DELAY = delay
+
+
 def test_change_password():
     d = Path(tempfile.mkdtemp())
     (d / ".env").write_text("A=1\nDASHBOARD_PASSWORD=old password 12\nB=2\n", encoding="utf-8")

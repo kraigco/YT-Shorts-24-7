@@ -65,9 +65,9 @@ CSP = ("default-src 'self'; style-src 'unsafe-inline'; "
        f"script-src 'sha256-{base64.b64encode(hashlib.sha256(COPY_JS.encode()).digest()).decode()}'; "
        "frame-ancestors 'none'")
 SESSION_SECONDS = 30 * 24 * 3600
-LOGIN_DELAY = 1.0  # seconds each wrong password costs, one guess at a time for everyone
+LOGIN_DELAY = 1.0  # seconds each wrong password costs, one guess at a time per visitor
 _KEY = secrets.token_bytes(32)  # signs session cookies; a restart or a new password signs every device out
-_login_lock = threading.Lock()
+_login_locks: dict[str, threading.Lock] = {}  # one per visitor address, so a flood from one can't queue the others
 ENV_FILE = p.ROOT / ".env"
 _request = threading.local()  # the request's channel; ThreadingHTTPServer runs each request in its own thread
 YEAR = 365 * 24 * 3600
@@ -135,9 +135,10 @@ def signed_in(cookies: str) -> bool:
     return expiry > time.time() and hmac.compare_digest(value, session(expiry))
 
 
-def password_ok(given: str) -> bool:
-    # ponytail: one guess a second for the whole internet; a 12+ character password outlasts that for good
-    with _login_lock:
+def password_ok(given: str, client: str = "") -> bool:
+    # ponytail: one guess a second per address and the map never shrinks; many addresses guess faster, but a 12+
+    # character password still outlasts that for good. A global cap would let one flood lock the owner out again.
+    with _login_locks.setdefault(client, threading.Lock()):
         ok = hmac.compare_digest(given.encode(), os.environ.get("DASHBOARD_PASSWORD", "").encode())
         if not ok:
             time.sleep(LOGIN_DELAY)
@@ -1685,8 +1686,15 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 30  # seconds a socket read or write may stall: a visitor who opens connections and goes quiet frees them
+
     def log_message(self, *args) -> None:  # page refreshes would flood the console
         pass
+
+    def client(self) -> str:
+        """The visitor's address: Tailscale's proxy sets X-Forwarded-For to it (last entry, in case it ever appends);
+        straight to this PC, the socket's."""
+        return self.headers.get("X-Forwarded-For", "").split(",")[-1].strip() or self.client_address[0]
 
     def do_GET(self) -> None:
         self.dispatch(self.get)
@@ -1761,7 +1769,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["login"]:
             if not os.environ.get("DASHBOARD_PASSWORD"):
                 return self.redirect("/")
-            if not password_ok(self.form.get("password", "")):
+            if not password_ok(self.form.get("password", ""), self.client()):
                 return self.send_html(login_page("Wrong password."), 401)
             self.redirect("/", self.cookie(session(int(time.time()) + SESSION_SECONDS), SESSION_SECONDS))
         elif parts == ["logout"]:
@@ -1770,7 +1778,7 @@ class Handler(BaseHTTPRequestHandler):
             if not os.environ.get("DASHBOARD_PASSWORD"):
                 return self.redirect("/")
             new = self.form.get("new", "")
-            if not password_ok(self.form.get("current", "")):
+            if not password_ok(self.form.get("current", ""), self.client()):
                 return self.send_html(settings_page("Current password is wrong."), 403)
             problem = ("The new password needs 12 or more characters." if len(new) < 12 else
                        "The two new passwords do not match." if new != self.form.get("again") else
@@ -1898,7 +1906,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
-        self.wfile.write(data)
+        for i in range(0, len(data), CHUNK):  # in chunks: timeout caps each write, and a phone may be slow
+            self.wfile.write(data[i:i + CHUNK])
 
     def redirect(self, location: str, cookie: str = "") -> None:
         self.send_response(303)
