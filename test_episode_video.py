@@ -137,7 +137,7 @@ def test_cancel_kills_the_child():
         (folder / "index.html").write_text(html, encoding="utf-8")
         return folder
 
-    def cancel(folder, out, fps=30, cancelled=None):
+    def cancel(folder, out, fps=30, cancelled=None, timeout=None):
         raise pipeline.Cancelled("cancelled")
     calls.clear()
     with stubbed(**{"pipeline.run_cmd": plain, "series.season_of": lambda j: (folder, SEASON),
@@ -152,13 +152,14 @@ def test_cancel_kills_the_child():
     # the motion graphics work: the page of Ep. 3 of 8 over the plain picture
     pages = []
 
-    def render(folder, out, fps=30, cancelled=None):
-        pages.append(((folder / "index.html").read_text(encoding="utf-8"), fps))
+    def render(folder, out, fps=30, cancelled=None, timeout=None):
+        pages.append(((folder / "index.html").read_text(encoding="utf-8"), fps, timeout))
         out.write_bytes(b"video")
     with stubbed(**{"pipeline.run_cmd": plain, "series.season_of": lambda j: (folder, SEASON),
                     "motion.ready": lambda: True, "motion.project": project, "motion.render": render}):
         assert ev.render_episode(job, ep, "lantern", wavs, images, {}, said.append, None) == job / "video.mp4"
-    (html, fps), = pages
+    (html, fps, timeout), = pages  # HyperFrames draws ~6x real time: an episode gets far past the Shorts' 15 min
+    assert timeout == max(motion.TIMEOUT, ev.SLOWEST * ev.timings(wavs, ep)[-1][1])
     assert fps == 24 and 'aria-label="SURVIVE THE MOTHMAN · EP. 3 · DAY 9"' in html and "Next: Ep. 4" in html
     assert sorted(p.name for p in job.iterdir()) == ["episode.json", "lines", "video.mp4"]
 
@@ -173,7 +174,7 @@ def test_cancel_kills_the_child():
         (kw["cwd"] / args[-1]).write_bytes(b"burned")
         return subprocess.CompletedProcess(args, 0, "", "")
 
-    def fail(folder, out, fps=30, cancelled=None):
+    def fail(folder, out, fps=30, cancelled=None, timeout=None):
         raise RuntimeError("HyperFrames failed: no Chrome")
     said.clear()
     with stubbed(**{"pipeline.run_cmd": run_cmd, "series.season_of": lambda j: (folder, SEASON),

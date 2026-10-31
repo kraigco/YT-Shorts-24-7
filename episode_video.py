@@ -34,6 +34,7 @@ Does it show that subject{empty}, with no text, letters or numbers anywhere in i
 Return only JSON: {{"ok": true}} when it does, {{"ok": false}} when it doesn't."""
 AROUND = {"shorts": ("tense", "mystery"), "skit": ("comedy", "comedy")}  # the cold open's and the closing's music
 MIN_MARK = 10  # s: YouTube's shortest chapter
+SLOWEST = 12  # x real time HyperFrames may take on an episode (~6 measured, beside the dashboard's renders)
 # The fallback subtitles: the Shorts' caption style on a 1920x1080 frame, in episode_motion's band under the feet,
 # wrapped at the frame's margins.
 SUBS_HEAD = p.CAPTIONS_HEAD.replace("PlayResX: 1080\nPlayResY: 1920", "PlayResX: 1920\nPlayResY: 1080")
@@ -177,7 +178,7 @@ def render_episode(job: Path, ep: dict, key: str, wavs: list[Path], images: dict
                 say("Adding the motion graphics…")
                 motion.project(folder, em.page(ep, times, kind, season["title"], n, season["episodes_planned"],
                                                cast=cast, wavs=wavs), plain)
-                motion.render(folder, video, sv.FPS, cancelled)
+                motion.render(folder, video, sv.FPS, cancelled, timeout=max(motion.TIMEOUT, SLOWEST * times[-1][1]))
                 return video
             except p.Cancelled:
                 raise
