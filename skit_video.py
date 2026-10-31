@@ -543,10 +543,12 @@ def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[s
         yield bytes(s.get_data())
 
 
-def _music(seconds: float, seed: str, k: int = 0) -> np.ndarray:
-    """A comedy track from the bgm folder, the seed's (k: the k-th after it), looped to the length; silence when there
-    is none."""
-    tracks = sorted(pipeline.bgm_folder().glob("comedy_*.mp3"))
+def _music(seconds: float, seed: str, k: int = 0, mood: str = "comedy") -> np.ndarray:
+    """A track of the mood from the bgm folder (comedy's when it has none, as for a mood it doesn't know), the seed's
+    (k: the k-th after it), looped to the length; silence when there is none. An episode's mood is Gemini's: only a
+    plain word picks."""
+    folder = pipeline.bgm_folder()
+    tracks = (sorted(folder.glob(f"{mood}_*.mp3")) if mood.isalpha() else []) or sorted(folder.glob("comedy_*.mp3"))
     n = int(seconds * RATE)
     if not tracks:
         return np.zeros(n, np.float32)
@@ -560,15 +562,17 @@ def _music(seconds: float, seed: str, k: int = 0) -> np.ndarray:
 CROSSFADE = 1.0  # s: at an episode's chapter the next track fades in as the last one fades out
 
 
-def _bed(total: float, seed: str, chapters: list[float]) -> np.ndarray:
-    """The music, total s long: one track; given chapter start times, the next track at each, crossfaded."""
-    starts = sorted({0.0, *(c for c in chapters if 0 < c < total)})
-    if len(starts) == 1:
+def _bed(total: float, seed: str, chapters: list[float], moods: list[str]) -> np.ndarray:
+    """The music, total s long: one comedy track; given chapter start times, a different track at each, of that
+    chapter's mood (moods, in step with them; comedy where there is none), crossfaded into the next."""
+    marks = {max(c, 0.0): m for c, m in sorted(zip(chapters, moods + ["comedy"] * len(chapters))) if c < total}
+    if not marks:
         return _music(total, seed)
+    starts = [0.0, *list(marks)[1:]]  # the first chapter's music from the start
     out = np.zeros(int(total * RATE), np.float32)
-    for k, (a, b) in enumerate(zip(starts, starts[1:] + [total])):
+    for k, (a, b, mood) in enumerate(zip(starts, starts[1:] + [total], marks.values())):
         i = int(a * RATE)
-        x = _music(min(b + CROSSFADE, total) - a, seed, k)[:len(out) - i]
+        x = _music(min(b + CROSSFADE, total) - a, seed, k, mood)[:len(out) - i]
         ramp = np.linspace(0, 1, min(int(CROSSFADE * RATE), len(x)), dtype=np.float32)
         if k:
             x[:len(ramp)] *= ramp
@@ -579,12 +583,13 @@ def _bed(total: float, seed: str, chapters: list[float]) -> np.ndarray:
 
 
 def _mix(skit: dict, wavs: list[Path], times: list[tuple[float, float]], seed: str,
-         chapters: list[float] | None = None) -> np.ndarray:
+         chapters: list[float] | None = None, moods: list[str] | None = None) -> np.ndarray:
     """Voices at their lines' starts, each line's sound effect (line 1 always has one; a fall's bonk or crash as he
-    lands), a sting on the reveal's freeze, and the music under it all (an episode's changing track at each of its
-    chapters' start times), hard-cut at the end so the Short loops back to the opening."""
+    lands), a sting on the reveal's freeze, and the music under it all, hard-cut at the end so the Short loops back to
+    the opening. An episode's music changes track at each of its chapters' start times, to that chapter's mood (moods,
+    in step with chapters; comedy without)."""
     total = times[-1][1]
-    out = BGM_VOLUME * _bed(total, seed, chapters or [])
+    out = BGM_VOLUME * _bed(total, seed, chapters or [], moods or [])
 
     def put(x: np.ndarray, at: float) -> None:
         i = int(at * RATE)
@@ -638,10 +643,11 @@ def render_skit(job: Path, skit: dict, cast: dict, wavs: list[Path], say=None,
 
 def _encode(job: Path, skit: dict, cast: dict, wavs: list[Path], times: list[tuple[float, float]],
             images: dict[str, Path], prop_images: dict[str, Path], say, video: Path, captions: bool = True,
-            chapters: list[float] | None = None) -> Path:
-    """video: the skit's frames (with or without captions) over its mix (chapters: an episode's), leveled."""
+            chapters: list[float] | None = None, moods: list[str] | None = None) -> Path:
+    """video: the skit's frames (with or without captions) over its mix (chapters and their moods: an episode's),
+    leveled."""
     mix, raw = job / "mix.wav", job / "raw.mp4"
-    scipy.io.wavfile.write(mix, RATE, (_mix(skit, wavs, times, job.name, chapters) * 32767).astype(np.int16))
+    scipy.io.wavfile.write(mix, RATE, (_mix(skit, wavs, times, job.name, chapters, moods) * 32767).astype(np.int16))
     say("Drawing the frames…")
     ff = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr0", "-s", f"{W}x{H}",
                            "-r", str(FPS), "-i", "-", "-i", str(mix), "-c:v", "libx264", "-preset", "veryfast",
@@ -701,13 +707,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, help="the folder for video.mp4 and thumbnail.jpg")
     ap.add_argument("--plain", type=Path, help="an episode job: its plain.json drawn into plain.mp4 with no captions")
     args = ap.parse_args(argv)
-    if args.plain:  # episode_video.py's, in a landscape child: {cast, skit, wavs, times, images, props, chapters}
+    if args.plain:  # episode_video.py's, in a landscape child: {cast, skit, wavs, times, images, props, chapters,
+        # moods}, moods one per chapter (comedy without)
         import series
         job = args.plain
         ep = json.loads((job / "plain.json").read_text(encoding="utf-8"))
         files = lambda names: {k: job / v for k, v in names.items()}  # paths absolute or in the job
         print(_encode(job, ep["skit"], series.cast(ep["cast"]), [job / w for w in ep["wavs"]], ep["times"],
-                      files(ep["images"]), files(ep["props"]), print, job / "plain.mp4", False, ep["chapters"]))
+                      files(ep["images"]), files(ep["props"]), print, job / "plain.mp4", False, ep["chapters"],
+                      ep.get("moods")))
         return 0
     if not (args.scene and args.out):
         ap.error("--scene and --out are required, or --plain")

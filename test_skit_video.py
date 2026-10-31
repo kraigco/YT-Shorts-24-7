@@ -640,36 +640,68 @@ def test_narrated_mouth_shut():
 
 
 def test_music_per_chapter():
-    # an episode's music changes track at each chapter (the next track each time), crossfaded over a second; a Short
-    # keeps one track
+    # an episode's music changes track at each chapter (the next track each time), to the chapter's mood, crossfaded
+    # over a second; without moods every chapter's is comedy; a Short keeps one comedy track
     d = Path(tempfile.mkdtemp())
     skit = {"lines": [line("Ben", "a"), line("Jake", "b")]}
     wavs = [wav(d / f"{n}.wav", (1.0, 0.0)) for n in range(2)]
     times, calls = [(0.0, 4.9), (5.1, 10.0)], []
 
-    def music(seconds, seed, k=0):  # track k plays at level k + 1
-        calls.append((seconds, seed, k))
+    def music(seconds, seed, k=0, mood="comedy"):  # track k plays at level k + 1
+        calls.append((round(seconds, 3), seed, k, mood))
         return np.full(int(seconds * sv.RATE), k + 1, np.float32)
 
     orig = sv._music, sv.sfx.sound
     try:
         sv._music, sv.sfx.sound = music, lambda name: np.zeros(0, np.float32)
-        out = sv._mix(skit, wavs, times, "ep", chapters=[0, 5])
-        assert [(round(s, 3), seed, k) for s, seed, k in calls] == [(6.0, "ep", 0), (5.0, "ep", 1)], calls
+        out = sv._mix(skit, wavs, times, "ep", chapters=[0, 5], moods=["eerie", "tense"])
+        assert calls == [(6.0, "ep", 0, "eerie"), (5.0, "ep", 1, "tense")], calls
         at = lambda s: out[int(s * sv.RATE)] / sv.BGM_VOLUME
         assert abs(at(2) - 1) < 1e-3 and abs(at(5.5) - 1.5) < 1e-2 and abs(at(8) - 2) < 1e-3, (at(2), at(5.5), at(8))
         calls.clear()
+        sv._mix(skit, wavs, times, "ep", chapters=[0, 5])
+        assert calls == [(6.0, "ep", 0, "comedy"), (5.0, "ep", 1, "comedy")], calls
+        calls.clear()
         sv._mix(skit, wavs, times, "ep")
-        assert calls == [(10.0, "ep", 0)], calls  # as today
+        assert calls == [(10.0, "ep", 0, "comedy")], calls  # as today
     finally:
         sv._music, sv.sfx.sound = orig
 
 
-def landscape(*args: str) -> str:
+def tone_mp3(path: Path, hz: int) -> Path:
+    """2 s of a hz tone as an mp3; 0 Hz is silence."""
+    src = f"sine=frequency={hz}" if hz else "anullsrc=r=44100:cl=mono"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", src, "-t", "2", "-ac", "1", str(path)],
+                   check=True)
+    return path
+
+
+def bgm(folder: Path, **moods: int) -> Path:
+    """A bgm folder with one track per mood, <mood>_01.mp3, each a tone of its hz."""
+    folder.mkdir(parents=True)
+    for mood, hz in moods.items():
+        tone_mp3(folder / f"{mood}_01.mp3", hz)
+    return folder
+
+
+def test_music_mood_falls_back_to_comedy():
+    folder, orig = bgm(Path(tempfile.mkdtemp()) / "bgm", comedy=440, eerie=0), pipeline.bgm_folder
+    loud = lambda x: float(np.sqrt(np.mean(x ** 2))) > 0.01  # ffmpeg's tone is at 1/8: RMS 0.084
+    try:
+        pipeline.bgm_folder = lambda: folder
+        assert not loud(sv._music(1.0, "s", mood="eerie"))  # its own track
+        assert loud(sv._music(1.0, "s", mood="haunted")) and loud(sv._music(1.0, "s"))  # none of its own: comedy's
+        assert loud(sv._music(1.0, "s", mood="../bgm/eerie"))  # Gemini's word, never a path: unknown, comedy's
+    finally:
+        pipeline.bgm_folder = orig
+
+
+def landscape(*args: str, **env: str) -> str:
     """The stdout of python args, run in a child with SKIT_PROFILE=landscape, as episode_video.py runs it (this
-    process imported skit_video in portrait, as the dashboard does). VOICE_FILE is set for Lantern's cast."""
+    process imported skit_video in portrait, as the dashboard does). VOICE_FILE is set for Lantern's cast; env adds
+    more."""
     proc = subprocess.run([sys.executable, *args], cwd=HERE, capture_output=True, text=True,
-                          env={**os.environ, "SKIT_PROFILE": "landscape", "VOICE_FILE": "narrator.wav"})
+                          env={**os.environ, "SKIT_PROFILE": "landscape", "VOICE_FILE": "narrator.wav", **env})
     assert proc.returncode == 0, proc.stderr[-3000:]
     return proc.stdout
 
@@ -757,18 +789,26 @@ def test_landscape_figures_fit():
 
 def test_plain_cli():
     # an episode's picture and sound: plain.json drawn by the CLI in a landscape child, 16:9 with no captions over the
-    # mix, as long as its lines
+    # mix, as long as its lines, the music of each chapter's mood
+    home = Path(tempfile.mkdtemp())
+    bgm(home / "storage" / "bgm", comedy=0, eerie=220, tense=440)
     job = Path(tempfile.mkdtemp()) / "an episode"
     job.mkdir()
-    wavs = [wav(job / f"{n:02d}.wav", (1.0, 0.0)) for n in (1, 2)]
+    wavs = [wav(job / f"{n:02d}.wav", (2.0, 0.0)) for n in (1, 2)]
     times = sv.spans([sv.line_seconds(w) for w in wavs])
     lines = [dict(line("You", "Day 9. The calls stopped at midnight.", "scared", where="road"), narrated=True),
              dict(line("You", "So you walk out into the dark.", do="walk_out", where="road"), narrated=True)]
     (job / "plain.json").write_text(json.dumps(
         {"cast": "lantern", "skit": {"lines": lines}, "wavs": [w.name for w in wavs], "times": times, "images": {},
-         "props": {}, "chapters": [0, times[1][0]]}), encoding="utf-8")
-    landscape("skit_video.py", "--plain", str(job))
+         "props": {}, "chapters": [0, times[1][0]], "moods": ["eerie", "tense"]}), encoding="utf-8")
+    landscape("skit_video.py", "--plain", str(job), MPT_HOME=str(home))
     video = job / "plain.mp4"
+    # chapter 2, past its crossfade: the tense track's 440 Hz (eerie's is 220, comedy's silent)
+    sound = np.frombuffer(subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", str(times[1][0] + 1.2), "-t", "0.7",
+                                          "-i", str(video), "-f", "f32le", "-ac", "1", "-ar", "44100", "-"],
+                                         capture_output=True, check=True).stdout, np.float32)
+    hz = np.argmax(np.abs(np.fft.rfft(sound))) * 44100 / len(sound)
+    assert abs(hz - 440) < 5 and np.sqrt(np.mean(sound ** 2)) > 0.01, hz
     streams = json.loads(subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,r_frame_rate,duration", "-of",
          "json", str(video)], capture_output=True, text=True, check=True).stdout)["streams"]
