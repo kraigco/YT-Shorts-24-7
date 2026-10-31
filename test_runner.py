@@ -951,13 +951,15 @@ def test_skit_rework_remakes_the_short():
 
 
 @contextlib.contextmanager
-def episode_stubs(lantern: bool = True, episode=None, rework=None, facts='{"problems": []}', fail_render=None):
+def episode_stubs(lantern: bool = True, episode=None, rework=None, facts='{"problems": []}', fail_render=None,
+                  wavs: bool = False):
     """Episode 3 of a season with 2 made, in temporary seasons and jobs folders. Gemini answers the episode prompt
     with episode (a reply dict; test_episode's good one by default), the rework prompt with rework and the facts
     prompt with facts (an exception is raised; a list answers each call in turn); the pictures, voices, render,
     thumbnail and episode_shorts are stubbed. Yields (key, season folder, calls); Gemini's are ("gemini", part, prompt).
+    wavs: the voices are real wav files, 5 s a line (the 108 lines run 9:16), for what reads their lengths.
     """
-    import sys, types
+    import sys, types, wave
     import episode as episode_mod, episode_video, series, voices
     from test_episode import ARTICLE, lantern_season, reply, skit_season
     key, tmp, calls = ("lantern" if lantern else "skits"), Path(tempfile.mkdtemp()), []
@@ -977,7 +979,11 @@ def episode_stubs(lantern: bool = True, episode=None, rework=None, facts='{"prob
         return answer if isinstance(answer, str) else json.dumps(answer)
     def speak(text, voice, face, out, tone="normal"):
         calls.append(("speak", voice))
-        out.write_bytes(b"wav")
+        if not wavs:
+            return out.write_bytes(b"wav")
+        with wave.open(str(out), "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(100)
+            w.writeframes(b"\0\0" * 500)
     def render(job, ep, key, wavs, images, props, say, cancelled):
         if fail_render:
             raise RuntimeError(fail_render.pop())
@@ -1036,6 +1042,9 @@ def test_episode_runs_to_video():
         assert series.load(folder)["episodes"][-1] == {"n": 3, "job": job.name, "day_range": "Day 12-16",
                                                        "summary": ep["summary"]}
         assert {"episode_script.json", "plain.json"} <= set(runner.REMADE) and not runner.unfinished(job)
+        # its facts verdict, saved for its page, which never asks Gemini itself
+        assert json.loads((job / runner.FACTS).read_text(encoding="utf-8")) == [
+            True, "Facts: what it names matches the article “Mothman”"]
 
 
 def test_new_episode_refuses():
@@ -1173,7 +1182,8 @@ def test_episode_fix_all():
     bad, worse = reply(False), reply(False)
     bad["closing"][0]["say"] = "See you next time."  # no subscribe ask
     worse["cold_open"][0]["face"], worse["closing"][0]["say"] = "neutral", "Bye."
-    with episode_stubs(lantern=False, episode=bad, rework=[worse, reply(False), worse]) as (key, folder, calls):
+    with episode_stubs(lantern=False, episode=bad, rework=[worse, reply(False), worse], wavs=True) as (
+            key, folder, calls):
         job = runner.new_episode(key)
         runner.advance(job)  # its one rework did worse: made with the ending still failing
         assert get_status(job) == "rendered" and "Ending:" in " | ".join(runner.read_log(job, 100))
@@ -1203,6 +1213,10 @@ def test_episode_fix_all():
         assert calls[made:] == [("gemini", "rework", calls[-1][2])]  # Roommate Wars: no facts to check
         assert json.loads((job / "episode_script.json").read_text(encoding="utf-8"))["lines"][-1]["say"] == (
             "See you next time.")
+        (job / "youtube.txt").write_text("https://youtube.com/watch?v=abc", encoding="utf-8")
+        made = len(calls)
+        runner.rework_episode(job)  # on YouTube already: never made again, not even asked
+        assert "on YouTube already" in runner.read_note(job) and calls[made:] == [] and get_status(job) == "rendered"
 
 
 def test_episode_rejected_as_it_is_recorded_leaves_the_story():

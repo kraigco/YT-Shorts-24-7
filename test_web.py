@@ -1543,13 +1543,13 @@ def season_folder(key: str) -> Path:
     return series.seasons_dir(key) / ("survive-the-mothman" if key == "lantern" else "prank-war-the-thermostat")
 
 
-def episode_job(key: str = "lantern", status: str = "rendered", voiced: bool = True) -> Path:
-    """Ep. 3 of the channel's stub season: test_episode's good script, and (voiced) 4 s of voice a line, so the
+def episode_job(key: str = "lantern", status: str = "rendered", voiced: bool = True, n: int = 3) -> Path:
+    """Ep. n (3) of the channel's stub season: test_episode's good script, and (voiced) 4 s of voice a line, so the
     chapters have real times and the episode runs short of 8 minutes (Length fails)."""
     import episode, test_episode as te, wave
     lantern = key == "lantern"
-    job = new_job(f"{'Survive the Mothman' if lantern else 'Prank War: The Thermostat'} Ep. 3", channel=key)
-    (job / "episode.json").write_text(json.dumps({"season": season_folder(key).name, "n": 3}), encoding="utf-8")
+    job = new_job(f"{'Survive the Mothman' if lantern else 'Prank War: The Thermostat'} Ep. {n}", channel=key)
+    (job / "episode.json").write_text(json.dumps({"season": season_folder(key).name, "n": n}), encoding="utf-8")
     ep = episode.parse_episode(te.raw(lantern), "shorts" if lantern else "skit", te.LANTERN if lantern else te.SKITS)
     (job / episode.SCRIPT).write_text(json.dumps(ep), encoding="utf-8")
     if voiced:
@@ -1604,6 +1604,13 @@ def test_series_panel_states():
         (season_folder("skits") / "season.json").write_text("{broken", encoding="utf-8")
         skits = call("GET", "/", Cookie=SKITS)[1].decode()  # a broken season file never takes home down
         assert "Can't read this channel's seasons: Expecting" in skits and 'id="topics"' in skits
+        runner.premises_path("skits").write_text(json.dumps(picks), encoding="utf-8")
+        for path, form in (("/series/propose", {"version": web.fingerprint(json.dumps(picks))}),
+                           ("/series/new", {"version": web.fingerprint(json.dumps(picks)), "pick": "0"})):
+            resp, _ = call("POST", path, form, Cookie=SKITS)  # nor do its routes: they do nothing
+            assert resp.status == 303 and not runner.SEASON_WORK, path
+        resp, body = call("POST", "/series/next", {"version": "x"}, Cookie=SKITS)
+        assert resp.status == 409 and "Expecting" in body.decode() and not started
 
 
 def test_new_season_in_the_background():
@@ -1620,12 +1627,14 @@ def test_new_season_in_the_background():
             resp, _ = call("POST", "/series/propose", {"version": version(home, "series")})  # a double press: one ask
             assert resp.status == 303 and len(started) == 1
             runner.SEASON_WORK.clear()
-            for error in (RuntimeError("Gemini HTTP 500"), json.JSONDecodeError("Expecting value", "", 0)):
+            for error in (RuntimeError("Gemini HTTP 500: b'" + "{\n  \"error\": ..." * 60 + "'"),
+                          json.JSONDecodeError("Expecting value", "", 0)):
                 def fail(key, n=3, error=error):
                     raise error
                 series.propose = fail
                 runner.SEASON_WORK["lantern"] = ""
                 runner.propose_seasons("lantern")  # what the press started, failing: never a 500
+                assert len(runner.SEASON_ERROR["lantern"]) <= 160 and "\n" not in runner.SEASON_ERROR["lantern"]
                 resp, home = call("GET", "/")
                 home = home.decode()
                 assert resp.status == 200 and "Couldn&#x27;t get season ideas" in home and str(error)[:10] in home
@@ -1687,9 +1696,14 @@ def test_series_next_refuses():
         assert started == [(runner.advance, job)]
         assert f"#j-{job.name} {{ view-transition-name: started;" in call("GET", f"/?started={job.name}")[1].decode()
         # a double press, or any press while Ep. 3 is unfinished
-        resp, body = call("POST", "/series/next", {"version": version(home, "series")})
+        runner.SUGGESTING.set()  # Gemini suggesting meanwhile: still no auto-refresh, which would GET /series/next
+        try:
+            resp, body = call("POST", "/series/next", {"version": version(home, "series")})
+        finally:
+            runner.SUGGESTING.clear()
         assert resp.status == 409 and len(runner.jobs()) == 1 and len(started) == 1
         assert "Survive the Mothman Ep. 3 is still being made" in body.decode()
+        assert 'http-equiv="refresh"' not in body.decode()
         set_status(job, "rendered")
         resp, _ = call("POST", "/series/next", {"version": "another season"})  # a page from another season
         assert resp.status == 409 and len(runner.jobs()) == 1
@@ -1715,6 +1729,22 @@ def test_rejected_episode_leaves_the_story():
         call("POST", "/series/next", {"version": version(home, "series")})
         [again] = [j for j in runner.jobs() if j != job]
         assert json.loads((again / "episode.json").read_text(encoding="utf-8"))["n"] == 3
+        # Ep. 3 is made while Ep. 2 waits unposted; rejecting Ep. 2 leaves [1, 3]: the next press makes Ep. 2 again,
+        # never a second Ep. 3 whose record would replace the real one.
+        set_status(again, "rendered")
+        series.record(season_folder("lantern"), 3, again, "Day 12-16", "You follow the lights.")
+        two = episode_job(n=2)
+        series.record(season_folder("lantern"), 2, two, "Day 5-11", "Something follows you home.")
+        call("POST", f"/job/{two.name}/reject", {})
+        assert [e["n"] for e in series.load(season_folder("lantern"))["episodes"]] == [1, 3]
+        home = call("GET", "/")[1]
+        resp, _ = call("POST", "/series/next", {"version": version(home, "series")})
+        [remade] = [j for j in runner.jobs() if j not in (job, again, two)]
+        assert resp.status == 303 and json.loads((remade / "episode.json").read_text(encoding="utf-8"))["n"] == 2
+        set_status(remade, "rendered")  # made, not yet recorded (its record is a moment away): it holds Ep. 2
+        call("POST", "/series/next", {"version": version(home, "series")})
+        [four] = [j for j in runner.jobs() if j not in (job, again, two, remade)]
+        assert json.loads((four / "episode.json").read_text(encoding="utf-8"))["n"] == 4
 
 
 def test_episode_job_page():
@@ -1730,26 +1760,47 @@ def test_episode_job_page():
         token, orig = Path(tempfile.mkdtemp()) / "youtube_token.json", web.p.YOUTUBE_TOKEN
         token.write_text("{}", encoding="utf-8")
         web.p.YOUTUBE_TOKEN = token
+        holds, asked = pipeline.gemini, []  # seasons(): every fact holds
+
+        def refuse(prompt, json_mode=False, images=()):  # a page request never asks Gemini (it can wait 80 s)
+            asked.append(prompt)
+            raise RuntimeError("Gemini unavailable")
         try:
-            resp, page = call("GET", f"/job/{job.name}")
-            page = page.decode()
-            assert resp.status == 200 and "Can't show this step" not in page and "Episode · " in page
-            assert f'src="/files/{job.name}/video.mp4"' in page and f'src="/files/{job.name}/thumbnail.jpg' in page
             ep = json.loads((job / episode.SCRIPT).read_text(encoding="utf-8"))
             wavs = sorted((job / "lines").glob("*.wav"))
+            results = episode.episode_checks(ep, episode.load_season(season_folder("lantern")), 3,
+                                             [e - s for s, e in episode_video.timings(wavs, ep)])
+            assert [ok for ok, _ in results] == [True, True, True, False, True, True, True]  # 7:28: too short
+            pipeline.gemini = refuse
+            resp, page = call("GET", f"/job/{job.name}")
+            page = page.decode()
+            assert resp.status == 200 and "Can't show this step" not in page and "Episode · " in page and not asked
+            assert f'src="/files/{job.name}/video.mp4"' in page and f'src="/files/{job.name}/thumbnail.jpg' in page
             marks = episode_video.chapter_marks(ep, episode_video.timings(wavs, ep))
             assert marks[0] == (0, "Day 12: Night 1") and len(marks) == 5  # the 8 s cold open merges into it
             for t, name in marks:  # the chapters with their times
                 assert f'<span class="t">{int(t) // 60:02d}:{int(t) % 60:02d}</span>{name}</li>' in page, name
             assert '<span class="t">01:35</span>Day 13: Night 2</li>' in page
-            results = episode.episode_checks(ep, episode.load_season(season_folder("lantern")), 3,
-                                             [e - s for s, e in episode_video.timings(wavs, ep)])
-            assert [ok for ok, _ in results] == [True, True, True, False, True, True, True]  # 7:34: too short
-            for ok, msg in results:
+            for ok, msg in results[:-1]:
                 assert web.esc(msg) in page, msg
-            assert "Facts: what it names matches" in page
+            assert "Facts: not checked yet" in page  # no saved verdict yet
             assert f'<li class=fix>{web.esc(results[3][1])}<form method="post" action="/job/{job.name}/rework">' in page
             assert page.count(">Fix all</button>") == 1
+            rework, voice = episode.rework_episode, os.environ.get("VOICE_FILE")
+            fixes = []
+            episode.rework_episode = lambda ep, season, n, cast, kind, failed: fixes.append(failed) or ep
+            pipeline.gemini, os.environ["VOICE_FILE"] = holds, "narrator.wav"
+            try:  # what Fix all starts: judged on the voices' real lengths, as the page shows it
+                runner.rework_episode(job)
+            finally:
+                episode.rework_episode, pipeline.gemini = rework, refuse
+                os.environ.pop("VOICE_FILE") if voice is None else os.environ.__setitem__("VOICE_FILE", voice)
+            assert fixes == [[results[3][1]]] and results[3][1].startswith("Length: 7:28")
+            assert "stays as it was" in runner.read_note(job)  # the same lines are no better, judged alike
+            assert json.loads((job / runner.FACTS).read_text(encoding="utf-8")) == list(results[-1])
+            runner.note(job, "")
+            page = call("GET", f"/job/{job.name}")[1].decode()  # the saved verdict, Gemini still never asked
+            assert "Facts: what it names matches the article “Mothman”" in page and not asked
             assert f'href="/job/{short.name}"' in page and "Shorts from this episode" in page  # its Shorts
             assert f'action="/job/{job.name}/youtube"' in page and "Mark posted" in page  # post it
             assert 'value="Survive the Mothman Ep. 3: Day 12-16 | The lights over the bunkers"' in page
@@ -1794,6 +1845,7 @@ def test_episode_job_page():
             assert started[1:] == [(runner.rework_episode, rw)]
             for path in ("/", "/settings", "/archive", f"/job/{short.name}"):  # every page still renders
                 assert call("GET", path)[0].status == 200, path
+            assert not asked
         finally:
             web.p.YOUTUBE_TOKEN = orig
 

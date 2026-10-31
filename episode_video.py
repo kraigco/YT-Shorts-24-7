@@ -100,6 +100,12 @@ def timings(wavs: list[Path], ep: dict) -> list[tuple[float, float]]:
     return sv.spans([sv.line_seconds(w) for w in wavs])
 
 
+def voice_times(job: Path, ep: dict) -> list[tuple[float, float]] | None:
+    """timings from the episode job's voices (lines/NN.wav); None until every line is voiced."""
+    wavs = [job / "lines" / f"{i:02d}.wav" for i in range(1, len(ep["lines"]) + 1)]
+    return timings(wavs, ep) if all(w.exists() for w in wavs) else None
+
+
 def _starts(ep: dict, times) -> list[float]:
     """Each part's start s: the cold open (0), each chapter, the closing."""
     return [next(times[i][0] for i, ln in enumerate(ep["lines"]) if ln["chapter"] == c)

@@ -533,7 +533,7 @@ video { display: block; width: 100%; max-height: 78vh; border-radius: 6px; backg
 .chapters { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
 .chapters li { display: grid; grid-template-columns: 3.5em minmax(0, 1fr); gap: 12px; align-items: baseline; }
 .chapters .t { font: 500 13px var(--mono); color: var(--muted); }
-.cards.shorts { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); margin-top: 12px; }
+.cards.shorts { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); margin-top: 12px; }
 @media (max-width: 1360px) { .studio { grid-template-columns: minmax(0, 1fr) 300px; } }
 @media (max-width: 1180px) {  /* below this the board needs the rail's width; the rail moves under it */
   .studio { grid-template-columns: minmax(0, 1fr); }
@@ -1231,7 +1231,8 @@ def home(clip_error: str = "", picked: bool = False, started: str = "", series_e
     return page(f'{arrive}<h1 class="sr">Jobs</h1><div class="studio"><div>{channel_strip(ch)}'
                 f'{start_form(ch)}{board}</div>'
                 f'<aside class="rail" aria-label="Plan">{rail}</aside></div>',
-                refresh=3 if runner.SUGGESTING.is_set() or ch.key in runner.SEASON_WORK else 0)
+                # never on a POST's answer (series_error's 409): it would reload as a GET of the POST's address
+                refresh=3 if (runner.SUGGESTING.is_set() or ch.key in runner.SEASON_WORK) and not series_error else 0)
 
 
 def start_form(ch: channels.Channel) -> str:
@@ -1297,6 +1298,14 @@ def niche_panel(ch: channels.Channel) -> str:
             'to this. Empty means the default above.</p>'
             f'<p class="hint">Updated by itself every Monday from your numbers and this week\'s trends{last}. '
             'Your own edit stands until then.</p></section>')
+
+
+def season_on(key: str) -> bool:
+    """A season is being made on the channel, or its seasons can't be read (the panel says why): no new one now."""
+    try:
+        return series.current(key) is not None
+    except (OSError, ValueError, KeyError):
+        return True
 
 
 def series_panel(ch: channels.Channel, error: str = "") -> str:
@@ -1562,16 +1571,21 @@ def episode_panels(job: Path, status: str) -> list[str]:
     if not script.exists():
         return []
     ep = json.loads(script.read_text(encoding="utf-8"))
-    folder, _ = series.season_of(job)
-    wavs = [job / "lines" / f"{i:02d}.wav" for i in range(1, len(ep["lines"]) + 1)]
-    times = episode_video.timings(wavs, ep) if all(w.exists() for w in wavs) else None
+    _, season = series.season_of(job)
+    times = episode_video.voice_times(job, ep)
     out = ([] if not (job / "video.mp4").exists() else [episode_post_panel(job, status)]
            if status in ("rendered", "done") else  # rejected: its video, nothing to post
            [f'<section class="panel solo">{video(job)}{downloads(job)}</section>'])
-    if status == "rendered":  # the review: checked against the voices' real lengths (the facts' verdict is cached)
+    if status == "rendered":  # the review, on the voices' real lengths, as Fix all judges it
         n = json.loads((job / "episode.json").read_text(encoding="utf-8"))["n"]
-        results = episode.episode_checks(ep, episode.load_season(folder), n,
+        # A page never asks Gemini: the facts' verdict is the one advance or Fix all saved (runner.FACTS).
+        results = episode.episode_checks(ep, {**season, "source": ""}, n,
                                          [end - start for start, end in times] if times else None)
+        if season.get("source"):
+            try:
+                results.append(tuple(json.loads((job / runner.FACTS).read_text(encoding="utf-8"))))
+            except (OSError, ValueError):
+                results.append((False, "Facts: not checked yet; Fix all checks them"))
         fix = "" if (job / "youtube.txt").exists() else fix_all(job)  # up already: never made again
         out.append('<section class="panel viral"><h2>Episode check <span class="score">'
                    f'{sum(ok for ok, _ in results)}/{len(results)}</span></h2><p class="hint">The episode\'s rules, '
@@ -2019,14 +2033,14 @@ class Handler(BaseHTTPRequestHandler):
             self.redirect("/")
         elif parts == ["series", "propose"]:  # New season (or Other ideas): Gemini's 3 ideas, in the background
             key = selected().key
-            if self.form.get("version") == fingerprint(read(runner.premises_path(key))) and not series.current(key):
+            if self.form.get("version") == fingerprint(read(runner.premises_path(key))) and not season_on(key):
                 runner.season_work(key, runner.propose_seasons)  # False on a double press: one ask
             self.redirect("/#series")  # a page the panel moved past changes nothing: home shows where it is now
         elif parts == ["series", "new"]:  # a picked idea becomes the season, written in the background
             key, n = selected().key, self.form.get("pick", "")
             picks = runner.premises(key)
             if (self.form.get("version") == fingerprint(read(runner.premises_path(key))) and n.isdecimal()
-                    and int(n) < len(picks) and not series.current(key)):
+                    and int(n) < len(picks) and not season_on(key)):
                 runner.season_work(key, runner.create_season, picks[int(n)], title=picks[int(n)]["title"])
             self.redirect("/#series")
         elif parts == ["series", "next"]:  # Make next episode: one job a press (runner.new_episode's lock)
@@ -2036,7 +2050,8 @@ class Handler(BaseHTTPRequestHandler):
                 if folder and self.form.get("version") != fingerprint(folder.name):
                     raise ValueError("the season changed since this page loaded; here it is now")
                 job = runner.new_episode(key)
-            except ValueError as e:  # the season is finished, or one of its episodes is still being made
+            # the season is finished, one of its episodes is still being made, or a season.json is broken
+            except (OSError, ValueError, KeyError) as e:
                 return self.send_html(home(series_error=f"{str(e)[:1].upper()}{str(e)[1:]}."), 409)
             runner.start(runner.advance, job)
             self.redirect(f"/?started={job.name}")  # home stays: the season flies into Working, as Start now's topic

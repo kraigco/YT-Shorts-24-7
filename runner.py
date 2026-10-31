@@ -373,9 +373,6 @@ def _advance_episode(job: Path, say) -> None:
     ch, script = channels.job_channel(job), job / episode.SCRIPT
     cast = series.cast(ch.key)
 
-    def failing(ep: dict) -> list[str]:
-        return [msg for ok, msg in episode.episode_checks(ep, season, n) if not ok]
-
     def unchecked(failed: list[str]) -> str:  # the note for facts with no verdict; "" when they had one
         return next((why.format(article=folder / "source.txt") for msg in failed
                      for start, why in UNCHECKED.items() if msg.startswith(start)), "")
@@ -389,14 +386,16 @@ def _advance_episode(job: Path, say) -> None:
             say("Writing the episode with Gemini…")
             ep = episode.write_episode(season, n, cast, ch.kind)
             save(ep)  # kept, should the rework fail
-        failed = failing(ep)
+        failed, facts = _checked(ep, season, n)
         if failed and not unchecked(failed) and not ep.get("reworked"):  # one rework, sent only checked failures
             say(f"Reworking the episode with Gemini: {' | '.join(failed)}")
             redo = episode.rework_episode(ep, season, n, cast, ch.kind, failed)
-            if len(again := failing(redo)) < len(failed):
-                ep, failed = redo, again
+            again, redo_facts = _checked(redo, season, n)
+            if len(again) < len(failed):
+                ep, failed, facts = redo, again, redo_facts
             ep = {**ep, "reworked": True}
             save(ep)
+        _save_facts(job, facts)  # the kept version's, for its page
         if why := unchecked(failed):
             note(job, why)  # stays drafted: resume_all and Retry check it again
             return log(job, f"Stopped: {why}")
@@ -434,22 +433,48 @@ def _advance_episode(job: Path, say) -> None:
         _phone_copy(job)
 
 
+FACTS = "facts.json"  # an episode's facts verdict, [passed, message], as advance or Fix all got it: its page shows it
+# and never asks Gemini itself
+
+
+def _checked(ep: dict, season: dict, n: int, seconds: list[float] | None = None) -> tuple[list[str], list | None]:
+    """episode.episode_checks' failing messages for ep, and its facts verdict ([passed, message]; None for a season
+    with no article, Roommate Wars')."""
+    import episode
+    results = episode.episode_checks(ep, season, n, seconds)
+    return [msg for ok, msg in results if not ok], (list(results[-1]) if season.get("source") else None)
+
+
+def _save_facts(job: Path, facts: list | None) -> None:
+    if facts:
+        (job / FACTS).write_text(json.dumps(facts, ensure_ascii=False), encoding="utf-8")
+
+
 def new_episode(key: str) -> Path:
     """The channel's season's next episode as a new drafted job, its episode.json naming the season and n, for
-    advance to make. A ValueError when there is no season being made (every season is finished) or one of its
-    episodes is still being made: each episode is written from the ones before it."""
+    advance to make: the lowest number neither recorded nor held by one of its jobs not rejected, so a rejected
+    earlier episode is made again, never a second copy of a later one. A ValueError when there is no season being
+    made (every season is finished), one of its episodes is still being made (each is written from the ones before
+    it), or every number is made or waiting to be posted."""
     import series
     with _lock:  # two quick presses make one job
         folder = series.current(key)
         if folder is None:
             raise ValueError("no season to continue: start a new one")
-        for j in jobs():
-            if ((j / "episode.json").exists() and channels.job_channel(j).key == key
-                    and json.loads((j / "episode.json").read_text(encoding="utf-8"))["season"] == folder.name
-                    and p.get_status(j) not in ("rendered", "done", "rejected")):
-                raise ValueError(f"{(j / 'topic.txt').read_text(encoding='utf-8')} is still being made")
         season = series.load(folder)
-        n = len(season["episodes"]) + 1
+        taken = {e["n"] for e in season["episodes"]}
+        for j in jobs():
+            mark = json.loads((j / "episode.json").read_text(encoding="utf-8")) if (j / "episode.json").exists() else {}
+            if mark.get("season") != folder.name or channels.job_channel(j).key != key:
+                continue
+            status = p.get_status(j)
+            if status not in ("rendered", "done", "rejected"):
+                raise ValueError(f"{(j / 'topic.txt').read_text(encoding='utf-8')} is still being made")
+            if status != "rejected":
+                taken.add(mark["n"])
+        n = next((k for k in range(1, season["episodes_planned"] + 1) if k not in taken), None)
+        if n is None:
+            raise ValueError(f"every episode of {season['title']} is made: post the ones waiting")
         job = p.new_job(f"{season['title']} Ep. {n}", channel=key, status=None)  # unseen by jobs() till it's marked
         (job / "episode.json").write_text(json.dumps({"season": folder.name, "n": n}), encoding="utf-8")
         p.set_status(job, "drafted")
@@ -480,6 +505,12 @@ def season_work(key: str, fn, *args, title: str = "") -> bool:
     return True
 
 
+def _line(text: str, most: int = 160) -> str:
+    """text on one short line for the Series panel: a Gemini error can carry 500 characters of its reply."""
+    text = " ".join(text.split())
+    return text if len(text) <= most else text[:most - 1].rstrip() + "…"
+
+
 def propose_seasons(key: str) -> None:
     """New season, in the background: Gemini's 3 season ideas (series.propose), kept for the Series panel to pick."""
     import series
@@ -490,7 +521,7 @@ def propose_seasons(key: str) -> None:
         p.JOBS.mkdir(parents=True, exist_ok=True)
         premises_path(key).write_text(json.dumps(picks, ensure_ascii=False), encoding="utf-8")
     except Exception as e:  # quota, network or a broken reply: the panel says so and offers New season again
-        SEASON_ERROR[key] = f"Couldn't get season ideas: {e}"
+        SEASON_ERROR[key] = _line(f"Couldn't get season ideas: {e}")
     finally:
         with _lock:
             SEASON_WORK.pop(key, None)
@@ -504,7 +535,7 @@ def create_season(key: str, pick: dict) -> None:
         series.create(key, pick)
         premises_path(key).unlink(missing_ok=True)
     except Exception as e:
-        SEASON_ERROR[key] = f"Couldn't write the season “{pick.get('title', '')}”: {e}"
+        SEASON_ERROR[key] = _line(f"Couldn't write the season “{pick.get('title', '')}”: {e}")
     finally:
         with _lock:
             SEASON_WORK.pop(key, None)
@@ -514,29 +545,38 @@ def rework_episode(job: Path) -> None:
     """An episode's Fix all, in the background: Gemini rewrites it to pass its failing checks (never sent the facts
     that got no verdict), and a version passing more checks is made again from its script: its facts checked, then
     its voices, video, place in the story and Shorts; the Shorts cut from the old one and not yet posted are
-    rejected. A rewrite that does no better leaves the finished episode as it was."""
+    rejected. A rewrite that does no better leaves the finished episode as it was. Once voiced, the episode is judged
+    on its voices' real lengths, as its page shows them, and the rewrite (not voiced yet) on its estimated lengths
+    scaled as the old one's ran against its estimate. Its facts verdict is saved for the page (FACTS), so Fix all also
+    checks facts the page shows as not checked. An episode already on YouTube is never made again."""
     import episode
+    import episode_video
     import series
+    import skit
     if not _claim(job):
         return
     remake = False
     try:
         note(job, "")
+        if (job / "youtube.txt").exists():
+            return note(job, "It's on YouTube already, so Fix all won't make it again: fix it in YouTube Studio.")
         log(job, "Fixing the episode's checks with Gemini…")
         folder, _ = series.season_of(job)
         season, n = episode.load_season(folder), json.loads((job / "episode.json").read_text(encoding="utf-8"))["n"]
         ch, script = channels.job_channel(job), job / episode.SCRIPT
         ep = json.loads(script.read_text(encoding="utf-8"))
-
-        def failing(e: dict) -> list[str]:
-            return [msg for ok, msg in episode.episode_checks(e, season, n) if not ok]
-        failed = failing(ep)
+        times = episode_video.voice_times(job, ep)
+        real = [end - start for start, end in times] if times else None
+        failed, facts = _checked(ep, season, n, real)
+        _save_facts(job, facts)
         fixable = [msg for msg in failed if not msg.startswith(tuple(UNCHECKED))]
         if not fixable:
-            return note(job, "Nothing for Gemini to fix" + ("; its facts couldn't be checked: reload the page to "
-                                                            "check them again" if failed else ""))
+            return note(job, "Nothing for Gemini to fix" + ("; its facts couldn't be checked: press Fix all again "
+                                                            "later" if failed else ""))
         redo = episode.rework_episode(ep, season, n, series.cast(ch.key), ch.kind, fixable)
-        if len(failing(redo)) >= len(failed):
+        scale = sum(real) / sum(skit.estimate_seconds(ln["say"]) for ln in ep["lines"]) if real else 1
+        again, _ = _checked(redo, season, n, [skit.estimate_seconds(ln["say"]) * scale for ln in redo["lines"]])
+        if len(again) >= len(failed):
             return note(job, "Fix all found no better version: the episode stays as it was.")
         script.write_text(json.dumps({**redo, "reworked": True}, ensure_ascii=False, indent=1), encoding="utf-8")
         for name in ("lines", "video.mp4", "thumbnail.jpg", "comment.txt"):
