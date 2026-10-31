@@ -23,8 +23,12 @@ import skit_video as sv
 from clips import ass_time
 from stickman import Pose, draw_character
 
-# skit_video's picture styles worded for 16:9; its own stay vertical, for the Shorts
+# skit_video's picture styles worded for 16:9 (its own stay vertical, for the Shorts): Roommate Wars' rooms and both
+# channels' inserts. Lantern's places are outdoors or anywhere: PLACE_STYLE, never a room.
 STYLE, PROP_STYLE = (s.replace("vertical", "wide 16:9") for s in (sv.STYLE, sv.PROP_STYLE))
+PLACE_STYLE = ("Flat simple 2D cartoon background, muted night colors, clean thick outlines, an empty place with no "
+               "people, wide 16:9. Seen at standing eye level, the ground filling the lower third from edge to edge, "
+               "the near ground open and empty.")
 LOOK = """This picture was drawn for: "{prompt}"
 Does it show that subject{empty}, with no text, letters or numbers anywhere in it?
 Return only JSON: {{"ok": true}} when it does, {{"ok": false}} when it doesn't."""
@@ -37,14 +41,16 @@ SUB_AT = r"{\pos(960,995)\q0\fs72\bord6\shad3\blur1}"
 THUMB = (1280, 720)
 
 
-def _creature(prompts: dict[str, str], season: dict) -> dict[str, str]:
-    """Each prompt that names the creature, Lantern's, with the season's one description of it, so it looks the same
-    in every picture."""
-    looks, legend = season.get("creature", ""), season["title"].split()[-1]  # "Survive the Mothman": Mothman
-    # ponytail: names it = says "creature" or the legend's last word; a prop of only its eyes slips by
-    names = re.compile(rf"\b(?:creature|{re.escape(legend)})\b", re.IGNORECASE)
-    return {name: f"{prompt} {looks}" if looks and looks not in prompt and names.search(f"{name} {prompt}") else prompt
-            for name, prompt in prompts.items()}
+def _creature(props: dict[str, str], season: dict) -> dict[str, str]:
+    """Lantern's inserts, each that shows the creature with the season's one description of it, so it looks the same
+    in every insert. One shows it when its name or prompt says "creature" or the legend's full name (the title after
+    "Survive the", or its article's): never a word of it alone, as "Bray Road" in the Beast of Bray Road is a place."""
+    looks = season.get("creature", "")
+    names = [n.lower() for n in ("creature", re.sub(r"^survive the\s+", "", season["title"], flags=re.IGNORECASE),
+                                 season.get("source", "")) if n]
+    # ponytail: an insert of only its eyes ("red eyes in the trees") slips by; the episode prompt asks for the words
+    return {name: f"{prompt} {looks}" if looks and looks not in prompt and any(
+        n in f"{name} {prompt}".lower() for n in names) else prompt for name, prompt in props.items()}
 
 
 def _looks_right(path: Path, prompt: str, background: bool) -> bool:
@@ -78,10 +84,11 @@ def _drawn(folder: Path, style: str, prompts: dict[str, str], background: bool) 
 
 
 def season_images(folder: Path, ep: dict) -> tuple[dict[str, Path], dict[str, Path]]:
-    """The episode's backgrounds (its locations) and inserts (its props), kept in the season folder (backgrounds/,
-    props/), so each place is drawn once a season."""
+    """The episode's backgrounds (its locations: Lantern's in PLACE_STYLE, its season having an article; Roommate
+    Wars' rooms in STYLE) and inserts (its props), kept in the season folder (backgrounds/, props/), so each place is
+    drawn once a season."""
     season = series.load(folder)
-    return (_drawn(folder / "backgrounds", STYLE, _creature(ep["locations"], season), True),
+    return (_drawn(folder / "backgrounds", PLACE_STYLE if season.get("source") else STYLE, ep["locations"], True),
             _drawn(folder / "props", PROP_STYLE, _creature(ep["props"], season), False))
 
 

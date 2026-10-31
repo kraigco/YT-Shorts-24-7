@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -205,10 +206,10 @@ def test_season_images_cached():
         if isinstance(answer[0], Exception):
             raise answer[0]
         return answer[0]
-    ep1 = {"locations": {"TNT area": "abandoned concrete bunkers in a misty field at night"},
+    ep1 = {"locations": {"TNT area": "abandoned concrete bunkers in a misty field, the creature was first seen here"},
            "props": {"the Mothman": "a winged shape perched on a bridge rail",
                      "muddy footprint": "a muddy boot print on a porch step"}}
-    ep2 = {"locations": {"TNT area": "abandoned concrete bunkers in a misty field at night",
+    ep2 = {"locations": {"TNT area": "abandoned concrete bunkers in a misty field, the creature was first seen here",
                          "Silver Bridge": "a steel bridge over a dark river"}, "props": {}}
     with stubbed(**{"pipeline.draw": draw, "pipeline.gemini": gemini}):
         bg1, props1 = ev.season_images(folder, ep1)
@@ -221,9 +222,12 @@ def test_season_images_cached():
         assert sum("concrete bunkers" in p for p, _ in drawn) == 1
         assert all(size == pipeline.WIDE and "16:9" in p and "vertical" not in p for p, size in drawn), drawn
         by = {name: p for p, _ in drawn for name in ("bunkers", "winged", "boot print", "steel bridge") if name in p}
-        assert by["bunkers"].startswith(ev.STYLE) and by["boot print"].startswith(ev.PROP_STYLE)
-        assert SEASON["creature"] in by["winged"]  # the creature's insert carries its one description
-        assert SEASON["creature"] not in by["boot print"] and SEASON["creature"] not in by["bunkers"]
+        # Lantern's places are outdoors, never a room; an insert is the same for both channels
+        assert by["bunkers"].startswith(ev.PLACE_STYLE) and by["boot print"].startswith(ev.PROP_STYLE)
+        assert not re.search(r"room|wall", by["bunkers"], re.I) and not re.search(r"room|wall", ev.PLACE_STYLE)
+        assert SEASON["creature"] in by["winged"]  # the creature's insert (its full name) carries its one description
+        assert SEASON["creature"] not in by["boot print"]
+        assert SEASON["creature"] not in by["bunkers"]  # a background never draws it, even where it says "creature"
         assert all(len(images) == 1 and images[0][:2] == b"\xff\xd8" for _, images in looks)  # a JPEG to look at
         bunkers_look = next(p for p, _ in looks if "concrete bunkers" in p)
         assert "no people" in bunkers_look and "text" in bunkers_look
@@ -238,6 +242,27 @@ def test_season_images_cached():
         answer[0] = pipeline.QuotaError("Gemini free-tier quota hit")  # no look: kept as drawn
         bg, _ = ev.season_images(folder, {"locations": {"Road": "an empty gravel road"}, "props": {}})
         assert len(drawn) == 1 and len(looks) == 1 and bg["Road"].exists()
+
+        drawn.clear()
+        answer[0] = '{"ok": true}'
+        bray = {**SEASON, "title": "Survive the Beast of Bray Road", "source": "Beast of Bray Road",
+                "creature": "a hairy wolf-like creature that walks on two legs"}
+        series.save(folder.parent / "bray", bray)
+        ev.season_images(folder.parent / "bray", {
+            "locations": {"Bray Road": "a dark two-lane country road between cornfields"},
+            "props": {"road sign": "a bent sign on Bray Road", "the beast": "the Beast of Bray Road in the corn",
+                      "tracks": "big tracks of the creature in the mud"}})
+        by = {name: p for p, _ in drawn for name in ("cornfields", "bent sign", "in the corn", "tracks") if name in p}
+        # "Bray Road" is a place, in a background or an insert
+        assert bray["creature"] not in by["cornfields"] and bray["creature"] not in by["bent sign"]
+        assert bray["creature"] in by["in the corn"] and bray["creature"] in by["tracks"]
+
+        drawn.clear()
+        series.save(folder.parent / "war", {**SEASON, "title": "Prank War: The Thermostat", "creature": "",
+                                            "source": ""})
+        ev.season_images(folder.parent / "war", {"locations": {"kitchen": "a small kitchen"}, "props": {}})
+        (kitchen, _), = drawn
+        assert kitchen.startswith(ev.STYLE) and "room" in kitchen and "walls" in kitchen  # Roommate Wars: rooms
     shutil.rmtree(folder.parent, ignore_errors=True)
 
 

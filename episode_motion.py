@@ -1,8 +1,9 @@
 """A long-form episode's motion graphics: a 1920x1080 HyperFrames page that motion.py records over the episode's
-caption-free picture (episode_video.py). The title card on chapter 1 ("SURVIVE THE MOTHMAN · EP. 3 · DAY 9"), a DAY
-card at every other chapter, subtitles in the band under the stickmen's feet, and for the last 15 s an end screen: the
-channel, SUBSCRIBE pressed, the bell and "Next: Ep. 4" (or "Season finale") on the left, the right half kept clear for
-the video tiles placed in Studio. Lantern Tales looks like its Shorts (lantern_motion.py: Cinzel, Oswald, amber),
+caption-free picture (episode_video.py). The title card on chapter 1 ("SURVIVE THE MOTHMAN · EP. 3 · DAY 9") and a DAY
+card at every other chapter, each a full-frame interstitial on a near-opaque backdrop; subtitles in the band under the
+stickmen's feet; and for the last 15 s an end screen over the whole frame darkened: the channel, SUBSCRIBE pressed, the
+bell and "Next: Ep. 4" (or "Season finale") in the left third, the rest kept clear for the video tiles placed in
+Studio. Lantern Tales looks like its Shorts (lantern_motion.py: Cinzel, Oswald, amber),
 Roommate Wars like its skits (skit_motion.py: Nunito pills in the speaker's colour). It loads nothing but assets/."""
 import html
 import re
@@ -159,20 +160,21 @@ SKELETON = """<!doctype html>
       align-items: center; justify-content: center; overflow: visible; }
     .sub .w { display: inline-block; }
 
-    /* chapter cards */
+    /* chapter cards: full-frame interstitials, the text centred on a near-opaque backdrop, never on a face */
     .card { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
     .card-shade { position: absolute; inset: 0; opacity: 0; }
-    .card-in { position: absolute; left: 0; right: 0; top: 0; height: 900px; display: flex; flex-direction: column;
+    .card-in { position: absolute; inset: 0; display: flex; flex-direction: column;
       align-items: center; justify-content: center; text-align: center; }
     .big-wrap { position: relative; }
     .big { position: relative; white-space: nowrap; }
     .big .ch { display: inline-block; white-space: pre; }
 
-    /* end screen: the left half; the right is the tiles' */
+    /* end screen: the whole frame darkened, the column in the left third; the right two-thirds are the tiles' */
     #end { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
     #end-shade { position: absolute; inset: 0; opacity: 0; }
-    #end-col { position: absolute; left: 60px; width: 840px; top: 0; height: 920px; display: flex;
-      flex-direction: column; align-items: center; justify-content: center; gap: 56px; }
+    #end-col { position: absolute; left: 24px; width: 840px; top: 0; height: 920px; display: flex;
+      flex-direction: column; align-items: center; justify-content: center; gap: 56px;
+      transform: scale(.72); transform-origin: 0 50%; }
     #next { display: flex; align-items: center; gap: 22px; text-transform: uppercase; white-space: nowrap; }
 %%CSS%%
   </style>
@@ -213,8 +215,7 @@ LANTERN = {"css": """
     .sub .k { color: var(--amber);
       text-shadow: 0 0 12px rgba(255,160,50,.7), 0 0 30px rgba(255,120,20,.4), 0 3px 4px rgba(0,0,0,.9); }
 
-    .card-shade { background: radial-gradient(ellipse 62% 48% at 50% 44%, rgba(4,5,8,.74), rgba(4,5,8,.4) 60%,
-      rgba(4,5,8,0)); }
+    .card-shade { background: rgba(4,5,8,.95); }
     .big { font-family: "Cinzel", serif; font-weight: 700; line-height: 1; letter-spacing: .12em;
       margin-right: -.12em; color: var(--candle);
       text-shadow: 0 0 18px rgba(255,170,70,.75), 0 0 54px rgba(255,128,24,.45), 0 6px 26px rgba(0,0,0,.85); }
@@ -226,9 +227,8 @@ LANTERN = {"css": """
     .chap { margin-top: 26px; max-width: 1400px; font: 500 46px/1.15 "Oswald", sans-serif; letter-spacing: .12em;
       text-transform: uppercase; color: var(--ink); text-shadow: 0 2px 3px rgba(0,0,0,.9), 0 4px 18px rgba(0,0,0,.85); }
 
-    #end-shade { background: radial-gradient(ellipse 60% 90% at 24% 46%, rgba(5,6,9,.8), rgba(5,6,9,.5) 55%,
-      rgba(5,6,9,.3)); }
-    #end-glow { position: absolute; left: 130px; width: 700px; top: 318px; height: 300px; opacity: 0;
+    #end-shade { background: rgba(5,6,9,.72); }
+    #end-glow { position: absolute; left: 26px; width: 600px; top: 330px; height: 260px; opacity: 0;
       background: radial-gradient(closest-side, rgba(255,160,60,.42), rgba(255,120,20,0)); mix-blend-mode: screen; }
     #brand { display: flex; align-items: center; gap: 20px; font: 700 50px/1 "Cinzel", serif; letter-spacing: .3em;
       color: #e9c48a; text-shadow: 0 0 16px rgba(255,160,60,.45), 0 3px 12px rgba(0,0,0,.9); }
@@ -318,18 +318,17 @@ SKIT = {"css": """
       white-space: nowrap; text-shadow: %%OUTLINE%%; }
     .pill .w { margin: 0 .05em; }
 
-    .card-shade { background: radial-gradient(ellipse 60% 50% at 50% 44%, rgba(27,27,47,.5), rgba(27,27,47,0)); }
+    .card-shade { background: rgba(10,10,18,.95); }
     .card-in { font-family: "Nunito", sans-serif; font-weight: 900; }
     .burst { position: absolute; left: -170px; top: -110px; width: calc(100% + 340px); height: calc(100% + 220px);
       overflow: visible; }
     .big { color: #fff; line-height: 1.05; letter-spacing: .02em; text-shadow: %%OUTLINE_BIG%%; }
     .meta { margin-top: 30px; padding: 6px 32px 10px; background: var(--sun); color: var(--dark);
       border: 6px solid var(--dark); border-radius: 24px; font-size: 48px; box-shadow: 0 8px 0 var(--dark); }
-    .chap { margin-top: 30px; max-width: 1400px; padding: 8px 36px 12px; background: var(--dark); color: #fff;
+    .chap { margin-top: 30px; max-width: 1400px; padding: 8px 36px 12px; background: #3A3A58; color: #fff;
       border-radius: 24px; font-size: 50px; line-height: 1.15; }
 
-    #end-shade { background: radial-gradient(ellipse 58% 85% at 24% 46%, rgba(27,27,47,.62), rgba(27,27,47,.3) 60%,
-      rgba(27,27,47,.12)); }
+    #end-shade { background: rgba(27,27,47,.7); }
     #end-col { font-family: "Nunito", sans-serif; font-weight: 900; }
     #brand { color: #fff; font-size: 80px; line-height: 1; letter-spacing: .03em; text-shadow: %%OUTLINE_BIG%%; }
     #sub-btn { position: relative; width: 740px; height: 138px; }

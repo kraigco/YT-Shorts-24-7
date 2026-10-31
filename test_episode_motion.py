@@ -54,6 +54,16 @@ def test_page():
         # the end screen holds the last 15 s, after the next episode's ask
         assert f'id="end" class="clip" data-start="{40 - 15:.3f}" data-duration="15.000"' in html
         assert "Next: Ep. 4" in html and "Season finale" not in html
+        # cards are full-frame interstitials, never on a face: a near-opaque backdrop, the text centred on the frame
+        shade = re.search(r"\.card-shade \{ background: rgba\(\d+,\d+,\d+,([\d.]+)\); \}", html)
+        assert shade and float(shade[1]) >= 0.9, shade
+        assert re.search(r"\.card-in \{ position: absolute; inset: 0;", html)
+        # the end screen darkens the whole frame, its column in the left third: the rest is the Studio tiles'
+        dim = re.search(r"#end-shade \{ background: rgba\(\d+,\d+,\d+,([\d.]+)\); \}", html)
+        assert dim and float(dim[1]) >= 0.6, dim
+        left, width, scale = re.search(
+            r"#end-col \{[^}]*left: (\d+)px; width: (\d+)px;[^}]*transform: scale\(([\d.]+)\)", html).groups()
+        assert int(left) + int(width) * float(scale) <= 1920 / 3, (left, width, scale)
         assert not re.search(r"https?://", html)
         assert 'data-width="1920" data-height="1080"' in html
     assert 'aria-label="SURVIVE THE MOTHMAN · EP. 3 · DAY 9"' in lantern
