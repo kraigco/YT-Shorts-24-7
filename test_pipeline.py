@@ -2086,18 +2086,19 @@ def test_make_thumbnail():
 
 
 def test_posted_title_has_hashtags():
-    # Hashtags in a Shorts title help search: #shorts, then up to 3 of the post's own, never the channel's name.
+    # Every posted title: #shorts #viralshorts, then the post's first 2 hashtags, never the channel's name.
     t = titled
     assert t("Mothman: the bridge omen", ["#mothman", "wv ", "cryptid", "scary"], "Lantern Tales") == (
-        "Mothman: the bridge omen #shorts #mothman #wv #cryptid")
-    assert t("The fridge", ["RoommateWars", "prank", "roommates"], "Roommate Wars") == "The fridge #shorts #prank #roommates"
-    assert t("X #shorts", ["Shorts", "two words", "a"]) == "X #shorts #a"  # none twice, one word each
+        "Mothman: the bridge omen #shorts #viralshorts #mothman #wv")
+    assert t("The fridge", ["RoommateWars", "prank", "roommates"], "Roommate Wars") == (
+        "The fridge #shorts #viralshorts #prank #roommates")
+    assert t("X #shorts", ["Shorts", "two words", "a"]) == "X #shorts #viralshorts #a"  # none twice, one word each
     assert t("x" * 95, ["ab"]) == "x" * 95 and len(t("x" * 90, ["abcdef"])) <= 100  # YouTube's 100 characters
     import tempfile
     job = Path(tempfile.mkdtemp())
     (job / "scenes.json").write_text(json.dumps({"title": " Mothman ", "hashtags": ["cryptid"], "scenes": []}),
                                      encoding="utf-8")
-    assert posted_title(job) == "Mothman #shorts #cryptid" and post_title(job) == "Mothman"
+    assert posted_title(job) == "Mothman #shorts #viralshorts #cryptid" and post_title(job) == "Mothman"
 
 
 def test_suggest_topics_sees_viewer_comments():

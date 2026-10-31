@@ -1292,7 +1292,7 @@ def test_up_next_per_channel():
         (d / "topics.txt").write_text("Skit one\nSkit two\nSkit three\n", encoding="utf-8")
         home = call("GET", "/", Cookie=SKITS)[1].decode()
         assert "Skit one" in home and "Lantern topic" not in home
-        assert "Suggest 5 topics" in home and 'formaction="/find"' not in home  # Find best: Lantern's Wikipedia
+        assert "Suggest 5 topics" in home and "Start skit" in home and 'formaction="/find"' in home
         resp, _ = call("POST", "/topics/remove", {"version": version(home.encode()), "n": "1"}, Cookie=SKITS)
         assert (d / "topics.txt").read_text(encoding="utf-8") == "Skit one\nSkit three\n"
         assert runner.TOPICS.read_text(encoding="utf-8") == "Lantern topic\n"
@@ -1302,8 +1302,11 @@ def test_up_next_per_channel():
         assert (job / "topic.txt").read_text(encoding="utf-8") == "Skit one"
         assert (job / "channel.txt").read_text(encoding="utf-8") == "skits"
         assert (d / "topics.txt").read_text(encoding="utf-8") == "Skit three\n" and started == [(runner.advance, job)]
-        call("POST", "/find", {"topic": ""}, Cookie=SKITS)
-        assert len(started) == 1 and not runner.SUGGESTING.is_set()
+        try:  # Find best with the box empty: the best skit in the skits' niche (unset: the default)
+            call("POST", "/find", {"topic": ""}, Cookie=SKITS)
+            assert started[-1] == (runner._suggest, web.skit.DEFAULT_NICHE, "skits")
+        finally:
+            runner.SUGGESTING.clear()
         home = call("GET", "/", Cookie=SKITS)[1].decode()
         try:
             call("POST", "/topics/suggest", {"version": version(home.encode())}, Cookie=SKITS)

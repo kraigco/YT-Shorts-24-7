@@ -962,6 +962,7 @@ def test_topics_per_channel():
 def test_skit_suggest_appends_to_its_own_list():
     import channels, skit
     orig = (channels.CHANNELS, getattr(skit, "suggest_skit_topics", None), pipeline.JOBS)
+    orig_start = runner.start
     folder = Path(tempfile.mkdtemp())
     channels.CHANNELS = {**channels.CHANNELS, "skits": channels.Channel("skits", "Roommate Wars", "skit", folder,
                                                                        "SKITS_CHANNEL_ID")}
@@ -971,8 +972,8 @@ def test_skit_suggest_appends_to_its_own_list():
         {"id": "a", "comments": ["Do the fake spider one"]}]}), encoding="utf-8")
     calls = []
 
-    def suggest(avoid, n=5, niche="", asked=()):
-        calls.append((avoid, list(asked)))
+    def suggest(avoid, n=5, niche="", asked=(), theme=""):
+        calls.append((avoid, list(asked), theme))
         return ["The sock thief: again", "The fake spider: under the pillow"]
     skit.suggest_skit_topics = suggest
     try:
@@ -982,7 +983,17 @@ def test_skit_suggest_appends_to_its_own_list():
         assert runner._lines(folder / "topics.txt") == ["The sock thief: socks vanish",
                                                         "The fake spider: under the pillow"]  # no repeats
         assert "The sock thief: socks vanish" in calls[0][0] and calls[0][1] == ["Do the fake spider one"]
+        # Find best: the best new skit in the theme starts at once (its job on the skits channel)
+        (folder / "topics.txt").write_text("", encoding="utf-8")
+        started, runner.start = [], lambda fn, *a: started.append((fn, *a)) if fn is runner.advance else fn(*a)
+        assert runner.suggest("bugs", channel="skits")
+        assert calls[1][2] == "bugs" and not runner.FIND_ERROR
+        [(_, job)] = started
+        assert (job / "topic.txt").read_text(encoding="utf-8") == "The sock thief: again"
+        assert (job / "channel.txt").read_text(encoding="utf-8") == "skits"
+        assert runner._lines(folder / "topics.txt") == ["The fake spider: under the pillow"]
     finally:
+        runner.start = orig_start
         channels.CHANNELS, pipeline.JOBS = orig[0], orig[2]
         if orig[1]:
             skit.suggest_skit_topics = orig[1]

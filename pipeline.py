@@ -1624,10 +1624,11 @@ def post_title(job: Path) -> str:
 
 
 def titled(title: str, tags: list[str], brand: str = "") -> str:
-    """The title to post: the title, then #shorts and up to 3 of the post's hashtags (one word each, not the channel's
-    own name, none already in it), as many as fit YouTube's 100 characters. Hashtags in a Shorts title help search."""
+    """The title to post: the title, then #shorts #viralshorts and the post's first 2 hashtags, its strongest keywords
+    (one word each, not the channel's own name, none already in it), as many as fit YouTube's 100 characters. The
+    user's rule (Oct 31 2026): every title carries #shorts #viralshorts, then two keywords for its topic."""
     out, seen, added = title.strip(), {re.sub(r"\W", "", brand).lower()}, 0
-    for tag in ["shorts"] + [t.strip().lstrip("#") for t in tags]:
+    for tag in ["shorts", "viralshorts"] + [t.strip().lstrip("#") for t in tags]:
         if added == 4 or len(out) + len(tag) + 2 > 100:
             break
         if re.fullmatch(r"\w+", tag) and tag.lower() not in seen and f"#{tag.lower()}" not in out.lower():

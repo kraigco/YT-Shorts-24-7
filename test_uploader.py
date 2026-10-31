@@ -60,7 +60,7 @@ def test_skit_upload_uses_skit_token_and_comedy():
         restore()
     assert tokens == [pipeline.ROOT / "channels" / "skits" / "youtube_token.json"]
     (part, body, media), = yt.inserted
-    assert body["snippet"] == {"title": "The fridge that screamed #shorts #prank #roommates",  # hashtags help search
+    assert body["snippet"] == {"title": "The fridge that screamed #shorts #viralshorts #prank #roommates",
                                "description": "The fridge that screamed\n\nBen never saw it.\n\n#prank #roommates",
                                "tags": ["prank", "roommates"], "categoryId": "23"}  # Comedy
     assert body["status"]["selfDeclaredMadeForKids"] is False and body["status"]["privacyStatus"] == "public"
@@ -82,7 +82,7 @@ def test_lantern_upload_unchanged():
         restore()
     assert tokens == [pipeline.ROOT / "youtube_token.json"]
     assert yt.inserted == [("snippet,status", {
-        "snippet": {"title": "Mothman: the bridge omen #shorts #mothman #wv",
+        "snippet": {"title": "Mothman: the bridge omen #shorts #viralshorts #mothman #wv",
                     "description": "Seen at Point Pleasant.\nFormat: POV",
                     "tags": ["mothman", "wv", "mothman sightings"], "categoryId": "24"},
         "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False, "containsSyntheticMedia": True}},

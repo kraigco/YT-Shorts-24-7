@@ -490,7 +490,7 @@ def _suggest(theme: str = "", channel: str = "lantern") -> None:
         asked = analytics.rival_comments(channel)  # what viewers ask for on rival Shorts, from the cache
         if ch.kind == "skit":
             import skit
-            new = skit.suggest_skit_topics(avoid, niche=niche, asked=asked)
+            new = skit.suggest_skit_topics(avoid, niche=niche, asked=asked, theme=theme)
         else:
             new = p.suggest_topics(avoid, theme=theme, niche=niche, asked=asked)
         # appended to the file as it is now: the daily run may have taken a topic while Gemini worked
@@ -499,14 +499,16 @@ def _suggest(theme: str = "", channel: str = "lantern") -> None:
         new = [l for l in new if l.split(":", 1)[0].strip().casefold() not in have]
         if theme:
             if not new:
-                errors[:] = [f"No story for “{theme}” had its own Wikipedia article. Try other words, like a "
-                             "place, a person or a creature's name."]
+                errors[:] = [f"No new prank for “{theme}”. Try other words, like a place or an everyday thing."
+                             if ch.kind == "skit" else f"No story for “{theme}” had its own Wikipedia article. Try "
+                             "other words, like a place, a person or a creature's name."]
                 return
             start(advance, p.new_job(new.pop(0), channel=ch.key))  # the runners-up join Up next
         topics.parent.mkdir(parents=True, exist_ok=True)
         topics.write_text("".join(l + "\n" for l in current + new), encoding="utf-8")
     except Exception as e:  # quota, network or a bad reply
-        errors[:] = [f"Couldn't find a story for “{theme}”: {e}" if theme else f"Couldn't get suggestions: {e}"]
+        what = "a prank" if ch.kind == "skit" else "a story"
+        errors[:] = [f"Couldn't find {what} for “{theme}”: {e}" if theme else f"Couldn't get suggestions: {e}"]
     finally:
         FINDING.clear()
         SUGGESTING.clear()

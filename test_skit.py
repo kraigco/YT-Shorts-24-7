@@ -343,6 +343,9 @@ def test_suggest_skit_topics():
         assert "Comments viewers left" not in asked[1][0]
         skit.suggest_skit_topics([], asked=["Do one with a fake spider"])  # rivals' comments, niche-fit only
         assert "  - Do one with a fake spider" in asked[2][0] and "only ones that fit the niche" in asked[2][0]
+        assert "this theme" not in asked[2][0] and "Best first" in asked[2][0]
+        skit.suggest_skit_topics([], theme="bugs")  # Find best
+        assert "- Every premise plays on this theme: bugs." in asked[3][0]
     finally:
         pipeline.gemini = orig
 

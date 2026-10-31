@@ -34,7 +34,7 @@ def test_batch_makes_kits_and_carries_the_avoid_list():
                                                          "mothman-was-real.txt", "titles.txt"]
         assert (out / "titles.txt").read_text(encoding="utf-8") == "Jersey Devil\nMothman\n"
         post = (out / "mothman-was-real.txt").read_text(encoding="utf-8")
-        assert post.startswith("Mothman Was Real? #shorts #mothman") and "\n\nPoint Pleasant, 1966.\n\n#mothman" in post
+        assert post.startswith("Mothman Was Real? #shorts #viralshorts #mothman") and "\n\nPoint Pleasant, 1966.\n\n#mothman" in post
         p.suggest_topics = lambda avoid, n=5, theme="", niche="": ["Fails: again"]
         assert batch.main(["--count", "1", "--out", str(d / "out2")]) == 1  # nothing made: the run fails
         # A used-up quota (shared with the PC) stops the run: the rest would hit it too.

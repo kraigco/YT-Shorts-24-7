@@ -169,7 +169,7 @@ SKIT_TOPICS_PROMPT = """Suggest {n} premises for funny animated prank skits, ver
 Roommate Wars, for teen and adult """ + pipeline.AUDIENCE + """: {niche}.
 The cast, who play every skit:
 {cast}
-- Each is one harmless, relatable prank that roommates, coworkers, classmates or siblings really pull, somewhere
+{theme}- Each is one harmless, relatable prank that roommates, coworkers, classmates or siblings really pull, somewhere
   viewers know (an apartment, an office, a classroom), with room for a twist or a prank back at the end.
 - Never dangerous or cruel: no injuries, fire, electricity, weapons, fake emergencies, fake police or fake deaths,
   nothing done to food or medicine someone takes, no broken or stolen belongings, no jokes about anyone's body, money
@@ -178,6 +178,7 @@ The cast, who play every skit:
 {avoid}
 {asked}Each line is a short name for the prank, a colon, then a one-line premise saying who pranks whom, under 90
 characters in all, like "The screaming fridge: Jake hides a speaker in the fridge and Ben blames the fridge".
+Best first: the premise viewers are most likely to watch to the end, rewatch and share leads.
 Return only JSON shaped like:
 ["Short name: one-line premise"]"""
 
@@ -369,14 +370,16 @@ def rework_skit(skit: dict, topic: str, cast: dict, niche: str) -> dict:
                                       json_mode=True), cast)
 
 
-def suggest_skit_topics(avoid: list[str], n: int = 5, niche: str = "", asked=()) -> list[str]:
-    """Up to n fresh prank premises from Gemini for the cast, each "Short name: one-line premise", none repeating a
-    name in avoid (or each other), case aside. niche is the channel's (empty: DEFAULT_NICHE); asked, viewers'
-    comments on rival Shorts (pipeline.asked_block)."""
+def suggest_skit_topics(avoid: list[str], n: int = 5, niche: str = "", asked=(), theme: str = "") -> list[str]:
+    """Up to n fresh prank premises from Gemini for the cast, best first, each "Short name: one-line premise", none
+    repeating a name in avoid (or each other), case aside. niche is the channel's (empty: DEFAULT_NICHE); theme
+    narrows it (Find best); asked, viewers' comments on rival Shorts (pipeline.asked_block)."""
     cast = load_cast(pipeline.ROOT / "channels" / "skits" / "cast.json")
     who = "\n".join(f"- {name}: {m.role}" for name, m in cast.items())
+    theme = f"- Every premise plays on this theme: {theme}.\n" if theme.strip() else ""
     raw = pipeline.gemini(SKIT_TOPICS_PROMPT.format(n=n * 2, niche=niche.strip().rstrip(".") or DEFAULT_NICHE,
-                                                    cast=who, avoid="\n".join(f"- {a}" for a in avoid) or "- (none)",
+                                                    cast=who, theme=theme,
+                                                    avoid="\n".join(f"- {a}" for a in avoid) or "- (none)",
                                                     asked=pipeline.asked_block(asked)),
                           json_mode=True)
     items = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))

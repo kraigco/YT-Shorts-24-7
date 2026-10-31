@@ -1175,23 +1175,22 @@ def home(clip_error: str = "", picked: bool = False, started: str = "") -> str:
 
 def start_form(ch: channels.Channel) -> str:
     """New story: Start story takes the text as the topic; Find best takes it as a theme and picks the story.
-    Roommate Wars: New skit, from the typed prank only, until runner can find one."""
-    if ch.key != channels.DEFAULT:
-        return ('<form class="start" method="post" action="/new"><label for="topic">New skit</label>'
-                '<input id="topic" type="text" name="topic" required placeholder="A prank, like a fake spider in the '
-                f'cereal"><button class="primary">Start skit</button>{channel_field()}</form>')
+    Roommate Wars: the same for a skit, with Gemini picking the prank (no Wikipedia check)."""
+    what = "story" if ch.key == channels.DEFAULT else "skit"
+    how = ("Gemini lists candidates, Wikipedia checks each one and counts how often people look it up." if what ==
+           "story" else "Gemini lists candidate pranks, best first.")
     asking, finding = runner.SUGGESTING.is_set(), (runner.FINDING or [""])[0]
     error = runner.FIND_ERROR.pop() if runner.FIND_ERROR else ""  # shown once
-    note = (f'<p class="notice start-note">Finding the best “{esc(finding)}” story. Gemini lists candidates, '
-            'Wikipedia checks each one and counts how often people look it up. The best one starts by itself and '
-            'the rest join Up next. This page updates by itself.</p>' if finding else
+    note = (f'<p class="notice start-note">Finding the best “{esc(finding)}” {what}. {how} The best one starts by '
+            'itself and the rest join Up next. This page updates by itself.</p>' if finding else
             f'<p class="alert start-note">{esc(error)}</p>' if error else "")
     label = "Finding…" if finding else "Gemini busy…" if asking else "Find best"
-    return ('<form class="start" method="post" action="/new"><label for="topic">New story</label>'
+    hint = "A story, a theme" if what == "story" else "A prank, a theme"
+    return (f'<form class="start" method="post" action="/new"><label for="topic">New {what}</label>'
             '<input id="topic" type="text" name="topic" required '
-            'placeholder="A story, a theme, or nothing for the best in your niche">'
-            '<button class="primary">Start story</button>'  # first, so Enter starts the typed story
-            '<button title="Finds the best story in the typed theme, or in your channel niche when the box is empty, '
+            f'placeholder="{hint}, or nothing for the best in your niche">'
+            f'<button class="primary">Start {what}</button>'  # first, so Enter starts the typed one
+            f'<button title="Finds the best {what} in the typed theme, or in your channel niche when the box is empty, '
             'and starts it" formaction="/find" formnovalidate'  # formnovalidate: an empty box means "my niche"
             f'{" disabled" if asking else ""}>{label}</button>{channel_field()}</form>{note}')
 
@@ -1803,10 +1802,10 @@ class Handler(BaseHTTPRequestHandler):
                 topics.write_text("".join(l + "\n" for l in lines), encoding="utf-8")
             self.redirect("/#topics")
         elif parts == ["find"]:  # Find best: the typed theme, or the channel's niche when the box is empty
-            if selected().key != channels.DEFAULT:  # Lantern's Wikipedia search; skits have Suggest
-                return self.redirect("/")
+            ch = selected()
             theme = " ".join(self.form.get("topic", "").split())[:120]
-            runner.suggest(theme or read(runner.NICHE).strip() or p.DEFAULT_NICHE)
+            default = p.DEFAULT_NICHE if ch.key == channels.DEFAULT else skit.DEFAULT_NICHE
+            runner.suggest(theme or read(runner.niche_path(ch.key)).strip() or default, channel=ch.key)
             self.redirect("/")
         elif parts == ["niche"]:  # the channel's niche; empty goes back to the default
             niche, path = " ".join(self.form.get("niche", "").split())[:200], runner.niche_path(selected().key)
