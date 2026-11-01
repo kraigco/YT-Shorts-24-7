@@ -274,9 +274,9 @@ LANTERN = {"css": """
     // subtitles: the word being said glows candle-bright and lifts, then settles back (a key word to its amber)
     function say(w, t, u) {
       const rest = w.classList.contains("k") ? "#ffb547" : "#f6efe4", lit = "#ffd27a";
-      tl.fromTo(w, { color: rest, scale: 1 }, { color: lit, scale: 1.12, duration: 0.08, ease: "power2.out",
+      tl.fromTo(w, { color: rest, y: 0 }, { color: lit, y: -5, duration: 0.08, ease: "power2.out",
         immediateRender: false }, t);
-      tl.fromTo(w, { color: lit, scale: 1.12 }, { color: rest, scale: 1, duration: 0.1, ease: "power2.in",
+      tl.fromTo(w, { color: lit, y: -5 }, { color: rest, y: 0, duration: 0.1, ease: "power2.in",
         immediateRender: false }, Math.max(u, t + 0.08));
     }
 
@@ -385,9 +385,9 @@ SKIT = {"css": """
     }
     // subtitles: a line's pill pops in its speaker's colour with all its words; the word said turns sun-yellow
     function say(w, t, u) {
-      tl.fromTo(w, { color: "#ffffff", scale: 1 }, { color: "%%SUN%%", scale: 1.15, duration: 0.08, ease: "power2.out",
+      tl.fromTo(w, { color: "#ffffff", y: 0 }, { color: "%%SUN%%", y: -5, duration: 0.08, ease: "power2.out",
         immediateRender: false }, t);
-      tl.fromTo(w, { color: "%%SUN%%", scale: 1.15 }, { color: "#ffffff", scale: 1, duration: 0.1, ease: "power2.in",
+      tl.fromTo(w, { color: "%%SUN%%", y: -5 }, { color: "#ffffff", y: 0, duration: 0.1, ease: "power2.in",
         immediateRender: false }, Math.max(u, t + 0.08));
     }
     $$(".sub.first .pill").forEach((p) => tl.fromTo(p, { scale: 0.7, opacity: 0 },

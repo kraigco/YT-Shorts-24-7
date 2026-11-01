@@ -69,7 +69,8 @@ def test_page():
         # karaoke: a card's words all show from its start (never an empty or half-empty pill); the one being said is
         # lit from its time until the next word's, the last until the card ends
         say = re.search(r"function say\(w, t, u\) \{(.*?)\n    \}", html, re.S)
-        assert say and "opacity" not in say[1] and "color" in say[1] and "scale" in say[1], html[-6000:]
+        assert say and "color" in say[1] and "y: -5" in say[1], html[-6000:]  # lit and lifted
+        assert "opacity" not in say[1] and "scale" not in say[1]  # never hidden; never grown into its neighbours
         assert "function pop" not in html and "pop(w" not in html
         assert "ws.forEach((w, i) => say(w, +w.dataset.t, i + 1 < ws.length ? +ws[i + 1].dataset.t : end))" in html
         assert not re.search(r"\.(?:w|line|pill)[^{]*\{[^}]*opacity: 0", html.split("</style>")[0])  # none hidden
