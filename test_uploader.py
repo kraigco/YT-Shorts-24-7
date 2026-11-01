@@ -97,7 +97,8 @@ def test_episode_short_upload_uses_skit_json():
     assert tokens == [pipeline.ROOT / "youtube_token.json"]
     (part, body, media), = yt.inserted
     assert body["snippet"] == {"title": "Mothman Legend: who is behind you? #shorts #viralshorts #mothman",
-                               "description": "Mothman Legend: who is behind you?\n\nRun.\n\n#LanternTales #mothman",
+                               "description": "Mothman Legend: who is behind you?\n\nRun.\n\n#LanternTales #mothman"
+                                              f"\n\n{pipeline.CREDIT}",  # no engine.txt: Pocket's, as an episode's
                                "tags": ["LanternTales", "mothman"], "categoryId": "24"}  # Entertainment
 
 
@@ -128,7 +129,7 @@ def test_episode_upload_and_playlist():
     import shutil
     import series
     from test_episode_shorts import made_episode
-    assert "https://www.googleapis.com/auth/youtube" in uploader.SCOPES  # playlists need more than youtube.upload
+    assert uploader.SCOPES == ["https://www.googleapis.com/auth/youtube"]  # one permission: uploads and playlists
     for lantern in (True, False):
         with made_episode(lantern) as (job, folder, started):
             (job / "thumbnail.jpg").write_bytes(b"jpg")

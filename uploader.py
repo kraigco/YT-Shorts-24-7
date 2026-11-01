@@ -28,9 +28,10 @@ from googleapiclient.http import MediaFileUpload
 import channels
 import pipeline as p
 
-# youtube: an episode's season playlist (playlists.insert and playlistItems.insert take no less); a token signed in
-# before it keeps uploading, as it is read with the scopes it was granted, until uploader.py is run again.
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube"]
+# youtube alone: it uploads and makes an episode's season playlist (playlists.insert and playlistItems.insert take
+# no less), so one sign-in asks one permission. A token signed in before keeps the scopes it was granted (it is read
+# with its own), so it keeps uploading until uploader.py is run again.
+SCOPES = ["https://www.googleapis.com/auth/youtube"]
 SECRETS = p.ROOT / "client_secrets.json"
 CATEGORY = "24"  # Entertainment
 COMEDY = "23"  # Roommate Wars skits

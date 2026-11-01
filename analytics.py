@@ -176,6 +176,9 @@ def videos(channel_id: str | None = None, now: datetime | None = None, cached_on
     return sorted(_parse(body, now or datetime.now(timezone.utc)), key=lambda v: v["published"], reverse=True)
 
 
+FORMATS_FROM = datetime(2026, 10, 28, tzinfo=timezone.utc)  # every Short before it was 3 facts, without a label
+
+
 def _parse(body: bytes | None, now: datetime) -> list[dict]:
     try:
         root = ET.fromstring(body) if body else None
@@ -184,6 +187,8 @@ def _parse(body: bytes | None, now: datetime) -> list[dict]:
     if root is None:
         return []
     labels = {f"Format: {f['label']}": name for name, f in p.FORMATS.items()}
+    # A Short without a "Format:" line is a facts Short only from before the formats; since, it is an episode, one of
+    # its Shorts or a skit: no format (None), out of format_scores and pick_format.
     out = []
     for entry in root.findall("a:entry", NS):
         try:
@@ -197,7 +202,7 @@ def _parse(body: bytes | None, now: datetime) -> list[dict]:
             out.append({"id": vid, "title": entry.findtext("a:title", "", NS), "url": f"https://youtube.com/shorts/{vid}",
                         "published": published, "views": views,
                         "likes": int(rating.get("count", 0)) if rating is not None else 0, "per_day": views / days,
-                        "format": labels.get(last, "facts")})  # every Short before formats was 3 facts
+                        "format": labels.get(last, "facts" if published < FORMATS_FROM else None)})
         except (TypeError, ValueError):  # a malformed entry is skipped, not the whole feed
             continue
     return out

@@ -2113,7 +2113,8 @@ def test_episode_short_post_text():
     (job / "skit.json").write_text(json.dumps({"title": "Mothman Legend: who is behind you?", "description": "Run.",
                                                "tags": ["LanternTales", "mothman", "cryptid"], "lines": []}))
     assert posted_title(job) == "Mothman Legend: who is behind you? #shorts #viralshorts #mothman #cryptid"
-    assert caption(job) == "Mothman Legend: who is behind you?\n\nRun.\n\n#LanternTales #mothman #cryptid"
+    # no engine.txt (voiced before engines were kept): Pocket's credit, as an episode's caption gives it
+    assert caption(job) == f"Mothman Legend: who is behind you?\n\nRun.\n\n#LanternTales #mothman #cryptid\n\n{CREDIT}"
     # Its chapter's CC BY music (its own seed, k=0, its mood) and the engine that voiced it are credited after.
     line = 'Music: "Hush" by Kevin MacLeod (incompetech.com), licensed under CC BY 4.0'
     with tempfile.TemporaryDirectory() as d:

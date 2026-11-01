@@ -1894,7 +1894,8 @@ def caption(job: Path) -> str:
     if (job / "from_episode.json").exists():
         import skit, skit_video
         song = skit_video.track(job.name, 0, skit.load(job).get("mood", "comedy"))  # as skit_video._mix plays it
-        credits = [*(voice_credits(job) or []), music_credit(job, song.name) if song else ""]
+        voice = voice_credits(job)  # its voices' engine; CREDIT when none is recorded, as an episode's caption does
+        credits = [*([CREDIT] if voice is None else voice), music_credit(job, song.name) if song else ""]
         return "\n\n".join(x for x in (skit.caption(job), "\n".join(c for c in credits if c)) if x)
     if job_channel(job).kind == "skit":
         import skit
