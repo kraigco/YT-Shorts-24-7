@@ -122,6 +122,7 @@ def test_cancel_kills_the_child():
     assert seen["times"] == [list(t) for t in times] and seen["cast"] == "lantern"
     assert seen["chapters"] == [0.0, times[1][0], times[2][0], times[3][0]]  # cold open, 2 chapters, closing
     assert seen["moods"] == ["tense", "eerie", "sad", "mystery"]
+    assert seen["end_at"] == max(0.0, times[-1][1] - 15)  # the end screen's start: the cast keeps right of it
     assert seen["images"] == {"TNT area": str(images["TNT area"])} and seen["wavs"] == [str(w) for w in wavs]
     assert seen["skit"]["lines"] == ep["lines"]
     left = sorted(p.name for p in job.iterdir())

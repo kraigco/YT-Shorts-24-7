@@ -185,7 +185,8 @@ def render_episode(job: Path, ep: dict, key: str, wavs: list[Path], images: dict
         (job / "plain.json").write_text(json.dumps({
             "cast": key, "skit": episode.as_skit(ep), "wavs": [str(w) for w in wavs], "times": times,
             "images": {k: str(v) for k, v in images.items()}, "props": {k: str(v) for k, v in props.items()},
-            "chapters": _starts(ep, times), "moods": [opening, *(c["mood"] for c in ep["chapters"]), closing]},
+            "chapters": _starts(ep, times), "moods": [opening, *(c["mood"] for c in ep["chapters"]), closing],
+            "end_at": max(0.0, times[-1][1] - em.END)},  # the end screen's start: the cast keeps right of it
             ensure_ascii=False), encoding="utf-8")
         say("Drawing the episode's frames…")
         proc = p.run_cmd([sys.executable, str(p.ROOT / "skit_video.py"), "--plain", str(job)], cancelled,

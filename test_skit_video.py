@@ -816,6 +816,61 @@ def test_landscape_figures_fit():
     assert landscape("-c", "import test_skit_video as t; t.landscape_fit(); print('fit')").split()[-1:] == ["fit"]
 
 
+def landscape_end() -> None:
+    """test_landscape_end_window's half in its landscape child: an episode's end screen holds the left third, so from
+    end_at every face drawn (an insert, singles, a two-shot, a fall and its floor take) lies in the right two-thirds,
+    still whole in frame; before it, the same edit puts faces in the left third."""
+    import series
+    d = Path(tempfile.mkdtemp())
+    cast = {"You": (series.HERO, ""), "Jake": CAST["Jake"]}
+    skit = {"props": {"clue": "a muddy footprint"},
+            "lines": [dict(line("You", "Something moved.", "shocked", where="room"), show="clue"),
+                      line("Jake", "You did this!", "angry", "point", where="room"),
+                      line("You", "Not me.", do="shrug", where="room"),
+                      line("Jake", "Look out behind you!", "scared", "fall", where="room"),
+                      line("You", "I am not touching that.", "scared", "hands_up", where="room")]}
+    times = sv.spans([2.0, 2.0, 1.6, 2.6, 2.0])
+    edit = sv.cuts(skit, sv.shot_plan(skit, frozenset({"clue"})), times)
+    starts = [s0 for s0, _ in edit]
+    faces, orig, floor = [], sv.draw_character, [False]
+
+    def spy(ctx, who, pose, x, feet, tall):  # the head's centre and radius on the frame, as landscape_fit finds them
+        orig(ctx, who, pose, x, feet, tall)
+        lean, drop = sv.stickman._tilt(pose.action, pose.t)
+        r, k, m = math.radians(lean), -1 if pose.facing < 0 else 1, ctx.get_matrix()
+        hx, hy = ctx.user_to_device(*((x - k * sv.HEAD * tall, feet - sv.R * tall) if floor[0] else  # lying, as placed
+                                      (x - k * sv.stickman.HEAD_Y * math.sin(r) * tall,
+                                       feet + (sv.stickman.HEAD_Y * math.cos(r) + drop) * tall)))
+        faces.append((who.name, hx, hy, sv.R * tall * math.hypot(m.xx, m.yx)))
+
+    sv.draw_character = spy
+    images, props = {"room": room_png(d / "room.png")}, {"clue": solid_png(d / "clue.png", (0.3, 0.25, 0.2))}
+    try:
+        left, seen = [], set()
+        for end_at in (None, 0.0):
+            frames = sv._frames(skit, cast, images, props, times, [[2] * 99] * 5, captions=False, end_at=end_at)
+            for f in range(round(times[-1][1] * sv.FPS)):
+                shot = edit[bisect.bisect_right(starts, f / sv.FPS + 1e-9) - 1][1]
+                floor[0] = bool(shot.get("floor"))
+                next(frames)
+                if end_at is None:
+                    left += [face for face in faces if face[1] - face[3] < sv.W / 3]
+                    faces.clear()
+                    continue
+                seen.add("floor" if floor[0] else shot["kind"])
+                for who, hx, hy, rad in faces:
+                    assert sv.W / 3 <= hx - rad and hx + rad <= sv.W and 0 <= hy - rad, (f, who, hx, hy, rad)
+                faces.clear()
+        assert left, "the test edit never puts a face in the left third"
+        assert {"insert", "two", "floor", "close", "med"} <= seen, seen
+    finally:
+        sv.draw_character = orig
+
+
+def test_landscape_end_window():
+    assert landscape("-c", "import test_skit_video as t; t.landscape_end(); print('clear')").split()[-1:] == ["clear"]
+
+
 def test_plain_cli():
     # an episode's picture and sound: plain.json drawn by the CLI in a landscape child, 16:9 with no captions over the
     # mix, as long as its lines, the music of each chapter's mood
@@ -829,7 +884,8 @@ def test_plain_cli():
              dict(line("You", "So you walk out into the dark.", do="walk_out", where="road"), narrated=True)]
     (job / "plain.json").write_text(json.dumps(
         {"cast": "lantern", "skit": {"lines": lines}, "wavs": [w.name for w in wavs], "times": times, "images": {},
-         "props": {}, "chapters": [0, times[1][0]], "moods": ["eerie", "tense"]}), encoding="utf-8")
+         "props": {}, "chapters": [0, times[1][0]], "moods": ["eerie", "tense"], "end_at": times[1][0]}),
+        encoding="utf-8")
     landscape("skit_video.py", "--plain", str(job), MPT_HOME=str(home))
     video = job / "plain.mp4"
     # chapter 2, past its crossfade: the tense track's 440 Hz (eerie's is 220, comedy's silent)

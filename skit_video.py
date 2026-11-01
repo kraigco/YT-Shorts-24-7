@@ -92,6 +92,10 @@ COMPRESS = "acompressor=threshold=0.08:ratio=4:attack=5:release=150:makeup=2"
 # A Short cut from an episode (episode_shorts.py, its skit's "episode_label") closes on a card over its last END_S s:
 # the label, then this ask. skit_motion draws it; with plain captions it is the caption.
 END_S, END_ASK = 2.0, "Subscribe for every episode"
+# An episode's end screen (episode_motion, its last 15 s) holds the frame's left third: from its start (plain.json's
+# "end_at") the cast is drawn END_FIT the size toward the frame's right edge, about the feet line, so whatever stood
+# in frame stands in its right two-thirds; the background stays as it was.
+END_FIT = 2 / 3
 
 
 def spans(seconds: list[float], freeze_after: int | None = None) -> list[tuple[float, float]]:
@@ -477,9 +481,11 @@ def _caption(ctx, text: str, size: float, color) -> None:
 
 
 def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[str, Path],
-            times: list[tuple[float, float]], mouths: list[list[int]], captions: bool = True):
+            times: list[tuple[float, float]], mouths: list[list[int]], captions: bool = True,
+            end_at: float | None = None):
     """Yields each frame's BGRx bytes: the edit's shot through its camera, under the caption of the line heard (an
-    episode Short's closing card over its last END_S s)."""
+    episode Short's closing card over its last END_S s). end_at: an episode's end-screen start (s), from which the
+    cast stands in the frame's right two-thirds (END_FIT); None, as for every Short, changes nothing."""
     lines, label = skit["lines"], skit.get("episode_label", "")
     edit = cuts(skit, shot_plan(skit, frozenset(prop_images)), times)
     starts = [s0 for s0, _ in edit]
@@ -523,6 +529,9 @@ def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[s
             g.add_color_stop_rgba(1, *floors[path], 1)
             ctx.set_source(g)
             ctx.fill()
+        if end_at is not None and t >= end_at:  # the end screen's left third kept clear of every face
+            ctx.set_matrix(stage.multiply(cairo.Matrix(END_FIT, 0, 0, END_FIT, W * (1 - END_FIT),
+                                                       TWO_FEET * (1 - END_FIT))))
         if single:  # looking across the room, from his side of the frame
             x, feet, tall, facing = place(shot, e, z)
             pose = (Pose(shot["face"], "none", st, 0, blink(who), facing) if shot.get("react") else
@@ -654,9 +663,9 @@ def render_skit(job: Path, skit: dict, cast: dict, wavs: list[Path], say=None,
 
 def _encode(job: Path, skit: dict, cast: dict, wavs: list[Path], times: list[tuple[float, float]],
             images: dict[str, Path], prop_images: dict[str, Path], say, video: Path, captions: bool = True,
-            chapters: list[float] | None = None, moods: list[str] | None = None) -> Path:
+            chapters: list[float] | None = None, moods: list[str] | None = None, end_at: float | None = None) -> Path:
     """video: the skit's frames (with or without captions) over its mix (chapters and their moods: an episode's),
-    leveled."""
+    leveled. end_at: an episode's end-screen start (_frames)."""
     mix, raw = job / "mix.wav", job / "raw.mp4"
     scipy.io.wavfile.write(mix, RATE, (_mix(skit, wavs, times, job.name, chapters, moods) * 32767).astype(np.int16))
     say("Drawing the frames…")
@@ -666,7 +675,8 @@ def _encode(job: Path, skit: dict, cast: dict, wavs: list[Path], times: list[tup
                            "-shortest", str(raw)],
                           stdin=subprocess.PIPE)
     try:
-        for frame in _frames(skit, cast, images, prop_images, times, [mouth_track(w) for w in wavs], captions):
+        for frame in _frames(skit, cast, images, prop_images, times, [mouth_track(w) for w in wavs], captions,
+                             end_at):
             ff.stdin.write(frame)
     finally:
         ff.stdin.close()
@@ -719,14 +729,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--plain", type=Path, help="an episode job: its plain.json drawn into plain.mp4 with no captions")
     args = ap.parse_args(argv)
     if args.plain:  # episode_video.py's, in a landscape child: {cast, skit, wavs, times, images, props, chapters,
-        # moods}, moods one per chapter (comedy without)
+        # moods, end_at}, moods one per chapter (comedy without), end_at the end screen's start
         import series
         job = args.plain
         ep = json.loads((job / "plain.json").read_text(encoding="utf-8"))
         files = lambda names: {k: job / v for k, v in names.items()}  # paths absolute or in the job
         print(_encode(job, ep["skit"], series.cast(ep["cast"]), [job / w for w in ep["wavs"]], ep["times"],
                       files(ep["images"]), files(ep["props"]), print, job / "plain.mp4", False, ep["chapters"],
-                      ep.get("moods")))
+                      ep.get("moods"), ep.get("end_at")))
         return 0
     if not (args.scene and args.out):
         ap.error("--scene and --out are required, or --plain")
