@@ -422,7 +422,8 @@ def _advance_episode(job: Path, say) -> None:
         if not _promote(job, "images_ok", "rendered"):  # rejected while rendering
             return
         log(job, "Video ready")
-        series.record(folder, n, job, ep["day_range"], ep["summary"])
+    if p.get_status(job) == "rendered" and unrecorded(job):  # its place in the story so far; on Retry if that failed
+        series.record(folder, n, job, ep["day_range"], ep["summary"], ep["locations"])
         if p.get_status(job) == "rejected":  # rejected as it was recorded: out of the story again (web.act), no Shorts
             return series.unrecord(folder, job)
         log(job, f"Ep. {n} added to the season's story so far")
@@ -434,6 +435,30 @@ def _advance_episode(job: Path, say) -> None:
             except Exception as e:
                 log(job, f"Shorts not all made: {e}. Press Retry to make the rest.")
         _phone_copy(job)
+
+
+def unrecorded(job: Path) -> bool:
+    """A rendered episode whose season's story so far doesn't hold it (its record failed after the render): advance
+    records it again. False when its season can't be read."""
+    import series
+    try:
+        _, season = series.season_of(job)
+        return job.name not in {e["job"] for e in season["episodes"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def reject_shorts(job: Path) -> None:
+    """Rejects the Shorts cut from the episode job that aren't posted or rejected yet, stopping any being made: Fix all
+    does before its remake cuts new ones, and Reject with the episode."""
+    for short in jobs():
+        try:
+            mine = json.loads((short / "from_episode.json").read_text(encoding="utf-8"))["episode_job"] == job.name
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if mine and p.get_status(short) not in ("done", "rejected"):
+            p.set_status(short, "rejected")
+            cancel(short)
 
 
 FACTS = "facts.json"  # an episode's facts verdict, [passed, message], as advance or Fix all got it: its page shows it
@@ -578,21 +603,15 @@ def rework_episode(job: Path) -> None:
                                                             "later" if failed else ""))
         redo = episode.rework_episode(ep, season, n, series.cast(ch.key), ch.kind, fixable)
         scale = sum(real) / sum(skit.estimate_seconds(ln["say"]) for ln in ep["lines"]) if real else 1
-        again, _ = _checked(redo, season, n, [skit.estimate_seconds(ln["say"]) * scale for ln in redo["lines"]])
+        again, _ = _checked(redo, season, n, [skit.estimate_seconds(ln["say"]) * scale for ln in redo["lines"]]
+                            if real else None)  # no voices: estimated at its engine's rate, as the page does
         if len(again) >= len(failed):
             return note(job, "Fix all found no better version: the episode stays as it was.")
         script.write_text(json.dumps({**redo, "reworked": True}, ensure_ascii=False, indent=1), encoding="utf-8")
         for name in ("lines", "video.mp4", "thumbnail.jpg", "comment.txt", "shorts.json"):  # Shorts picked anew
             path = job / name
             shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
-        for short in jobs():  # cut from the old version: new ones are cut from this one
-            try:
-                mine = json.loads((short / "from_episode.json").read_text(encoding="utf-8"))["episode_job"] == job.name
-            except (OSError, ValueError, KeyError):
-                continue
-            if mine and p.get_status(short) not in ("done", "rejected"):
-                p.set_status(short, "rejected")
-                cancel(short)
+        reject_shorts(job)  # cut from the old version: new ones are cut from this one
         p.set_status(job, "drafted")  # advance checks its facts first: never made with unchecked facts
         remake = True
         log(job, "Reworked the episode")
@@ -1014,9 +1033,9 @@ def export_kits() -> None:
 
 def stalled(job: Path) -> bool:
     action = p.next_action(job)
-    if action == "await_post" and (job / "episode.json").exists():  # a rendered episode still owing its Shorts
+    if action == "await_post" and (job / "episode.json").exists():  # a rendered episode owing its Shorts or its record
         import episode_shorts
-        return episode_shorts.missing(job)
+        return episode_shorts.missing(job) or unrecorded(job)
     return action in ("make_scenes", "make_images", "render", "transcribe", "pick_moments", "cut_clips") or (
         action == "await_script" and not (job / "script.txt").exists())
 

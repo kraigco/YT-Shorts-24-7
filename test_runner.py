@@ -1071,6 +1071,50 @@ def test_episode_retry_makes_missing_shorts():
             runner._phone_copy = orig
 
 
+def test_fix_all_estimates_a_rewrite_at_its_engine_rate():
+    # Fix all on an episode with no voices judges it, and its rewrite, as its page does: episode_checks' estimate at
+    # the engine's rate (seconds None), never skit.estimate_seconds' 2.6.
+    import shutil
+    from test_episode import reply
+    with episode_stubs(lantern=False, rework=reply(False)) as (key, folder, calls):
+        job, orig = runner.new_episode(key), runner._checked
+        runner.advance(job)
+        shutil.rmtree(job / "lines")  # its voices are gone
+        seen = []
+
+        def checked(ep, season, n, seconds=None):
+            seen.append(seconds)
+            return (["Ending: subscribe and watch Ep. 4"] if len(seen) == 1 else []), None
+        runner._checked = checked
+        try:
+            runner.rework_episode(job)
+        finally:
+            runner._checked = orig
+        assert seen[:2] == [None, None], seen
+
+
+def test_rendered_episode_records_again():
+    # A rendered episode missing from its season's story (its record failed after the render) is stalled: Retry
+    # records it again and remakes nothing.
+    import series
+    with episode_stubs() as (key, folder, calls):
+        job, orig = runner.new_episode(key), runner._phone_copy
+        runner._phone_copy = lambda job, pin=True: calls.append(("phone", job.name))
+        try:
+            runner.advance(job)
+            assert not runner.stalled(job)
+            series.unrecord(folder, job)
+            assert runner.unrecorded(job) and runner.stalled(job) and runner.unfinished(job)
+            made = len(calls)
+            runner.advance(job)  # Retry
+            assert job.name in {e["job"] for e in series.load(folder)["episodes"]} and not runner.stalled(job)
+            assert [c[0] for c in calls[made:]] == ["phone"]  # no voices, render or Shorts again
+            ep = json.loads((job / "episode_script.json").read_text(encoding="utf-8"))
+            assert set(ep["locations"]) <= set(series.load(folder)["locations"])  # its places joined the season's
+        finally:
+            runner._phone_copy = orig
+
+
 def test_episode_gemini_budget():
     # At most about 10 Gemini requests an episode (Task 12's ruling), counted through every real step that asks it:
     # the write, its facts, one look at all its new pictures, the Shorts' pick and their posts (each with its pinned

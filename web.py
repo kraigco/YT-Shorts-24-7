@@ -1309,6 +1309,15 @@ def season_on(key: str) -> bool:
 
 
 def series_panel(ch: channels.Channel, error: str = "") -> str:
+    """_series_panel, or a note when the channel's season or premises file has the wrong shape: home never fails."""
+    try:
+        return _series_panel(ch, error)
+    except Exception as e:  # e.g. a season.json whose episodes aren't a list, a premises file of strings
+        return ('<section class="panel series" id="series" aria-labelledby="h-series"><h2 id="h-series">Series</h2>'
+                f'<p class="alert after">Can\'t read this channel\'s seasons: {esc(repr(e))}</p></section>')
+
+
+def _series_panel(ch: channels.Channel, error: str = "") -> str:
     """The channel's season of long-form episodes. One being made: its title, "Ep. 2 of 6 · Day 5-11", the story so
     far (its last summary) and Make next episode. None: New season, then Gemini's 3 ideas to pick from; while Gemini
     works on one (runner.SEASON_WORK) the page updates by itself. Each form carries a version, so a double press or a
@@ -1786,6 +1795,9 @@ def origin(job: Path) -> str:
             f'<p class="meta">From Ep. {esc(mark.get("n", ""))}</p>')
 
 
+EPISODE_ACTIONS = {"reject", "posted", "youtube", "rework", "delete"}  # what an episode's page offers (rework: Fix all)
+
+
 def act(job: Path, action: str, form: dict[str, str]) -> None:
     """Apply one button press. Stale or double submits (the status already moved on) do nothing,
     and so does anything but Cancel or Reject while a step runs: advance couldn't claim the job, so it would stall."""
@@ -1799,6 +1811,8 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
             runner.start(runner.advance, job)
         return
     if not runner.allowed(action, p.get_status(job)):
+        return
+    if is_episode(job) and action not in EPISODE_ACTIONS:  # a Short's script, scene or post action would break it
         return
     made = p.get_status(job) == "rendered"  # changes to a finished video wait for one Re-render
     if action in ("approve_script", "save_script", "revise_script"):
@@ -1858,6 +1872,7 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
         runner.note(job, "")  # an old "press Retry" note would outlive the job
         runner.cancel(job)  # a running step stops at its next safe point
         if is_episode(job):  # out of its season's story: Make next episode makes this number again
+            runner.reject_shorts(job)  # and its Shorts not posted yet, which point to it
             try:
                 series.unrecord(series.season_of(job)[0], job)
             except (OSError, ValueError, KeyError):  # its season is gone: there's no story to leave

@@ -1,4 +1,4 @@
-import contextlib, hashlib, http.client, io, json, os, pathlib, re, tempfile, threading, time, urllib.parse
+import contextlib, hashlib, http.client, io, json, os, pathlib, re, shutil, tempfile, threading, time, urllib.parse
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -1604,6 +1604,15 @@ def test_series_panel_states():
         (season_folder("skits") / "season.json").write_text("{broken", encoding="utf-8")
         skits = call("GET", "/", Cookie=SKITS)[1].decode()  # a broken season file never takes home down
         assert "Can't read this channel's seasons: Expecting" in skits and 'id="topics"' in skits
+        (season_folder("skits") / "season.json").write_text('{"episodes": "none", "episodes_planned": 7}',
+                                                             encoding="utf-8")
+        resp, skits = call("GET", "/", Cookie=SKITS)  # the right JSON, the wrong shape: still no 500
+        assert resp.status == 200 and "Can't read this channel's seasons" in skits.decode()
+        (season_folder("skits") / "season.json").unlink()
+        runner.premises_path("skits").write_text('["just a string"]', encoding="utf-8")
+        resp, skits = call("GET", "/", Cookie=SKITS)
+        assert resp.status == 200 and "Can't read this channel's seasons" in skits.decode()
+        (season_folder("skits") / "season.json").write_text("{broken", encoding="utf-8")
         runner.premises_path("skits").write_text(json.dumps(picks), encoding="utf-8")
         for path, form in (("/series/propose", {"version": web.fingerprint(json.dumps(picks))}),
                            ("/series/new", {"version": web.fingerprint(json.dumps(picks)), "pick": "0"})):
@@ -1721,8 +1730,18 @@ def test_rejected_episode_leaves_the_story():
     with dashboard() as (call, started, port), seasons():
         job = episode_job()
         series.record(season_folder("lantern"), 3, job, "Day 12-16", "You follow the lights.")
+        shorts = []
+        for status in ("rendered", "script_ok", "done"):  # its Shorts: waiting, being made, posted
+            short = new_job(f"Short {status}")
+            (short / "from_episode.json").write_text(json.dumps({"season": "survive-the-mothman", "n": 3,
+                                                                 "episode_job": job.name}), encoding="utf-8")
+            set_status(short, status)
+            shorts.append(short)
         call("POST", f"/job/{job.name}/reject", {})
         assert get_status(job) == "rejected"
+        assert [get_status(s) for s in shorts] == ["rejected", "rejected", "done"]  # the posted one stays posted
+        for short in shorts:  # out of the way of the episodes counted below
+            shutil.rmtree(short)
         assert [e["n"] for e in series.load(season_folder("lantern"))["episodes"]] == [1, 2]
         home = call("GET", "/")[1]
         assert "Ep. 2 of 6 · Day 5-11" in home.decode()
@@ -1745,6 +1764,24 @@ def test_rejected_episode_leaves_the_story():
         call("POST", "/series/next", {"version": version(home, "series")})
         [four] = [j for j in runner.jobs() if j not in (job, again, two, remade)]
         assert json.loads((four / "episode.json").read_text(encoding="utf-8"))["n"] == 4
+
+
+def test_episode_refuses_short_actions():
+    # An episode's page offers Reject, Mark posted, Upload and Fix all; a Short's script, scene or post action posted to
+    # it (a stale form, a crafted request) does nothing, where it would break the episode.
+    with dashboard() as (call, started, port), seasons():
+        drafted, made = episode_job(status="drafted", voiced=False), episode_job(n=4)
+        for job, action, form in ((drafted, "approve_script", {"script": "A Short's script."}),
+                                  (drafted, "save_script", {"script": "A Short's script."}),
+                                  (made, "revise_script", {"script": "A Short's script."}),
+                                  (made, "save_post", {"title": "New title"}), (made, "regen", {"n": "1"}),
+                                  (made, "rerender", {}), (made, "restyle", {"palette": "red"}),
+                                  (made, "describe", {}), (made, "thumbnail", {"scene": "1"})):
+            resp, _ = call("POST", f"/job/{job.name}/{action}", form)
+            assert resp.status == 303 and not (job / "script.txt").exists() and not (job / "scenes.json").exists()
+        assert started == [] and get_status(drafted) == "drafted" and get_status(made) == "rendered"
+        call("POST", f"/job/{made.name}/rework", {})  # Fix all still works
+        assert started == [(runner.rework_episode, made)]
 
 
 def test_episode_job_page():

@@ -90,6 +90,7 @@ def made_episode(lantern: bool = True):
         ep = episode_fixture(lantern)
         ep["lines"][5]["show"] = "red eyes"
         (job / episode.SCRIPT).write_text(json.dumps(ep), encoding="utf-8")
+        series.record(folder, 3, job, ep["day_range"], ep["summary"])  # rendered: in the story so far
         (job / "lines").mkdir()
         for i in range(len(ep["lines"])):
             wav(job / "lines" / f"{i + 1:02d}.wav", (LINE_S, 0.1 + i / 1000), rate=8000)
@@ -181,6 +182,10 @@ def test_make_shorts_retry():
         assert json.loads((short / "from_episode.json").read_text(encoding="utf-8"))["episode_job"] == job.name
         (job / es.SHORTS).write_text(json.dumps({"moments": [], "made": {}}), encoding="utf-8")
         assert not es.missing(job)  # Gemini found no moment: no Short is owed
+        (job / es.SHORTS).unlink()
+        pipeline.set_status(job, "rejected")  # rejected meanwhile: no Shorts are made of it, nothing asked
+        prompts.clear()
+        assert es.make_shorts(job) == [] and prompts == []
 
 
 def test_episode_short_uses_season_cast():

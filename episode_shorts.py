@@ -126,6 +126,8 @@ def make_shorts(job: Path) -> list[Path]:
 
     def save() -> None:
         (job / SHORTS).write_text(json.dumps(plan), encoding="utf-8")
+    if p.get_status(job) != "rendered":
+        return []
     plan = _plan(job)
     if "moments" not in plan:
         plan = {"moments": [list(m) for m in pick_moments(ep, episode_video.timings(wavs, ep))], "made": {}}
@@ -135,6 +137,8 @@ def make_shorts(job: Path) -> list[Path]:
     todo = [(a, b) for a, b in plan["moments"] if f"{a}-{b}" not in plan["made"]]
     made, posts = [], _posts([ep["lines"][a:b + 1] for a, b in todo], season["title"], n, ch) if todo else []
     for (first, last), post in zip(todo, posts):  # the posts first: a Gemini error leaves nothing half made
+        if p.get_status(job) != "rendered":  # rejected (or remade) meanwhile: no Shorts of it
+            break
         lines = ep["lines"][first:last + 1]
         places = {k: v for k, v in ep["locations"].items() if any(ln["where"] == k for ln in lines)}
         props = {k: v for k, v in ep["props"].items() if any(ln["show"] == k for ln in lines)}
