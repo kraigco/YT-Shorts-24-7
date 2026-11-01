@@ -1,10 +1,11 @@
 """A long-form episode's motion graphics: a 1920x1080 HyperFrames page that motion.py records over the episode's
 caption-free picture (episode_video.py). The title card on chapter 1 ("SURVIVE THE MOTHMAN · EP. 3 · DAY 9") and a DAY
-card at every other chapter, each a full-frame interstitial on a near-opaque backdrop; subtitles in the band under the
-stickmen's feet; and for the last 15 s an end screen over the whole frame darkened: the channel, SUBSCRIBE pressed, the
-bell and "Next: Ep. 4" (or "Season finale") in the left third, the rest kept clear for the video tiles placed in
-Studio. Lantern Tales looks like its Shorts (lantern_motion.py: Cinzel, Oswald, amber),
-Roommate Wars like its skits (skit_motion.py: Nunito pills in the speaker's colour). It loads nothing but assets/."""
+card at every other chapter, each a full-frame interstitial on a near-opaque backdrop; karaoke subtitles in the band
+under the stickmen's feet (a card's words all shown, the one being said lit up); and for the last 15 s an end screen
+over the whole frame darkened: the channel, SUBSCRIBE pressed, the bell and "Next: Ep. 4" (or "Season finale") in the
+left third, the rest kept clear for the video tiles placed in Studio. Lantern Tales looks like its Shorts
+(lantern_motion.py: Cinzel, Oswald, amber), Roommate Wars like its skits (skit_motion.py: Nunito pills in the
+speaker's colour). It loads nothing but assets/."""
 import html
 import re
 import string
@@ -196,7 +197,11 @@ SKELETON = """<!doctype html>
     const E = $("#end"), S = +E.dataset.start, D = +E.dataset.duration, P = S + 1.4;  // the press, 1.4 s in
     const loops = (t, step) => Math.max(0, Math.floor(t / step));  // a finite repeat that fills t s
 %%JS%%
-    $$(".sub .w").forEach((w) => pop(w, +w.dataset.t));  // each word on its spoken time
+    // karaoke: a card shows all its words at once; each lights up from its spoken time until the next one's
+    $$(".sub").forEach((c) => {
+      const ws = [...c.querySelectorAll(".w")], end = +c.dataset.start + +c.dataset.duration;
+      ws.forEach((w, i) => say(w, +w.dataset.t, i + 1 < ws.length ? +ws[i + 1].dataset.t : end));
+    });
     $$(".sub [data-out]").forEach((l) => tl.to(l, { opacity: 0, duration: 0.12, ease: "power2.in" }, +l.dataset.out - 0.12));
     window.__timelines = window.__timelines || {};
     window.__timelines["main"] = tl;
@@ -266,12 +271,13 @@ LANTERN = {"css": """
                     '5l16 15-16 15" fill="none" stroke="#ffb547" stroke-width="6" stroke-linecap="round" '
                     'stroke-linejoin="round"/></svg>',
            "js": """
-    // subtitles: words pop in as the Shorts' captions do; the key word flares hot, then settles to amber
-    function pop(w, t) {
-      const hot = w.classList.contains("k");
-      tl.fromTo(w, { opacity: 0, y: 10, scale: hot ? 0.75 : 0.85 },
-        { opacity: 1, y: 0, scale: 1, duration: hot ? 0.26 : 0.18, ease: hot ? "back.out(2.4)" : "back.out(1.8)" }, t);
-      if (hot) tl.fromTo(w, { color: "#fff4dc" }, { color: "#ffb547", duration: 0.45, ease: "power2.out" }, t);
+    // subtitles: the word being said glows candle-bright and lifts, then settles back (a key word to its amber)
+    function say(w, t, u) {
+      const rest = w.classList.contains("k") ? "#ffb547" : "#f6efe4", lit = "#ffd27a";
+      tl.fromTo(w, { color: rest, scale: 1 }, { color: lit, scale: 1.12, duration: 0.08, ease: "power2.out",
+        immediateRender: false }, t);
+      tl.fromTo(w, { color: lit, scale: 1.12 }, { color: rest, scale: 1, duration: 0.1, ease: "power2.in",
+        immediateRender: false }, Math.max(u, t + 0.08));
     }
 
     // cards: the night closes in, the big line catches like a wick, the rule and the chapter rise; then they lift away
@@ -377,9 +383,12 @@ SKIT = {"css": """
         tl.to(sel, { x: (k % 2 ? -1 : 1) * amp * (1 - k / (n + 1)), duration: step, ease: "none" }, t + (k - 1) * step);
       tl.to(sel, { x: 0, duration: step, ease: "none" }, t + n * step);
     }
-    // subtitles: a line's pill pops in its speaker's colour; its words pop as they are said
-    function pop(w, t) {
-      tl.fromTo(w, { opacity: 0, scale: 0.4, y: 14 }, { opacity: 1, scale: 1, y: 0, duration: 0.2, ease: "back.out(1.8)" }, t);
+    // subtitles: a line's pill pops in its speaker's colour with all its words; the word said turns sun-yellow
+    function say(w, t, u) {
+      tl.fromTo(w, { color: "#ffffff", scale: 1 }, { color: "%%SUN%%", scale: 1.15, duration: 0.08, ease: "power2.out",
+        immediateRender: false }, t);
+      tl.fromTo(w, { color: "%%SUN%%", scale: 1.15 }, { color: "#ffffff", scale: 1, duration: 0.1, ease: "power2.in",
+        immediateRender: false }, Math.max(u, t + 0.08));
     }
     $$(".sub.first .pill").forEach((p) => tl.fromTo(p, { scale: 0.7, opacity: 0 },
       { scale: 1, opacity: 1, duration: 0.22, ease: "back.out(2.2)" }, +p.closest(".sub").dataset.start));

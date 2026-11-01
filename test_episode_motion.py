@@ -66,6 +66,13 @@ def test_page():
         assert int(left) + int(width) * float(scale) <= 1920 / 3, (left, width, scale)
         assert not re.search(r"https?://", html)
         assert 'data-width="1920" data-height="1080"' in html
+        # karaoke: a card's words all show from its start (never an empty or half-empty pill); the one being said is
+        # lit from its time until the next word's, the last until the card ends
+        say = re.search(r"function say\(w, t, u\) \{(.*?)\n    \}", html, re.S)
+        assert say and "opacity" not in say[1] and "color" in say[1] and "scale" in say[1], html[-6000:]
+        assert "function pop" not in html and "pop(w" not in html
+        assert "ws.forEach((w, i) => say(w, +w.dataset.t, i + 1 < ws.length ? +ws[i + 1].dataset.t : end))" in html
+        assert not re.search(r"\.(?:w|line|pill)[^{]*\{[^}]*opacity: 0", html.split("</style>")[0])  # none hidden
     assert 'aria-label="SURVIVE THE MOTHMAN · EP. 3 · DAY 9"' in lantern
     assert 'aria-label="PRANK WAR · EP. 3 · DAY 9"' in skit
     assert 'aria-label="DAY 10 · Red Eyes"' in lantern
