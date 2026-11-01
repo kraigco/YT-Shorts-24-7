@@ -878,7 +878,7 @@ def page(body: str, refresh: int = 0, title: str = "", nav: bool = True) -> str:
     name = f"{esc(title)} · Shorts Studio" if title else "Shorts Studio"
     kits = ('<a class="nav" href="https://onedrive.live.com/" target="_blank" rel="noopener" title="Shorts Studio '
             'folder: each finished video, thumbnail and post text">OneDrive</a>' if nav and runner.kit_dir() else "")
-    links = '<a class="nav" href="/settings">Settings</a>'
+    links = '<a class="nav" href="/office">Office</a><a class="nav" href="/settings">Settings</a>'
     access = ('<span class="local">Local · only this PC can open it</span>' + kits + (
                   links if nav else "") if not os.environ.get("DASHBOARD_PASSWORD")
               else '<span class="local">Private · password protected</span>' + kits + (
@@ -1685,6 +1685,409 @@ def act(job: Path, action: str, form: dict[str, str]) -> None:
         runner._phone_copy(job, pin=False)
 
 
+# The Office (/office): the pipeline's work as six pixel-art workers at their desks. Read-only, from what runner already
+# tracks (BUSY, each job's last log line, SUGGESTING); it changes nothing. All motion is CSS keyframes, no script.
+OFFICE_CSS = """
+/* Pixel-art workers on a tiled floor. The art is SVG rects with crisp edges, 4 px a pixel (3 on a phone); the words
+   keep the dashboard's own type and colours. Motion steps like sprite frames, and --t (from the server's clock) keeps
+   every loop in step across the 4 s refreshes. */
+.office { --ch: #8693a8; --pxc: polygon(2px 0, calc(100% - 2px) 0, calc(100% - 2px) 2px, 100% 2px,
+  100% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 2px calc(100% - 2px),
+  0 calc(100% - 2px), 0 2px, 2px 2px);
+  display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; margin-top: 18px; }
+.ch-lantern { --ch: #f5a524; } .ch-skits { --ch: #2dd4bf; }
+.floor { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: row dense; align-items: end;
+  gap: 36px 16px; padding: 28px 16px 22px; border: 1px solid var(--line); border-radius: 8px;
+  background: repeating-conic-gradient(#0f1729 0 25%, #111a2e 0 50%) 0 0 / 32px 32px; }
+.desk { --shade: color-mix(in srgb, var(--shirt) 68%, #000); display: grid; grid-template-columns: minmax(0, 1fr);
+  justify-items: center; align-content: end; gap: 6px; min-width: 0; text-align: center; }
+.plate { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 8px; }
+.plate h2 { font-size: 15px; } .plate span, .desk .st { font-size: 13px; color: var(--faint); }
+.desk.busy .st { color: var(--cyan); }
+.art { display: block; padding: 4px; border-radius: 6px; transition: background-color .15s; }
+.art:hover, .desk.open .art { background: rgba(163, 177, 198, .1); }
+.px { display: block; width: 192px; height: 144px; image-rendering: pixelated; }
+.px * { transform-box: fill-box; }
+.px .a { fill: #3a4a68; } .px .b { fill: #26324d; } .px .c { fill: #1a2440; } .px .e { fill: #060a14; }
+.px .f { fill: #5b6f8f; } .px .m { fill: #a3b1c6; } .px .w { fill: #e8eef5; } .px .o { fill: #3f6fb0; }
+.px .n { fill: #5a9a5a; } .px .g { fill: var(--ch); } .px .q { fill: color-mix(in srgb, var(--ch) 16%, #060a14); }
+.px .h { fill: var(--hair); } .px .s { fill: var(--skin); } .px .t { fill: var(--shirt); } .px .u { fill: var(--shade); }
+.px .k { fill: var(--acc); }
+.px .tap { animation: tap .5s steps(1) var(--t) infinite; }
+.px .tap2 { animation: tap .5s steps(1) calc(var(--t) - .25s) infinite; }
+.px .talk { animation: tap .4s steps(1) var(--t) infinite; }
+.px .paint { animation: paint 2s steps(1) var(--t) infinite; }
+.px .sip { animation: sip 6s steps(1) var(--t) infinite; }
+.px .nod { animation: nod 4s steps(1) var(--t) infinite; }
+.px .zz { animation: zz 3s steps(6) var(--t) infinite; }
+.px .blink { animation: blink 1s steps(1) var(--t) infinite; }
+.px .wipe { animation: wipe 4s steps(5) var(--t) infinite; }
+.px .wiper { animation: wiper 4s steps(6) var(--t) infinite; }
+.px .wave path { transform-origin: 50% 50%; animation: wave .6s steps(3) var(--t) infinite; }
+.px .wave path:nth-child(2n) { animation-delay: calc(var(--t) - .2s); }
+.px .wave path:nth-child(3n) { animation-delay: calc(var(--t) - .4s); }
+.px .roll { animation: roll 3s steps(9) var(--t) infinite; }
+.px .lift { animation: lift 1.2s steps(4) var(--t) infinite; }
+.px .fill { transform-origin: 0 0; animation: fill 4s steps(7) var(--t) infinite; }
+.px .scan { animation: scan 4s steps(1) var(--t) infinite; }
+@keyframes tap { 50% { transform: translateY(-1px); } }
+@keyframes paint { 25%, 75% { transform: translateX(-1px); } 50% { transform: translate(-2px, 1px); } }
+@keyframes sip { 60% { transform: none; } 70%, 90% { transform: translate(-2px, -4px); } }
+@keyframes nod { 50%, 100% { transform: translateY(1px); } }
+@keyframes zz { from { transform: translateY(2px); opacity: 0; } 20% { opacity: 1; }
+  to { transform: translate(2px, -4px); opacity: 0; } }
+@keyframes blink { 50% { opacity: 0; } }
+@keyframes wipe { from { transform: translateY(-10px); } }
+@keyframes wiper { from { transform: translateX(-18px); } }
+@keyframes wave { 50% { transform: scaleY(.25); } }
+@keyframes roll { to { transform: translateX(-18px); } }
+@keyframes lift { from { transform: translateY(2px); } to { transform: translateY(-2px); } }
+@keyframes fill { from { transform: scaleX(0); } }
+@keyframes scan { 25% { transform: translate(8px, 1px); } 50% { transform: translate(5px, 3px); }
+  75% { transform: translate(1px, 2px); } }
+/* Speech bubbles, tickets and the popup: pixel corners (--pxc) and a stepped tail drawn in box-shadow pixels. */
+.say, .pop { position: relative; width: 100%; padding-bottom: 8px; text-align: left; --f: var(--raised); }
+.say { max-width: 290px; --b: color-mix(in srgb, var(--ch) 55%, var(--line-strong)); }
+.say:hover { --f: var(--hover); }
+.say::after, .pop::after { content: ""; position: absolute; top: calc(100% - 10px); width: 2px; height: 2px; }
+.say::after { left: calc(50% - 5px); background: var(--b); box-shadow: 2px 0 var(--f), 4px 0 var(--f),
+  6px 0 var(--f), 8px 0 var(--b), 0 2px var(--b), 2px 2px var(--f), 4px 2px var(--f), 6px 2px var(--b), 0 4px var(--b),
+  2px 4px var(--f), 4px 4px var(--b), 0 6px var(--b), 2px 6px var(--b), 0 8px var(--b); }
+.bub, .tix a, .boxes a, .pop-in { clip-path: var(--pxc); }
+.bub { display: grid; gap: 4px; min-height: 44px; padding: 10px 12px 12px; background: var(--f);
+  border: 2px solid var(--b); color: var(--text); text-decoration: none; }
+.bub b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: 15px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.office a:hover { color: var(--text); }
+.office :is(.bub, .tix a, .boxes a):focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--amber); }
+.who { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.pip { flex: none; width: 8px; height: 8px; background: var(--ch); }
+.now { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.tix { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px;
+  width: 100%; max-width: 270px; }
+.tix a { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 10px; background: var(--surface);
+  border: 2px solid color-mix(in srgb, var(--ch) 40%, var(--line)); font-size: 13px; text-decoration: none; }
+.tix span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.tix em, .pop .log { font: 500 12px/1.6 var(--mono); font-style: normal; color: var(--faint); }
+.pop { width: min(360px, 100%); }
+.pop:focus { outline: 0; }
+.pop::after { left: calc(50% - 7px); background: var(--line-strong); box-shadow: 2px 0 var(--f), 4px 0 var(--f),
+  6px 0 var(--f), 8px 0 var(--f), 10px 0 var(--f), 12px 0 var(--line-strong), 2px 2px var(--line-strong),
+  4px 2px var(--f), 6px 2px var(--f), 8px 2px var(--f), 10px 2px var(--line-strong), 4px 4px var(--line-strong),
+  6px 4px var(--f), 8px 4px var(--line-strong), 6px 6px var(--line-strong); }
+.pop-in { background: var(--f); border: 2px solid var(--line-strong); }
+.pop-bar { display: flex; align-items: center; gap: 8px; padding-left: 14px; background: var(--rail);
+  border-bottom: 2px solid var(--line-strong); }
+.pop-bar h3 { flex: 1; min-width: 0; font-size: 15px; } .pop-bar h3 span { font-size: 13px; font-weight: 400; color: var(--faint); }
+.pop-x { display: grid; place-items: center; flex: none; width: 44px; height: 44px; color: var(--muted); }
+.pop-x:hover { color: var(--text); background: var(--hover); }
+.pop ul { list-style: none; margin: 0; padding: 0; }
+.pop li, .pop .does { display: grid; gap: 5px; padding: 12px 14px; }
+.pop li + li { border-top: 1px solid var(--line); }
+.pop li > a { justify-self: start; font-weight: 600; overflow-wrap: anywhere; text-decoration-color: var(--line-strong); }
+.pop .log { margin: 4px 0 0; padding: 8px 10px; border-radius: 4px; background: var(--rail); white-space: pre-wrap;
+  overflow-wrap: anywhere; }
+.pop .log b { color: var(--text); font-weight: 500; }
+.pop .does { color: var(--muted); font-size: 14px; }
+/* The waiting shelf: each job a box on a plank. */
+.shelf h2 { display: flex; align-items: center; gap: 8px; }
+.boxes { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 14px; }
+.boxes li { position: relative; padding-bottom: 6px; border-bottom: 4px solid var(--line-strong); }
+.boxes li::before, .boxes li::after { content: ""; position: absolute; bottom: -10px; left: 12px; width: 4px; height: 6px;
+  background: var(--line-strong); }
+.boxes li::after { left: auto; right: 12px; }
+.boxes a { display: grid; gap: 2px; min-height: 44px; padding: 8px 10px; background: var(--raised);
+  border: 2px solid color-mix(in srgb, var(--ch) 45%, var(--line)); text-decoration: none; }
+.boxes b { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.boxes span { font-size: 13px; color: var(--muted); }
+@media (max-width: 1180px) { .office { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .floor { grid-template-columns: repeat(2, minmax(0, 1fr)); } .desk.open { grid-column: 1 / -1; } }
+@media (max-width: 560px) {
+  .floor { gap: 28px 8px; padding: 18px 8px 14px; background-size: 24px 24px; }
+  .px { width: 144px; height: 108px; } .art { padding: 2px; }  /* two desks side by side down to 360 px */
+  .plate { flex-direction: column; align-items: center; }  /* every plate the same height: desks stay in line */
+  .bub { padding: 8px 9px 10px; } .bub b { font-size: 14px; }
+}
+@media (pointer: coarse) { .tix a { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .office * { animation: none !important; } }
+/* A refresh shows the same office: no page fade, each desk cross-fades on its own (view-transition-name). */
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+}
+"""
+# key: name, role, what it does (its popup while idle), idle habit
+WORKERS = {
+    "scout": ("Scout", "Topics and trends", "Finds what to make next: asks Gemini for fresh topics, reads rival "
+              "channels' rising Shorts, and rewrites each channel's niche every Monday.", "coffee"),
+    "writer": ("Writer", "Scripts and skits", "Writes each story's script or skit with Gemini, then splits a script "
+               "into its scenes.", "doze"),
+    "artist": ("Artist", "Scene images", "Draws every scene picture and a skit's backgrounds, for free: Cloudflare's "
+               "free tier and this PC's graphics card, as Settings says.", "coffee"),
+    "voice": ("Voice", "Narration and voices", "Reads the narration in your cloned voice, gives a skit's cast their "
+              "voices, and transcribes clip videos.", "doze"),
+    "editor": ("Editor", "The video", "Cuts it all together: zoom clips, music, whooshes, captions and motion "
+               "graphics, then levels the sound.", "coffee"),
+    "publisher": ("Publisher", "YouTube uploads", "Uploads a finished video to YouTube when you press Upload to "
+                  "YouTube. Never by itself.", "doze"),
+}
+HABITS = {"coffee": "coffee break", "doze": "dozing"}
+DOING = {"writer": ("Writing", "writing"), "artist": ("Drawing images", "drawing images for"),
+         "voice": ("Recording voices", "voicing"), "editor": ("Editing the video", "editing"),
+         "publisher": ("Uploading", "uploading")}  # (name plate, sentence)
+# The desk a running job sits at: the first worker with one of its words in the job's last log line (runner, pipeline,
+# skit_video, uploader and clips write them), else its step (STAGE_DESK). Order matters: "Drawing the frames…" is a
+# skit's render (Editor), not its backgrounds (Artist); "Narration ready" ends the voice, inside the render.
+DESK_WORDS = (
+    ("publisher", ("uploading to youtube", "on youtube", "thumbnail not set")),
+    ("editor", ("drawing the frames", "leveling the sound", "zoom clip", "joining", "whoosh", "motion graphics",
+                "captions", "timing the words", "narration ready", "cutting clip")),
+    ("voice", ("voice", "narrat", "transcrib", "chatterbox")),
+    ("artist", ("draw", "image", "scene ")),
+    ("writer", ("writing", "splitting", "rework", "fixing the viral", "moments", "script", "skit", "description")),
+)
+STAGE_DESK = ("writer", "writer", "artist", "editor", "publisher", "publisher")
+CLIP_DESK = ("voice", "voice", "writer", "editor", "publisher", "publisher")
+LOOKS = {"scout": ("#c68642", "#3b2a20", "#6b7f45", "#4f6a32"), "writer": ("#f1c27d", "#231c2e", "#4f6d9a", "#4f6d9a"),
+         "artist": ("#8d5524", "#16121a", "#8a5a8f", "#c25b72"), "voice": ("#e0ac69", "#7a4322", "#a3573f", "#a3573f"),
+         "editor": ("#ffdbac", "#9aa3ad", "#4f5aa3", "#4f5aa3"),
+         "publisher": ("#6b4423", "#2b1a10", "#3f7a5c", "#d9c27a")}  # skin, hair, shirt, hat
+
+
+def _runs(x0: int, y0: int, rows: str) -> list[tuple]:
+    """Pixel rows ('/' between rows, a letter per pixel, '.' clear) as (x, y, w, h, colour) runs."""
+    return [(x0 + m.start(), y0 + dy, len(m[0]), 1, m[1]) for dy, row in enumerate(rows.split("/"))
+            for m in re.finditer(r"([^.])\1*", row)]
+
+
+def _g(rects: list, cls: str = "", split: bool = False) -> str:
+    """One <path> per colour, or per rect with split (to animate each); a letter is a CSS class, '#…' a fill."""
+    paths: dict = {}
+    for i, (x, y, w, h, c) in enumerate(rects):
+        paths.setdefault(i if split else c, [c, ""])[1] += f"M{x} {y}h{w}v{h}h-{w}z"
+    body = "".join(f'<path {"fill" if c[0] == "#" else "class"}="{c}" d="{d}"/>' for c, d in paths.values())
+    return f'<g class="{cls}">{body}</g>' if cls else body
+
+
+# A 48x36 scene from behind the worker: the desk and monitor, the worker in its chair, the props either side.
+DESK_PX = [(2, 17, 44, 3, "a"), (2, 20, 44, 3, "b"), (3, 23, 2, 12, "b"), (43, 23, 2, 12, "b"), (14, 2, 20, 13, "c"),
+           (15, 3, 18, 11, "e"), (22, 15, 4, 2, "c"), (19, 17, 10, 1, "c"), (15, 18, 18, 1, "f")]
+CHAIR_PX = [(19, 29, 10, 1, "c"), (18, 30, 12, 4, "c"), (19, 30, 10, 1, "b"), (23, 34, 2, 1, "c"), (19, 35, 10, 1, "c")]
+TORSO_PX = [(22, 22, 4, 1, "s")] + _runs(16, 23, "..ttttuuuutttt../.tttttttttttttt./" + "/".join(["tttttttuuttttttt"] * 6))
+HEAD_PX = _runs(19, 14, "...hhhh.../..hhhhhh../.hhhhhhhh./.hhhhhhhh./shhhhhhhhs/shhhhhhhhs/.hhhhhhhh./..hhhhhh../"
+                        "...ssss...")
+HAND_L, HAND_R = [(15, 20, 2, 5, "t"), (15, 18, 2, 2, "s")], [(31, 20, 2, 5, "t"), (31, 18, 2, 2, "s")]
+MUG_PX = [(31, 20, 2, 3, "t"), (31, 18, 2, 2, "s"), (33, 17, 3, 3, "m"), (33, 17, 3, 1, "w"), (36, 18, 1, 1, "m")]
+STEAM_PX, SLIPS_PX = [(34, 14, 1, 2, "m"), (35, 12, 1, 1, "m")], [(4, 18, 6, 1, "w"), (5, 19, 6, 1, "m")]
+ZZ_PX = _runs(29, 9, "mmm/.m./mmm") + _runs(32, 3, "mmmm/..m./.m../mmmm")
+HATS = {"scout": [(21, 13, 6, 1, "k"), (20, 14, 8, 2, "k"), (23, 15, 2, 1, "h")],
+        "writer": [(20, 21, 8, 3, "h"), (21, 24, 6, 1, "h")],
+        "artist": [(20, 13, 9, 2, "k"), (22, 12, 5, 1, "k"), (24, 11, 1, 1, "k")],
+        "voice": [(20, 13, 8, 1, "c"), (19, 14, 1, 3, "c"), (28, 14, 1, 3, "c"), (18, 17, 2, 3, "c"), (28, 17, 2, 3, "c"),
+                  (18, 18, 1, 1, "f"), (29, 18, 1, 1, "f")],
+        "editor": [(22, 15, 4, 2, "s"), (23, 14, 2, 1, "s")],
+        "publisher": [(22, 12, 4, 2, "h"), (23, 11, 2, 1, "h"), (22, 13, 4, 1, "k")]}
+PROPS = {  # a globe and binoculars; papers and pencils; a palette and brushes; a mic; a film reel and a clapper; a plant
+    "scout": _runs(5, 9, ".oooo./onnooo/onnnoo/oonooo/ooooon/.oooo.") + [
+        (7, 15, 2, 1, "f"), (6, 16, 4, 1, "f"), (36, 14, 3, 3, "c"), (40, 14, 3, 3, "c"), (39, 15, 1, 1, "c"),
+        (37, 15, 1, 1, "f"), (41, 15, 1, 1, "f")],
+    "writer": [(4, 13, 8, 1, "w"), (4, 14, 8, 1, "m"), (5, 15, 8, 1, "w"), (4, 16, 8, 1, "m"), (37, 13, 4, 4, "f"),
+               (38, 9, 1, 4, "#e0b84a"), (39, 10, 1, 3, "#c96f5a")],
+    "artist": [(4, 15, 8, 2, "#a87a4a"), (5, 15, 1, 1, "#e06a5a"), (7, 15, 1, 1, "#5a9ae0"), (9, 16, 1, 1, "#e0c45a"),
+               (10, 15, 1, 1, "#7ac67a"), (37, 13, 4, 4, "m"), (38, 9, 1, 4, "#a87a4a"), (40, 10, 1, 3, "#a87a4a"),
+               (38, 8, 1, 1, "#e06a5a"), (40, 9, 1, 1, "#5a9ae0")],
+    "voice": [(10, 16, 6, 1, "c"), (12, 10, 1, 6, "f"), (11, 6, 3, 4, "c"), (11, 6, 3, 1, "f"), (37, 14, 3, 3, "m"),
+              (40, 15, 1, 1, "m")],
+    "editor": _runs(4, 10, ".cccc./cfccfc/ccffcc/cfccfc/.cccc.") + [
+        (6, 15, 2, 2, "c"), (36, 13, 7, 4, "c"), (36, 12, 7, 1, "w"), (37, 12, 1, 1, "c"), (39, 12, 1, 1, "c"),
+        (41, 12, 1, 1, "c")],
+    "publisher": [(6, 14, 4, 3, "#8a5a3a"), (5, 10, 2, 3, "#4f8a4f"), (7, 8, 2, 6, "#4f8a4f"), (9, 11, 2, 3, "#4f8a4f"),
+                  (35, 15, 9, 2, "f"), (35, 13, 1, 2, "f"), (43, 13, 1, 2, "f"), (36, 13, 7, 1, "m"),
+                  (36, 14, 7, 1, "w")]}
+EDIT_PX = [(16, 5, 5, 2, "g"), (22, 5, 7, 2, "f"), (30, 5, 3, 2, "g"), (15, 8, 8, 2, "m"), (24, 8, 4, 2, "g"),
+           (29, 8, 3, 2, "m")]  # one 18-pixel stretch of timeline; two side by side roll as one
+SCREENS = {  # what each busy worker's monitor shows, in the job's channel colour (g) on its tint (q)
+    "scout": _g([(x, y, 1, 1, "f") for x in (17, 21, 25, 29) for y in (5, 8, 11)]) + _g([(26, 6, 1, 2, "w")], "blink")
+             + _g([(17, 5, 3, 1, "g"), (16, 6, 1, 3, "g"), (20, 6, 1, 3, "g"), (17, 9, 3, 1, "g"), (20, 9, 1, 1, "g"),
+                   (21, 10, 1, 1, "g"), (22, 11, 1, 1, "g")], "scan"),
+    "writer": _g([(17, 5, 13, 1, "g"), (17, 7, 10, 1, "g"), (17, 9, 14, 1, "g"), (17, 11, 8, 1, "g")])
+              + _g([(26, 11, 1, 1, "w")], "blink") + _g([(15, 14, 18, 10, "q")], "wipe"),
+    "artist": _g([(28, 4, 3, 3, "w"), (18, 5, 1, 1, "w"), (22, 4, 1, 1, "w"), (24, 7, 1, 1, "w"), (17, 8, 6, 2, "g"),
+                  (26, 9, 5, 1, "g"), (15, 10, 18, 2, "g"), (15, 12, 18, 2, "b")]) + _g([(33, 3, 18, 11, "q")], "wiper"),
+    "voice": _g([(x, 5, 1, 7, "g") for x in range(17, 32, 2)], "wave", split=True),
+    "editor": _g(EDIT_PX + [(x + 18, y, w, h, c) for x, y, w, h, c in EDIT_PX], "roll")
+              + _g([(15, 11, 18, 1, "f"), (24, 4, 1, 9, "w")]),
+    "publisher": _g([(23, 4, 1, 1, "g"), (22, 5, 3, 1, "g"), (21, 6, 5, 1, "g"), (23, 7, 1, 3, "g")], "lift")
+                 + _g([(17, 11, 14, 1, "c")]) + _g([(17, 11, 14, 1, "g")], "fill")}
+
+
+def desk_art(key: str, busy: bool, stack: bool) -> str:
+    """The worker at its desk: busy, it types, paints or talks while its screen works; idle, it sips coffee or dozes."""
+    coffee = not busy and WORKERS[key][3] == "coffee"
+    screen = f'<g clip-path="url(#s-{key})">{_g([(15, 3, 18, 11, "q")])}{SCREENS[key]}</g>' if busy else ""
+    move = "talk" if busy and key == "voice" else "nod" if not busy and not coffee else ""
+    head = f'<g class="{move}">{_g(HEAD_PX)}{_g(HATS[key])}</g>'  # the hat after the head: long hair hides the neck
+    if busy and key == "artist":
+        arms = _g(HAND_L) + _g(HAND_R[:1]) + _g(HAND_R[1:] + [(33, 15, 1, 3, "w")], "paint")  # a brush in hand
+    elif busy and key != "voice":
+        arms = _g(HAND_L, "tap") + _g(HAND_R, "tap2")
+    elif coffee:
+        arms = _g(HAND_L) + f'<g class="sip">{_g(MUG_PX)}{_g(STEAM_PX, "blink")}</g>'
+    else:
+        arms = _g(HAND_L) + _g(HAND_R)
+    extra = (_g([(9, 6, 1, 1, "g"), (8, 7, 1, 2, "g"), (9, 9, 1, 1, "g")], "blink") if busy and key == "voice" else
+             _g(ZZ_PX, "zz") if not busy and not coffee else "")
+    return (f'<svg class="px" viewBox="0 0 48 36" shape-rendering="crispEdges" aria-hidden="true" focusable="false">'
+            f'<clipPath id="s-{key}"><path d="M15 3h18v11H15z"/></clipPath>{_g(DESK_PX)}{screen}'
+            f'{_g(PROPS[key] + (SLIPS_PX if stack else []))}{_g(TORSO_PX + ([(31, 19, 2, 6, "t")] if coffee else []))}'
+            f'{head}{arms}{_g(CHAIR_PX)}{extra}</svg>')
+
+
+def desk_for(job: Path, index: int, last: str) -> str:
+    low = last.lower()
+    return next((worker for worker, words in DESK_WORDS if any(w in low for w in words)),
+                (CLIP_DESK if clips.is_clip(job) else STAGE_DESK)[min(max(index, 0), 5)])
+
+
+def office_jobs() -> tuple[dict[str, list], list]:
+    """Each worker's running jobs as (job, stage, state, step, log tail), and the waiting shelf: running jobs waiting
+    their turn on the graphics card, then unfinished ones not running (queued for the next run, or stopped). Finished
+    jobs and videos waiting for you are the home board's."""
+    desks: dict[str, list] = {key: [] for key in WORKERS}
+    shelf = []
+    for job in runner.jobs():
+        busy = runner.is_busy(job)
+        if not busy and p.get_status(job) in ("rendered", "clips_ready", "done", "rejected"):
+            continue
+        lines = runner.read_log(job, 4)
+        last = lines[-1].split("  ", 1)[-1] if lines else ""
+        item = (job, *stage(job), last, lines)
+        if busy and not last.startswith("Waiting"):
+            desks[desk_for(job, item[1], last)].append(item)
+        else:
+            shelf.append((busy, item))
+    return desks, [item for _, item in sorted(shelf, key=lambda s: not s[0])]
+
+
+def scout_work() -> list[str]:
+    """What the Scout is doing: Gemini suggesting topics or finding the best one, or a look at rival channels."""
+    work = []
+    if runner.SUGGESTING.is_set():
+        theme = (runner.FINDING or [""])[0]
+        work.append(f"Finding the best “{theme}” topic with Gemini…" if theme else "Asking Gemini for fresh topics…")
+    work += [f"Reading rival channels' rising Shorts for {channels.get(key).name}…"
+             for key in sorted(getattr(analytics, "_rivals_busy", set()).copy())]  # a copy: threads change it
+    return work
+
+
+def job_title(job: Path) -> str:
+    return esc(read(job / "topic.txt").strip() or job.name)
+
+
+def step_count(job: Path, index: int, last: str) -> str:
+    """'3/6' or '45%' from the step's own words, else the step's name: a ticket's short note."""
+    m = re.search(r"\d+/\d+|\d+%", last)
+    return m[0] if m else stages(job)[min(max(index, 0), 5)]
+
+
+def bubble(job: Path, index: int, state: str, last: str, lines: list) -> str:
+    ch = channels.job_channel(job)
+    return (f'<div class="say ch-{ch.key}"><a class="bub" href="/job/{job.name}"><span class="who"><i class="pip">'
+            f'</i>{esc(ch.name)}</span><b>{job_title(job)}</b><span class="now">{esc(last or "Starting…")}</span>'
+            f'{track(job, index, state)}</a></div>')
+
+
+def office_popup(key: str, jobs: list, scout: list[str]) -> str:
+    """The worker's window, opened by ?open=<worker>: each job at its desk with its step, track and last log lines,
+    or what the Scout is looking at, or what the worker does and that it is idle. The page refresh keeps it live."""
+    name, role, does, habit = WORKERS[key]
+    items = ""
+    for job, index, state, last, lines in jobs:
+        ch, log = channels.job_channel(job), [esc(line) for line in lines]
+        if log:
+            log[-1] = f"<b>{log[-1]}</b>"
+        items += (f'<li class="ch-{ch.key}"><a href="/job/{job.name}">{job_title(job)}</a><span class="who">'
+                  f'<i class="pip"></i>{esc(ch.name)} · {kind_label(job)}</span><p class="now">{esc(last or "Starting…")}'
+                  f'</p>{track(job, index, state)}' + (f'<pre class="log">{chr(10).join(log)}</pre>' if log else "")
+                  + "</li>")
+    if key == "scout" and scout:
+        items = "".join(f'<li><p class="now">{esc(s)}</p></li>' for s in scout)
+    if key == "scout":  # the weekly niche runs inside the daily run, unflagged: when it last ran is what is known
+        for k, d in runner.niche_updated().items():
+            if k in channels.CHANNELS and re.fullmatch(r"\d{4}-\d\d-\d\d", str(d)):
+                when = date.fromisoformat(d).strftime("%b %d").replace(" 0", " ")
+                items += f'<li><p class="now">{esc(channels.get(k).name)}’s niche last rewritten {when}</p></li>'
+    body = (f'<ul>{items}</ul>' if (scout if key == "scout" else jobs) else
+            f'<p class="does">{esc(does)}</p>' + (f"<ul>{items}</ul>" if items else "")
+            + f'<p class="does st">Idle · {HABITS[habit]}</p>')
+    return (f'<section class="pop" id="pop-{key}" aria-labelledby="pop-{key}-h" tabindex="-1"><div class="pop-in">'
+            f'<div class="pop-bar"><h3 id="pop-{key}-h">{name} <span>{role}</span></h3>'
+            f'<a class="pop-x" href="/office#w-{key}" aria-label="Close {name}\'s window"><svg class="ico" viewBox="0 0 24 24" '
+            f'aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></a></div>{body}</div></section>')
+
+
+def station(key: str, jobs: list, scout: list[str], opened: bool) -> str:
+    """One desk: the speech bubble (the first job), more jobs at this step stacked as tickets, the worker, its name
+    and state in words; or, opened, the worker's window above it."""
+    name, role, does, habit = WORKERS[key]
+    work = scout if key == "scout" else jobs
+    plate, sentence = f"Idle · {HABITS[habit]}", f"idle, {HABITS[habit]}"
+    if key == "scout" and scout:
+        bubbles = (f'<div class="say"><a class="bub" href="/#topics"><span class="who"><i class="pip"></i>Up next</span>'
+                   f'<b>{esc(scout[0])}</b></a></div>')
+        tickets = "".join(f'<li><a href="/#topics"><span>{esc(s)}</span></a></li>' for s in scout[1:])
+        plate, sentence = "Looking for topics", scout[0].rstrip("…")
+    elif jobs:
+        bubbles = bubble(*jobs[0])
+        tickets = "".join(f'<li class="ch-{channels.job_channel(j).key}"><a href="/job/{j.name}"><i class="pip"></i>'
+                          f'<span>{job_title(j)}</span><em>{esc(step_count(j, i, last))}</em></a></li>'
+                          for j, i, _, last, _ in jobs[1:])
+        job, index, _, last, _ = jobs[0]
+        plate = DOING[key][0] + (f" · {len(jobs)} jobs" if len(jobs) > 1 else "")
+        sentence = (f"{DOING[key][1]} “{read(job / 'topic.txt').strip() or job.name}” ({step_count(job, index, last)})"
+                    + (f", and {len(jobs) - 1} more" if len(jobs) > 1 else ""))
+    else:
+        bubbles = tickets = ""
+    label = f"Close {name}'s window" if opened else f"{name}, {sentence}. Show what {name} is doing"
+    top = office_popup(key, jobs, scout) if opened else (f'<ul class="tix">{tickets}</ul>' if tickets else "") + bubbles
+    ch = f" ch-{channels.job_channel(jobs[0][0]).key}" if key != "scout" and jobs else ""
+    skin, hair, shirt, acc = LOOKS[key]
+    return (f'<section class="desk {"busy" if work else "idle"}{" open" if opened else ""}" id="w-{key}" '
+            f'aria-labelledby="w-{key}-h" style="--skin:{skin};--hair:{hair};--shirt:{shirt};--acc:{acc};'
+            f'view-transition-name:desk-{key}">{top}'
+            f'<a class="art{ch}" href="{"/office#w-" + key if opened else f"/office?open={key}#pop-{key}"}" '
+            f'aria-label="{esc(label)}">{desk_art(key, bool(work), len(work) > 1)}</a>'
+            f'<div class="plate"><h2 id="w-{key}-h">{name}</h2><span>{role}</span></div>'
+            f'<p class="st">{esc(plate)}</p></section>')
+
+
+def shelf_panel(shelf: list) -> str:
+    rows = []
+    for job, index, state, last, lines in shelf:
+        waiting = runner.is_busy(job)
+        why, t = ("Waiting for its turn on the graphics card", "") if waiting else (status_text(job), tone(job, state))
+        rows.append(f'<li class="ch-{channels.job_channel(job).key}"><a href="/job/{job.name}"><b><i class="pip"></i>'
+                    f'{job_title(job)}</b><span class="{t}">{esc(why)}</span></a></li>')
+    body = (f'<ul class="boxes">{"".join(rows)}</ul>' if rows else
+            '<p class="empty">Nothing waiting. A job waiting its turn on the graphics card sits here.</p>')
+    return (f'<aside class="panel shelf" aria-labelledby="h-shelf" style="view-transition-name:shelf">'
+            f'<h2 id="h-shelf">Waiting shelf <span class="count">{len(rows)}</span></h2><p class="hint">Jobs between '
+            f'desks: waiting their turn on the graphics card, queued for the next run, or stopped.</p>{body}</aside>')
+
+
+def office_page(opened: str = "") -> str:
+    """Six workers at their desks, each busy with the jobs at its step or idle, and the waiting shelf. Refreshes
+    every 4 s; ?open=<worker> opens that worker's window, which the refresh keeps open."""
+    desks, shelf = office_jobs()
+    scout = scout_work()
+    opened = opened if opened in WORKERS else ""
+    at_work = sum(bool(scout if key == "scout" else desks[key]) for key in WORKERS)
+    floor = "".join(station(key, desks[key], scout, key == opened) for key in WORKERS)
+    return page(f'<style>{OFFICE_CSS}</style><h1>Office</h1><p class="hint">{at_work} of 6 at work · {len(shelf)} '
+                'waiting. It updates every 4 seconds; click a worker to see what it is doing.</p>'
+                f'<div class="office" style="--t:-{time.time() % 12:.2f}s"><div class="floor">{floor}</div>'
+                f'{shelf_panel(shelf)}</div>', refresh=4, title="Office")
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 30  # seconds a socket read or write may stall: a visitor who opens connections and goes quiet frees them
 
@@ -1746,6 +2149,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_html(analytics_page())
         elif parts == ["archive"]:
             self.send_html(archive_page())
+        elif parts == ["office"]:
+            query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+            self.send_html(office_page(query.get("open", "")))
         elif parts == ["settings"]:
             query = urllib.parse.urlsplit(self.path).query
             self.send_html(settings_page(saved=query == "saved", images_saved=query == "images"))
