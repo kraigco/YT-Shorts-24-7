@@ -433,9 +433,16 @@ def _cover(path: Path | None, soft: bool = False) -> cairo.ImageSurface:
     if path:
         png = path.with_suffix(".soft.png" if soft else ".cover.png")
         if not png.exists():  # pipeline.draw may give a jpeg or webp; cairo reads png only
-            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(path), "-vf",
-                            f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
-                            + (",gblur=sigma=8" if soft else ""), str(png)], check=True)
+            # made under a name of its own, then moved into place whole: another render reading the season's copy
+            # (an episode's, its Shorts') never meets half of one
+            tmp = png.with_name(f"{png.stem}.{os.getpid()}-{random.getrandbits(32):08x}.png")
+            try:
+                subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(path), "-vf",
+                                f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
+                                + (",gblur=sigma=8" if soft else ""), str(tmp)], check=True)
+                os.replace(tmp, png)
+            finally:
+                tmp.unlink(missing_ok=True)
         ctx.set_source_surface(cairo.ImageSurface.create_from_png(str(png)), 0, 0)
         ctx.paint()
     return s

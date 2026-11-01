@@ -602,6 +602,28 @@ def test_background_covers_the_frame():
                 assert -0.5 <= x <= sv.W + 0.5 and -0.5 <= y <= sv.H + 0.5, (kind, side, e, z, deg, dx, dy, x, y)
 
 
+def test_cover_written_whole():
+    # The cover and its soft copy are made under a name of their own and moved into place whole: a render reading the
+    # season's copy meanwhile never meets half of one, and no temporary file stays behind.
+    d = Path(tempfile.mkdtemp())
+    src = solid_png(d / "room.png", (0.2, 0.3, 0.4))
+    seen, run = [], sv.subprocess.run
+
+    def spy(args, **kw):
+        seen.append(Path(args[-1]))
+        return run(args, **kw)
+    sv.subprocess.run = spy
+    try:
+        first = bytes(sv._cover(src).get_data())
+        sv._cover(src, soft=True)
+        assert bytes(sv._cover(src).get_data()) == first  # read back from the cover, the same picture
+    finally:
+        sv.subprocess.run = run
+    assert len(seen) == 2 and all(p.parent == d and p.suffix == ".png" and p.name not in (
+        "room.cover.png", "room.soft.png") for p in seen), seen
+    assert sorted(f.name for f in d.iterdir()) == ["room.cover.png", "room.png", "room.soft.png"]
+
+
 def test_camera_scene_edit():
     # the fixture's edit with the invisible-wall job's line lengths: the spec's shot list
     skit = sk.parse_skit((Path(__file__).parent / "channels" / "skits" / "camera_scene.json").read_text(
