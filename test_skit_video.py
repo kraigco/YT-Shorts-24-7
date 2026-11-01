@@ -624,6 +624,31 @@ def test_cover_written_whole():
     assert sorted(f.name for f in d.iterdir()) == ["room.cover.png", "room.png", "room.soft.png"]
 
 
+def test_cover_kept_when_another_render_holds_it():
+    # Windows: os.replace fails (PermissionError) when another render made the same cover meanwhile and has it open.
+    # Its copy is kept and the temporary one deleted; with no cover at all, the error stands.
+    d = Path(tempfile.mkdtemp())
+    src = solid_png(d / "room.png", (0.2, 0.3, 0.4))
+    replace = sv.os.replace
+
+    def held(tmp, png):
+        Path(png).write_bytes(Path(tmp).read_bytes())  # the other render's, the same bytes
+        raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+    sv.os.replace = held
+    try:
+        sv._cover(src)
+        assert sorted(f.name for f in d.iterdir()) == ["room.cover.png", "room.png"]  # no temporary copy left
+        sv.os.replace = lambda tmp, png: (_ for _ in ()).throw(PermissionError(13, "denied"))
+        try:
+            sv._cover(src, soft=True)  # nothing to keep
+            raise AssertionError("no cover at all, and no error")
+        except PermissionError:
+            pass
+        assert sorted(f.name for f in d.iterdir()) == ["room.cover.png", "room.png"]
+    finally:
+        sv.os.replace = replace
+
+
 def test_camera_scene_edit():
     # the fixture's edit with the invisible-wall job's line lengths: the spec's shot list
     skit = sk.parse_skit((Path(__file__).parent / "channels" / "skits" / "camera_scene.json").read_text(

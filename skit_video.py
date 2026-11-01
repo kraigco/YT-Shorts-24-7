@@ -440,7 +440,11 @@ def _cover(path: Path | None, soft: bool = False) -> cairo.ImageSurface:
                 subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(path), "-vf",
                                 f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
                                 + (",gblur=sigma=8" if soft else ""), str(tmp)], check=True)
-                os.replace(tmp, png)
+                try:
+                    os.replace(tmp, png)
+                except PermissionError:  # another render has its copy open (Windows): the same bytes, kept
+                    if not png.exists():
+                        raise
             finally:
                 tmp.unlink(missing_ok=True)
         ctx.set_source_surface(cairo.ImageSurface.create_from_png(str(png)), 0, 0)
