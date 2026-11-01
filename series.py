@@ -83,6 +83,11 @@ LANTERN_SAFE = ("no murders, violent crime or gore, no suicide, abuse or deaths 
 SKIT_SAFE = ("no injuries, fire, electricity, weapons, fake emergencies, fake police or fake deaths, nothing done to "
              "food or medicine, no broken or stolen belongings, no jokes about anyone's body, money or a group of "
              "people, no swearing, sexual content, drugs or alcohol.")
+# Real deaths, disasters and tragedies: never told in an episode, even when the article has them, nor in a season's
+# premise or arc (parse_season). Lantern's only: on Roommate Wars "killed it" is comedy. The Shorts keep
+# pipeline.AD_RISK as it is.
+TRAGEDY = re.compile(r"\b(death|deaths|die|dies|dying|died|dead|perished|fatal|toll|victims?|killed|collapsed?|"
+                     r"disasters?|traged(?:y|ies)|drowned|crash(?:es|ed)?)\b", re.IGNORECASE)
 CREATURE = """ "creature" is the legend's creature or thing, one fixed description for every picture of it, exactly
 as the article describes it: its size, body and build, colors, any clothing-like folds or covering, its hands and its
 head, never a human or muscular body unless the article says so. "source" is the article's title: {title}."""
@@ -112,7 +117,8 @@ def cast(key: str) -> dict:
 def parse_season(raw: str, kind: str) -> dict:
     """Gemini's season JSON, checked, as a new season: no episodes made, no playlist yet. A ValueError when the
     episodes couldn't be written from it: no title or premise, other than 6-8 planned episodes, fewer arc lines than
-    episodes, a hero who isn't in the channel's cast, or (Lantern) no creature or source article."""
+    episodes, a hero who isn't in the channel's cast, (Lantern) no creature or source article, or a premise or arc
+    with words that limit ads (pipeline.AD_RISK) or, on Lantern, tell a real tragedy (TRAGEDY)."""
     data = json.loads(FENCE.sub("", raw))
     if not isinstance(data, dict):
         raise ValueError("not a season")
@@ -128,6 +134,10 @@ def parse_season(raw: str, kind: str) -> dict:
     arc = [a.strip() for a in arc if isinstance(a, str) and a.strip()] if isinstance(arc, list) else []
     if len(arc) < planned:
         raise ValueError(f"the arc has {len(arc)} lines for {planned} episodes")
+    told = " ".join([data["premise"], *arc[:planned]])
+    hits = p.ad_flags(told) + (sorted({m.lower() for m in TRAGEDY.findall(told)}) if lantern else [])
+    if hits:  # as a broken reply: create asks once more
+        raise ValueError(f"the premise or arc tells {', '.join(hits)}: no real tragedy, nothing that limits ads")
     names = [HERO.name] if lantern else list(cast("skits"))  # Lantern's names only: its voice needs no VOICE_FILE here
     hero = data.get("hero")
     if not isinstance(hero, list) or not hero or any(h not in names for h in hero):
@@ -230,10 +240,12 @@ def create(key: str, pick: dict) -> Path:
     return folder
 
 
-def record(folder: Path, n: int, job: Path, day_range: str, summary: str) -> None:
+def record(folder: Path, n: int, job: Path, day_range: str, summary: str, locations: dict | None = None) -> None:
     """Adds a made episode to the season's story so far, which the next one is written from. A remade episode n
-    replaces its old entry, so a season never counts one twice."""
+    replaces its old entry, so a season never counts one twice. The places it adds (locations) join the season's, so
+    the next episode reuses them by name; a place the season has keeps its own prompt."""
     data = load(folder)
+    data["locations"] = {**(locations or {}), **data["locations"]}
     episodes = [e for e in data["episodes"] if e["n"] != n]
     episodes.append({"n": n, "job": job.name, "day_range": day_range, "summary": summary})
     data["episodes"] = sorted(episodes, key=lambda e: e["n"])

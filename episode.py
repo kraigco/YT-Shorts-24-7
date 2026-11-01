@@ -20,15 +20,20 @@ from stickman import ACTIONS, FACES
 MIN_S, MAX_S, HOOK_S = 480, 600, 10  # seconds: an episode's spoken length, and when its first line is heard by
 POCKET_WPS = 3.1  # words a second Pocket speaks, measured on Task 12's two episodes (3.09-3.14); Chatterbox: skit's 2.6
 PROP_SHARE = 0.25  # Lantern: the least share of lines that show a prop, so one hero close-up never holds for minutes
-# Real deaths, disasters and tragedies, never told in an episode even when the article has them. Episodes only: the
-# Shorts keep pipeline.AD_RISK as it is.
-TRAGEDY = re.compile(r"\b(died|deaths|dead|victims?|killed|collapsed?|disasters?|traged(?:y|ies)|drowned|"
-                     r"crash(?:es|ed)?)\b", re.IGNORECASE)
 WRITE_S = 300  # s Gemini may take to write an episode: ~27k tokens with Flash's thinking, minutes, not a Short's 60
 SCRIPT = "episode_script.json"  # an episode job's script as parse_episode gave it; its cold open is never reused
 HOOK_FACES = ("shocked", "scared", "angry")
-# Roommate Wars' cold-open shapes; Lantern's are pipeline.HOOKS. An episode's shape turns with n, so no two episodes
-# of a season open the same way: the same opening every time reads as mass-produced, which YouTube demonetizes.
+# Each channel's cold-open shapes, mid-action (never the Shorts' fact-led pipeline.HOOKS). An episode's shape turns
+# with n, so no two episodes of a season open the same way: the same opening every time reads as mass-produced, which
+# YouTube demonetizes.
+LANTERN_HOOKS = ("you, mid-run, with something you can't see yet right behind you",
+                 "your hand on a door, a latch or a light switch as something answers from the other side",
+                 "the one sound in the dark, and what you do in that second",
+                 "the lantern's flame showing you something that should not be there",
+                 "you counting something that keeps changing (the third set of tracks, the fourth knock)",
+                 "a warning you were given, coming true as you watch",
+                 "you hiding, holding your breath, as it passes close enough to touch",
+                 "the second before you turn around, cut before you see what is there")
 SKIT_HOOKS = ("the prank's strangest result, mid-reaction, before anyone knows who did it",
               "the victim's furious question about one odd, concrete detail",
               "the prankster caught in the middle of setting a prank up",
@@ -178,14 +183,16 @@ live the legend where and when it happened.
   stays one, never told as proven.
 List every claim the article doesn't support or contradicts: the episode's exact words, and the fix (what the article
 says, or "cut it" when it says nothing).
+Also list in "tragedies" the exact words of every place the episode tells, or builds to, a real death, disaster or
+tragedy (people killed, a collapse, a crash, a drowning), even one the article tells: an episode never does.
 Return only JSON shaped like:
-{{"problems": [{{"claim": "the episode's exact words", "fix": "what the article says"}}]}}, with "problems": [] when
-every claim holds.
+{{"problems": [{{"claim": "the episode's exact words", "fix": "what the article says"}}], "tragedies": ["the
+episode's exact words"]}}, with "problems": [] when every claim holds and "tragedies": [] when it tells none.
 
 The article:
 {article}
 
-The episode's spoken lines:
+The episode's title, description, chapters and tags, then its spoken lines:
 {said}"""
 
 
@@ -284,7 +291,7 @@ def _prompt(season: dict, n: int, cast: dict, kind: str) -> str:
     before = sorted((e for e in season["episodes"] if e["n"] < n), key=lambda e: e["n"])
     day = max((int(d) for e in before for d in re.findall(r"\d+", e["day_range"])), default=0) + 1
     opens = [f"   - Ep. {e['n']}: “{said}”" for e in before if (said := _cold_open(e["job"]))]
-    shapes = p.HOOKS if lantern else SKIT_HOOKS
+    shapes = LANTERN_HOOKS if lantern else SKIT_HOOKS
     hook = shapes[(random.Random(season["title"]).randrange(len(shapes)) + n) % len(shapes)]
     ch = next(c for c in channels.CHANNELS.values() if c.kind == kind)
     finale = n == planned
@@ -368,35 +375,51 @@ def as_skit(ep: dict) -> dict:
 SKIP = {"you", "your", "i", "day", "days", "ep", "episode"} | p.NOT_NAMES  # capitalized words that name no one
 
 
-def _names(summary: str, season: dict) -> list[tuple[str, int]]:
-    """What a summary names for the next episode to pick up, each with its re flags: the season's places it mentions
-    (any case), then its capitalized words but each sentence's first (case kept), less the season title's and its
-    hero's, which come back in every episode."""
-    common = SKIP | {w.lower() for w in re.findall(r"[A-Za-z]+", " ".join([season["title"], *season["hero"]]))}
-    places = [(pl, re.I) for pl in season["locations"] if re.search(rf"\b{re.escape(pl)}\b", summary, re.I)]
+FILLER = {"about", "after", "again", "before", "being", "could", "every", "never", "other", "their", "there",
+          "these", "those", "under", "until", "where", "which", "while", "would", "still", "something", "someone"}
+
+
+def _names(last: dict, season: dict) -> list[tuple[str, int]]:
+    """What the last episode's summary brings in for the next to pick up, each with its re flags: the season's places
+    it mentions (any case), then its capitalized words but each sentence's first (case kept), less any the title,
+    premise, arc, hero or an earlier summary already names: they come back anyway, so only what is new counts. Nothing
+    new: the summary's content words (5+ letters, any case), so the check never passes on nothing."""
+    summary = last["summary"]
+    old = " ".join([season["title"], season["premise"], *season["arc"], *season["hero"],
+                    *(e["summary"] for e in season["episodes"] if e["n"] < last["n"])]).lower()
+    known = SKIP | set(re.findall(r"[a-z]+", old))
+    places = [(pl, re.I) for pl in season["locations"] if re.search(rf"\b{re.escape(pl)}\b", summary, re.I)
+              and pl.lower() not in old]
     words = [w for s in p.split_sentences(summary) for w in re.findall(r"[A-Za-z]+", s)[1:]
-             if w[0].isupper() and w.lower() not in common]
-    return places + [(w, 0) for w in dict.fromkeys(words)]
+             if w[0].isupper() and w.lower() not in known]
+    new = places + [(w, 0) for w in dict.fromkeys(words)]
+    return new or [(w, re.I) for w in dict.fromkeys(w.lower() for w in re.findall(r"[A-Za-z]{5,}", summary))
+                   if w not in SKIP | FILLER]
 
 
 @functools.lru_cache(maxsize=8)
-def _problems(said: str, article: str, title: str) -> tuple[tuple[str, str], ...]:
-    """Gemini's verdict on the episode's facts: the (claim, fix) pairs the article doesn't back, () when all hold.
-    Raises on a Gemini error or a broken reply, and lru_cache keeps only what returns, so a failed check asks again."""
+def _problems(said: str, article: str, title: str) -> tuple[tuple[tuple[str, str], ...], tuple[str, ...]]:
+    """Gemini's verdict on the episode's facts: the (claim, fix) pairs the article doesn't back, () when all hold,
+    and, from the same request, the words that tell a real tragedy. Raises on a Gemini error or a broken reply, and
+    lru_cache keeps only what returns, so a failed check asks again."""
     # ponytail: an in-process cache, so the job page's checks don't ask Gemini on every view; a restart asks again
     data = json.loads(series.FENCE.sub("", p.gemini(FACTS_PROMPT.format(title=title, article=article, said=said),
                                                     json_mode=True)))
     if not isinstance(data, dict) or not isinstance(data.get("problems"), list):
         raise ValueError("no problems list")
-    return tuple((str(x.get("claim", "")).strip(), str(x.get("fix", "")).strip()) if isinstance(x, dict)
-                 else (str(x).strip(), "") for x in data["problems"])
+    told = data.get("tragedies")
+    return (tuple((str(x.get("claim", "")).strip(), str(x.get("fix", "")).strip()) if isinstance(x, dict)
+                  else (str(x).strip(), "") for x in data["problems"]),
+            tuple(str(x).strip() for x in told if str(x).strip()) if isinstance(told, list) else ())
 
 
 def episode_checks(ep: dict, season: dict, n: int, seconds: list[float] | None = None) -> list[tuple[bool, str]]:
-    """The episode's rules, (passed, message) each, in this order: hook, cliffhangers, continuity, length, ending,
-    ad-safe words, no real tragedy (TRAGEDY), days that only go forward, the title's capitals (title_checks'), for
-    Lantern (narrated lines) the share of lines showing a prop, and for a season with a source article its facts,
-    Gemini's verdict against the article (load_season's "source_text"), always last. seconds is each line's length
+    """The episode's rules, (passed, message) each, in this order: hook, cliffhangers, continuity (what is new in the
+    last episode), length, ending, ad-safe words, on Lantern (narrated lines) no real tragedy (series.TRAGEDY), days
+    that only go forward (from past the last episode's), the title's capitals (title_checks'), on Lantern the share of
+    lines showing a prop, and for a season with a source article its facts, Gemini's verdict against the article
+    (load_season's "source_text") with any tragedy it tells, always last. The ad-safe, tragedy and facts checks read
+    what is uploaded with it too: title, description, thumbnail, chapter titles and tags. seconds is each line's length
     (estimated from its words at its engine's rate, words_per_second, when None); lines are skit.GAP apart. The finale
     ends the season: its last chapter may close the arc, and it promises no next episode."""
     lines = ep["lines"]
@@ -430,7 +453,7 @@ def episode_checks(ep: dict, season: dict, n: int, seconds: list[float] | None =
              (True, "Cliffhangers: every chapter ends on a question or something held back"))
 
     last = max((e for e in season["episodes"] if e["n"] < n), key=lambda e: e["n"], default=None)
-    names = _names(last["summary"], season) if n > 1 and last else []
+    names = _names(last, season) if n > 1 and last else []
     hit = next((w for w, flags in names if re.search(rf"\b{re.escape(w)}\b", said, flags)), None)
     continuity = ((True, f"Continuity: Ep. {n} has nothing before it to pick up") if n == 1 or not last else
                   (True, f"Continuity: Ep. {last['n']}'s summary names no one to pick up") if not names else
@@ -452,27 +475,34 @@ def episode_checks(ep: dict, season: dict, n: int, seconds: list[float] | None =
               (False, f"Ending: the last line asks to subscribe and watch Ep. {n + 1}, never to follow; like "
                       f"“Subscribe, and watch Episode {n + 1}.”"))
 
-    flagged = p.ad_flags("\n".join([ep["title"], ep["description"], ep["thumb"], said]))
+    # what gets uploaded with it is checked as its words are: the title, description, thumbnail, chapters and tags
+    meta = "\n".join([f"Title: {ep['title']}", f"Description: {ep['description']}", f"Thumbnail: {ep['thumb']}",
+                      "Chapters: " + "; ".join(c["title"] for c in ep["chapters"]), "Tags: " + ", ".join(ep["tags"])])
+    flagged = p.ad_flags(f"{meta}\n{said}")
     ad = (not flagged, f"Ad-safe: {', '.join(flagged)} can limit ads; say it plainly or cut it" if flagged else
           "Ad-safe: no words that limit ads")
-    told = sorted({m.lower() for m in TRAGEDY.findall("\n".join([ep["title"], ep["description"], ep["thumb"], said]))})
+    told = sorted({m.lower() for m in series.TRAGEDY.findall(f"{meta}\n{said}")})
     tragedy = (not told, f"Tragedy: {', '.join(told)} tells a real death or disaster; leave it out, even where the "
                "article has it" if told else "Tragedy: no real deaths or disasters")
     days = [int(c["day"].split()[1]) for c in ep["chapters"]]
     back = next((c for c in range(1, len(days)) if days[c] <= days[c - 1]), None)
-    order = ((True, "Days: each chapter is a later day") if back is None else
+    before = max((int(d) for e in season["episodes"] if e["n"] < n for d in re.findall(r"\d+", e["day_range"])),
+                 default=0)  # the last day the episodes before it reached
+    order = ((False, f"Days: chapter 1 is {ep['chapters'][0]['day']}, not after Day {before}, where the episode "
+                     "before ended; start on a later day") if days[0] <= before else
+             (True, "Days: each chapter is a later day") if back is None else
              (False, f"Days: chapter {back + 1} is {ep['chapters'][back]['day']}, not after chapter {back}'s "
                      f"{ep['chapters'][back - 1]['day']}; make each chapter a later day"))
     caps_ok, caps = p.title_checks(ep["title"])[-1]  # its all-caps rule
     title = (caps_ok, f"Title: {caps}" + ("" if caps_ok else "; write it in normal capitals"))
-    checks = [hook, cliff, continuity, length, ending, ad, tragedy, order, title]
+    checks = [hook, cliff, continuity, length, ending, ad] + ([tragedy] if lantern else []) + [order, title]
     if lantern:  # the eye kept busy: a hero close-up never holds for minutes
         share = sum(bool(l["show"]) for l in lines) / len(lines)
         checks.append((share >= PROP_SHARE, f"Props: {share:.0%} of the lines show one" + (
             "" if share >= PROP_SHARE else f"; show a prop on at least {PROP_SHARE:.0%}, reusing the episode's own")))
 
     if season.get("source"):
-        checks.append(_facts(said, season))
+        checks.append(_facts(f"{meta}\n\n{said}", season))
     return checks
 
 
@@ -482,11 +512,14 @@ def _facts(said: str, season: dict) -> tuple[bool, str]:
     if not article:
         return False, "Facts: the season's article (source.txt) is missing, so nothing can be checked"
     try:
-        problems = _problems(said, article, season["title"])
+        problems, tragedies = _problems(said, article, season["title"])
     except Exception:  # quota, Gemini down, a cut-off or broken reply: unchecked is never a pass
         return False, "Facts: couldn't be checked (Gemini error or a broken reply); press Fix all or retry later"
-    if not problems:
+    if not problems and not tragedies:
         return True, f"Facts: what it names matches the article “{season['source']}”"
     notes = "; ".join(f"“{claim}”: {fix}" if fix else f"“{claim}”" for claim, fix in problems[:3])
-    return False, (f"Facts: the article doesn't back {notes}" + (f" (and {len(problems) - 3} more)"
-                   if len(problems) > 3 else "") + "; keep to it, and tell the rest as you living the legend")
+    told = "; ".join(f"“{t}”" for t in tragedies[:2])
+    return False, ("Facts: " + "; and ".join(x for x in (
+        f"the article doesn't back {notes}" + (f" (and {len(problems) - 3} more)" if len(problems) > 3 else "")
+        if problems else "", f"it tells a real death or disaster: {told}" if tragedies else "") if x)
+        + "; keep to the article, never tell a real tragedy, and tell the rest as you living the legend")

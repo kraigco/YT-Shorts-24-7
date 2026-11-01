@@ -56,12 +56,17 @@ def test_parse_season():
                       (lantern_reply(hero=["Bigfoot"]), "shorts"), (skit_reply(hero=["Jake", "Zed"]), "skit"),
                       (skit_reply(hero=[]), "skit"), (lantern_reply(creature=""), "shorts"),
                       (lantern_reply(source=None), "shorts"), (lantern_reply(title=" "), "shorts"),
-                      (lantern_reply(premise=""), "shorts"), ("not json", "shorts"), ("[]", "skit")):
+                      (lantern_reply(premise=""), "shorts"), ("not json", "shorts"), ("[]", "skit"),
+                      # a real tragedy or an ad risk in the premise or arc: a broken reply, asked once more
+                      (lantern_reply(premise="You must survive the collapse of the Silver Bridge."), "shorts"),
+                      (lantern_reply(arc=["one"] * 5 + ["The bridge falls and 46 people died."]), "shorts"),
+                      (skit_reply(premise="Jake plans a murder mystery prank."), "skit")):
         try:
             series.parse_season(raw, kind)
             assert False, raw
         except ValueError:
             pass
+    assert series.parse_season(skit_reply(premise="Jake killed it with the dead fish prank."), "skit")  # comedy
 
 
 def test_cast():
@@ -93,8 +98,11 @@ def test_current_and_record():
         assert series.load(folder)["episodes"][-1] == {"n": 6, "job": "2026-11-01-prank-war-ep-6",
                                                        "day_range": "Day 16-18", "summary": "Mia wins the war."}
         assert series.current("skits") is None
-        series.record(folder, 6, tmp / "jobs" / "2026-11-02-prank-war-ep-6", "Day 16-19", "Ben wins.")  # a remake
+        series.record(folder, 6, tmp / "jobs" / "2026-11-02-prank-war-ep-6", "Day 16-19", "Ben wins.",  # a remake
+                      {"rooftop": "a flat city rooftop at dusk", "living room": "another prompt"})
         eps = series.load(folder)["episodes"]
+        places = series.load(folder)["locations"]  # its new place joins the season's; a known one keeps its prompt
+        assert places["rooftop"] == "a flat city rooftop at dusk" and places["living room"] == "a small living room"
         assert [e["n"] for e in eps] == [1, 2, 3, 4, 5, 6] and eps[-1]["summary"] == "Ben wins."
         old, new = series.seasons_dir("skits") / "old", series.seasons_dir("skits") / "new"  # two unfinished: newest
         series.save(old, season)

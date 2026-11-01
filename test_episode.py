@@ -328,7 +328,7 @@ def test_episode_checks():
         stub_facts(ZeroDivisionError(), calls)  # skits have no article: never asked
         sk = episode.parse_episode(raw(lantern=False), "skit", SKITS)
         checks = episode.episode_checks(sk, skit_season(), 3)
-        assert len(checks) == 9 and all(ok for ok, _ in checks), checks  # no props share, no facts
+        assert len(checks) == 8 and all(ok for ok, _ in checks), checks  # no tragedy list, props share or facts
         assert calls == []
     finally:
         pipeline.gemini = orig
@@ -366,6 +366,58 @@ def test_episode_story_checks():
         assert all(ok for ok, _ in episode.episode_checks(sk, skit_season(), 3)) and not any(
             l["show"] for l in sk["lines"][1:])
         assert "disaster" in series.LANTERN_SAFE and "tragedy" in series.LANTERN_IDEAS
+        for word in ("death", "die", "dies", "dying", "perished", "fatal", "toll"):  # the final review's additions
+            assert failing(mutated(lambda e: e.update(description=f"Who {word}?")), season, 3) == [7], word
+        # what is uploaded is checked too: a chapter title or a tag
+        assert failing(mutated(lambda e: e["chapters"][1].update(title="The collapse")), season, 3) == [7]
+        assert failing(mutated(lambda e: e.update(tags=["LanternTales", "murder"])), season, 3) == [6]
+        joke = json.loads(json.dumps(sk))
+        joke["lines"][4]["say"] = "Okay, you totally killed it with that dead fish prank."
+        assert all(ok for ok, _ in episode.episode_checks(joke, skit_season(), 3))  # Roommate Wars: comedy, not tragedy
+        # the days go on from the episode before: Ep. 2 ended on Day 11, so Ep. 3 can't start on Day 11
+        early = mutated(lambda e: [c.update(day=f"DAY {10 + k}") for k, c in enumerate(e["chapters"], 1)])
+        assert failing(early, season, 3) == [8] and "not after Day 11" in episode.episode_checks(early, season, 3)[7][1]
+        assert failing(early, lantern_season(episodes=[]), 3) == []  # nothing before it
+    finally:
+        pipeline.gemini = orig
+        episode._problems.cache_clear()
+
+
+def test_continuity_counts_only_whats_new():
+    # The last episode's summary counts only for what it brings in: names the title, premise, arc, hero or an earlier
+    # summary already has come back anyway. With nothing new, its content words, never a pass on nothing.
+    orig = stub_facts('{"problems": []}')
+    try:
+        ep = episode.parse_episode(raw(), "shorts", LANTERN)
+        first = "You arrive in Point Pleasant and see the bunkers."
+        last = "Point Pleasant goes quiet. The Mothman returns."
+        old_news = lantern_season(episodes=[{"n": 1, "job": "j1", "day_range": "Day 1-4", "summary": first},
+                                            {"n": 2, "job": "j2", "day_range": "Day 5-11", "summary": last}])
+        names = episode._names(old_news["episodes"][1], old_news)  # Point Pleasant, Mothman: known already
+        assert [w for w, _ in names] == ["point", "pleasant", "quiet", "mothman", "returns"]  # so its content words
+        check = episode.episode_checks(ep, old_news, 3)[2]
+        assert not check[0] and "nothing from Ep. 2 comes back" in check[1], check
+        news = "Point Pleasant goes quiet. You get a call from Mary Hyre."
+        new = lantern_season(episodes=[old_news["episodes"][0], {**old_news["episodes"][1], "summary": news}])
+        assert [w for w, _ in episode._names(new["episodes"][1], new)] == ["Mary", "Hyre"]
+    finally:
+        pipeline.gemini = orig
+        episode._problems.cache_clear()
+
+
+def test_facts_call_finds_tragedies():
+    # The one facts request also lists the words that tell a real tragedy, and reads the uploaded text with the lines.
+    calls = []
+    orig = stub_facts(json.dumps({"problems": [], "tragedies": ["the bridge gave way under the cars"]}), calls)
+    try:
+        ep = episode.parse_episode(raw(), "shorts", LANTERN)
+        facts = episode.episode_checks(ep, lantern_season(), 3)[-1]
+        assert not facts[0] and "real death or disaster" in facts[1] and "the bridge gave way" in facts[1], facts
+        assert len(calls) == 1 and '"tragedies": [' in calls[0][0]  # asked in the same request
+        assert "Title: The lights over the bunkers" in calls[0][0] and "Tags: LanternTales, Mothman" in calls[0][0]
+        assert "Chapters: Night 1; Night 2" in calls[0][0] and "red eyes is standing right behind you" in calls[0][0]
+        stub_facts('{"problems": []}')  # an older reply's shape, no tragedies: a pass
+        assert episode.episode_checks(ep, lantern_season(), 3)[-1][0]
     finally:
         pipeline.gemini = orig
         episode._problems.cache_clear()
@@ -428,8 +480,8 @@ def test_episode_prompt():
         assert series.LANTERN_SAFE in prompt and "corpse" in prompt  # the ad bans
         assert '"you"' in prompt and "never stated as history" in prompt
         assert '"mood": "..."' in prompt and all(m in prompt for m in pipeline.MOODS)  # each chapter's music
-        shapes = [h for h in pipeline.HOOKS if h in prompt]
-        assert len(shapes) == 1
+        shapes = [h for h in episode.LANTERN_HOOKS if h in prompt]
+        assert len(shapes) == 1 and not any(h in prompt for h in pipeline.HOOKS)  # mid-action, never the Shorts'
         episode.write_episode(season, 2, LANTERN, "shorts")
         assert shapes[0] not in prompts[1]  # the next episode opens another way
 
