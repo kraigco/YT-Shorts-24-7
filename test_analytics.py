@@ -319,6 +319,23 @@ def test_rivals_cached_for_the_home_page():
         pipeline.JOBS, analytics.find_rivals = orig
 
 
+def test_subscribers_from_the_channel_page():
+    # YouTube shows the count rounded on the channel page, in the header's metadata row
+    pages, asked = ['{"metadataParts":[{"text":{"content":"1.2K subscribers"}}]}', "<a changed page>"], []
+    orig = analytics._page
+    analytics._page = lambda url: asked.append(url) or pages.pop(0)
+    analytics._subs.clear()
+    try:
+        assert analytics.subscribers("UCx", wait=True) == "1.2K" and asked == ["https://www.youtube.com/channel/UCx"]
+        assert analytics.subscribers("UCx") == "1.2K" and len(asked) == 1  # cached for 30 minutes
+        analytics._subs["UCx"] = (0.0, "1.2K")  # stale, and the page changed: the last count stays
+        assert analytics.subscribers("UCx", wait=True) == "1.2K" and len(asked) == 2
+        analytics._page = lambda url: '"content":"1 subscriber"'
+        assert analytics.subscribers("UCy", wait=True) == "1"
+    finally:
+        analytics._page = orig
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:

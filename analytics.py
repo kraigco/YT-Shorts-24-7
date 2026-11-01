@@ -468,3 +468,29 @@ def rivals(key: str, wait: bool = False) -> list[dict]:
         return look()
     threading.Thread(target=look, daemon=True).start()
     return cached["shorts"]
+
+
+CHANNEL_PAGE = "https://www.youtube.com/channel/{}"
+SUBS = re.compile(r'"content":"([\d.,]+[KMB]?) subscribers?"')  # the header's metadata row: "28", "1.2K"
+_subs: dict[str, tuple[float, str]] = {}  # channel id -> (looked at, count as YouTube shows it)
+
+
+def subscribers(channel: str, wait: bool = False) -> str:
+    """The channel's subscribers as YouTube shows them publicly (rounded: "1.2K"), from its channel page; "" until
+    the first look. Like the feed, looked at most every 30 minutes; the home page never waits: it gets the last count
+    while a fresh look runs in the background."""
+    at, count = _subs.get(channel, (0.0, ""))
+    if time.time() - at < CACHE_SECONDS:
+        return count
+    _subs[channel] = (time.time(), count)  # one look at a time
+
+    def look() -> None:
+        try:
+            _subs[channel] = (time.time(), SUBS.search(_page(CHANNEL_PAGE.format(channel))).group(1))
+        except (OSError, AttributeError):  # offline or a changed page: the last count stays, tried again in a minute
+            _subs[channel] = (time.time() - CACHE_SECONDS + 60, count)
+    if wait:
+        look()
+    else:
+        threading.Thread(target=look, daemon=True).start()
+    return _subs[channel][1]

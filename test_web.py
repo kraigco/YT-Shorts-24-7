@@ -1428,13 +1428,15 @@ def test_each_channel_tops_home_with_its_own_numbers():
                            "likes": 9, "per_day": 2800.0, "published": datetime(2026, 10, 29, tzinfo=timezone.utc)}],
             "UCskits": [{"id": "s", "title": "Candy bowl", "url": "https://youtube.com/shorts/s", "views": 1201,
                          "likes": 5, "per_day": 600.0, "published": datetime(2026, 10, 28, tzinfo=timezone.utc)}]}
-    orig = (web.analytics.videos, web.analytics.configured_channel)
+    orig = (web.analytics.videos, web.analytics.configured_channel, web.analytics.subscribers)
     web.analytics.configured_channel = lambda key="lantern": {"lantern": "UClantern", "skits": "UCskits"}[key]
     web.analytics.videos = lambda channel_id=None, **kw: vids[channel_id]
+    web.analytics.subscribers = lambda channel_id: {"UClantern": "28", "UCskits": "1"}[channel_id]
     try:
         with dashboard() as (call, started, port), skits_folder():
             lantern = call("GET", "/")[1].decode().split('class="strip"')[1].split("</section>")[0]
             skits = call("GET", "/", Cookie=SKITS)[1].decode().split('class="strip"')[1].split("</section>")[0]
+            assert "<b>28</b> subscribers" in lantern and "<b>1</b> subscriber<" in skits  # each its own followers
             assert "Skin-walkers" in lantern and "Candy bowl" not in lantern and 'href="/analytics"' in lantern
             assert "Candy bowl" in skits and "1,201" in skits and "Skin-walkers" not in skits
             assert 'href="/analytics"' not in skits  # the full analytics page is Lantern's
@@ -1442,7 +1444,7 @@ def test_each_channel_tops_home_with_its_own_numbers():
             assert 'style="width:0.01%"' in skits and "0.01% of 10M to earn" in skits
             assert 'style="width:0.09%"' in lantern  # 9,000
     finally:
-        web.analytics.videos, web.analytics.configured_channel = orig
+        web.analytics.videos, web.analytics.configured_channel, web.analytics.subscribers = orig
 
 
 def test_rising_rivals_on_each_home():

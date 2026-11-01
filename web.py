@@ -768,8 +768,10 @@ def channel_strip(ch: channels.Channel | None = None) -> str:
     if ch.key == channels.DEFAULT:
         heading = ('<a href="/analytics" title="Full analytics: formats, tips and each Short\'s scorecard">Channel'
                    '</a>')
+    subs = analytics.subscribers(channel_id)
+    subs = f' · <b>{esc(subs)}</b> subscriber{"" if subs == "1" else "s"}' if subs else ""
     return (f'<section class="strip" aria-label="Channel"><div class="strip-head"><h2>{heading}</h2>'
-            f'<p><b>{s["views"]:,}</b> views · <b>{s["count"]}</b> Short{"" if s["count"] == 1 else "s"}</p>'
+            f'<p><b>{s["views"]:,}</b> views · <b>{s["count"]}</b> Short{"" if s["count"] == 1 else "s"}{subs}</p>'
             f'<div class="mini-road" role="img" aria-label="{s["views"]:,} of 10,000,000 views"><i style="width:'
             f'{share:.2%}"></i><span class="road-lamp" style="left:{share:.2%}"></span></div>'
             f'<span class="meta">{share:.2%} of 10M to earn</span></div><ol class="strip-shorts">{shorts}</ol></section>')
