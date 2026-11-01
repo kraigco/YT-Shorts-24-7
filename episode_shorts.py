@@ -163,6 +163,9 @@ def make_shorts(job: Path) -> list[Path]:
             (short / "comment.txt").write_text(" ".join(comment.split())[:150], encoding="utf-8")
         (short / "from_episode.json").write_text(json.dumps({"season": folder.name, "n": n, "episode_job": job.name}),
                                                   encoding="utf-8")
+        if p.get_status(job) != "rendered":  # the episode was rejected while this one was being made
+            p.set_status(short, "rejected")
+            break
         p.set_status(short, "script_ok")  # seen by the dashboard now, whole
         plan["made"][f"{first}-{last}"] = short.name
         save()

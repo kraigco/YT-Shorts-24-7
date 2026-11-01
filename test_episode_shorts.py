@@ -188,6 +188,25 @@ def test_make_shorts_retry():
         assert es.make_shorts(job) == [] and prompts == []
 
 
+def test_reject_mid_build_rejects_the_short():
+    # Rejected while a Short is being made (its voices copying): that Short is marked rejected, never started, and
+    # no other is made.
+    with made_episode() as (job, folder, started):
+        copy = es.shutil.copyfile
+
+        def reject_then_copy(src, dst):
+            pipeline.set_status(job, "rejected")
+            return copy(src, dst)
+        es.shutil.copyfile = reject_then_copy
+        try:
+            assert es.make_shorts(job) == [] and started == []
+        finally:
+            es.shutil.copyfile = copy
+        shorts = [j for j in runner.jobs() if (j / "from_episode.json").exists()]
+        assert [pipeline.get_status(s) for s in shorts] == ["rejected"], shorts
+        assert json.loads((job / es.SHORTS).read_text(encoding="utf-8"))["made"] == {}
+
+
 def test_episode_short_uses_season_cast():
     with made_episode() as (job, folder, started):
         short = es.make_shorts(job)[0]
