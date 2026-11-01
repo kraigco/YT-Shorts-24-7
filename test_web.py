@@ -1463,6 +1463,105 @@ def test_rising_rivals_on_each_home():
         web.analytics.configured_channel, web.analytics.videos, web.analytics.rivals = orig
 
 
+def office_desk(body: str, key: str) -> str:
+    """One worker's desk on /office, from its section to the next desk or the waiting shelf."""
+    return re.split(r'<section class="desk|<aside', body.split(f'id="w-{key}"')[1])[0]
+
+
+@contextmanager
+def quiet_scout(*looking):
+    """Only these channels' rival looks running: earlier tests leave real ones going in background threads."""
+    busy, web.analytics._rivals_busy = web.analytics._rivals_busy, set(looking)
+    try:
+        yield
+    finally:
+        web.analytics._rivals_busy = busy
+
+
+def busy_job(topic, status, line, channel="lantern"):
+    job = new_job(topic, channel=channel)
+    set_status(job, status)
+    runner.log(job, line)
+    runner.BUSY.add(job.name)
+    return job
+
+
+def test_office_idle():
+    # No jobs: six idle workers, each a link that opens its window; the page refreshes every 4 s with no new script.
+    with dashboard() as (call, started, port), quiet_scout():
+        body = call("GET", "/office")[1].decode()
+        assert '<meta http-equiv="refresh" content="4">' in body and "0 of 6 at work" in body
+        for key in web.WORKERS:
+            desk = office_desk(body, key)
+            assert 'class="desk idle"' in body.split(f'id="w-{key}"')[0][-40:] and "Idle · " in desk
+            assert f'href="/office?open={key}#pop-{key}"' in desk and 'aria-label="' in desk
+        assert re.findall(r"<script[^>]*>(.*?)</script>", body, re.S) == [web.COPY_JS]
+        assert "Nothing waiting" in body and 'class="pop"' not in body
+        assert 'href="/office">Office</a>' in call("GET", "/")[1].decode()  # the nav link, next to Settings
+
+
+def test_office_desks_and_shelf():
+    # Each running job sits at the worker its last log line names (else its step), with its title, step and track,
+    # linked to its page; two at one desk stack as tickets; one waiting its drawing turn sits on the shelf.
+    with dashboard() as (call, started, port), quiet_scout("skits"):
+        jobs = {"writer": busy_job("Dyatlov <Pass>", "drafted", "Writing script with Gemini…"),
+                "artist": busy_job("Mothman", "script_ok", "Image 3/6 done"),
+                "voice": busy_job("Thermostat", "script_ok", "Making the voices (Chatterbox)…", "skits"),
+                "editor": busy_job("Fridge war", "images_ok", "Drawing the frames…", "skits"),  # render, not art
+                "publisher": busy_job("Flannan Isles", "rendered", "Uploading to YouTube: 62%")}
+        second = busy_job("Skinwalker", "script_ok", "Drawing scene images on this PC (about 90 s each)…")  # after M
+        waiting = busy_job("Wendigo", "script_ok", "Waiting for another video's images to finish…")
+        runner.SUGGESTING.set()
+        try:
+            body = call("GET", "/office")[1].decode()
+        finally:
+            runner.SUGGESTING.clear()
+            runner.BUSY.clear()
+        for key, job in jobs.items():
+            desk = office_desk(body, key)
+            assert f'href="/job/{job.name}"' in desk and 'class="track work"' in desk, key
+            assert esc_line(runner.read_log(job, 1)[0]) in desk, key
+        assert "Dyatlov &lt;Pass&gt;" in office_desk(body, "writer") and "<Pass>" not in body
+        assert "Roommate Wars" in office_desk(body, "voice") and "ch-skits" in office_desk(body, "voice")
+        artist = office_desk(body, "artist")
+        assert 'class="tix"' in artist and f'href="/job/{second.name}"' in artist and "2 jobs" in artist
+        assert "drawing images for “Mothman” (3/6), and 1 more" in artist
+        scout = office_desk(body, "scout")  # Suggest in the bubble; the rival look stacks as a ticket
+        assert "Asking Gemini for fresh topics" in scout and "rising Shorts for Roommate Wars" in scout
+        assert 'class="tix"' in scout and "6 of 6 at work" in body
+        shelf = body.split('class="panel shelf"')[1]
+        assert f'href="/job/{waiting.name}"' in shelf and "Waiting for its turn on the graphics card" in shelf
+        assert waiting.name not in artist
+
+
+def esc_line(line: str) -> str:
+    """A log line as the page shows it: no timestamp, escaped."""
+    return web.esc(line.split("  ", 1)[-1])
+
+
+def test_office_popup():
+    # ?open=<worker> opens that worker's window above it, with each job's last log lines; anything else opens none.
+    # The Scout at work leaves the others' windows as they are (idle: what they do).
+    with dashboard() as (call, started, port), quiet_scout("lantern"):
+        job = busy_job("Mothman", "script_ok", "Generating scene images with Cloudflare…")
+        for line in ("Image 1/6 done", "Image 2/6 <done>"):
+            runner.log(job, line)
+        try:
+            body = call("GET", "/office?open=artist")[1].decode()
+            idle = call("GET", "/office?open=writer")[1].decode()
+            bogus = call("GET", "/office?open=%3Cscript%3E")[1].decode()
+        finally:
+            runner.BUSY.clear()
+        pop = body.split('<section class="pop" id="pop-artist"')[1].split("</section>")[0]
+        assert 'aria-labelledby="pop-artist-h"' in pop and f'href="/job/{job.name}"' in pop
+        assert "Generating scene images with Cloudflare…" in pop and "Image 2/6 &lt;done&gt;" in pop
+        assert 'href="/office#w-artist"' in pop and body.count('class="pop"') == 1
+        assert 'content="4"' in body  # the refresh reloads this URL, so the window stays open and live
+        writer = idle.split('id="pop-writer"')[1].split("</section>")[0]
+        assert "Writes each story" in writer and "Idle · dozing" in writer
+        assert 'class="pop"' not in bogus and "&lt;script&gt;" not in bogus
+
+
 if __name__ == "__main__":
     tests = [f for name, f in list(globals().items()) if name.startswith("test_") and callable(f)]
     for t in tests:
