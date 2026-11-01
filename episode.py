@@ -383,7 +383,8 @@ def _names(last: dict, season: dict) -> list[tuple[str, int]]:
     """What the last episode's summary brings in for the next to pick up, each with its re flags: the season's places
     it mentions (any case), then its capitalized words but each sentence's first (case kept), less any the title,
     premise, arc, hero or an earlier summary already names: they come back anyway, so only what is new counts. Nothing
-    new: the summary's content words (5+ letters, any case), so the check never passes on nothing."""
+    new: the summary's content words (5+ letters, any case), less the known ones unless that leaves none. [] when it
+    has none at all: the check then fails, never passing on nothing."""
     summary = last["summary"]
     old = " ".join([season["title"], season["premise"], *season["arc"], *season["hero"],
                     *(e["summary"] for e in season["episodes"] if e["n"] < last["n"])]).lower()
@@ -393,8 +394,9 @@ def _names(last: dict, season: dict) -> list[tuple[str, int]]:
     words = [w for s in p.split_sentences(summary) for w in re.findall(r"[A-Za-z]+", s)[1:]
              if w[0].isupper() and w.lower() not in known]
     new = places + [(w, 0) for w in dict.fromkeys(words)]
-    return new or [(w, re.I) for w in dict.fromkeys(w.lower() for w in re.findall(r"[A-Za-z]{5,}", summary))
-                   if w not in SKIP | FILLER]
+    content = [w for w in dict.fromkeys(w.lower() for w in re.findall(r"[A-Za-z]{5,}", summary))
+               if w not in SKIP | FILLER]
+    return new or [(w, re.I) for w in [w for w in content if w not in known] or content]
 
 
 @functools.lru_cache(maxsize=8)
@@ -456,7 +458,8 @@ def episode_checks(ep: dict, season: dict, n: int, seconds: list[float] | None =
     names = _names(last, season) if n > 1 and last else []
     hit = next((w for w, flags in names if re.search(rf"\b{re.escape(w)}\b", said, flags)), None)
     continuity = ((True, f"Continuity: Ep. {n} has nothing before it to pick up") if n == 1 or not last else
-                  (True, f"Continuity: Ep. {last['n']}'s summary names no one to pick up") if not names else
+                  (False, f"Continuity: Ep. {last['n']}'s summary names nothing this one can pick up; write the "
+                          "next episode from one that names who and where") if not names else
                   (True, f"Continuity: picks up “{hit}” from Ep. {last['n']}") if hit else
                   (False, f"Continuity: nothing from Ep. {last['n']} comes back; name a person or place from its "
                           f"summary ({', '.join(w for w, _ in names[:4])})"))

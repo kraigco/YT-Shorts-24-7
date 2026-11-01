@@ -62,7 +62,7 @@ def reply(lantern: bool = True, **over) -> dict:
         out.update(kw)
         return out
     body = (f"You keep the lantern low and walk slowly along the far edge of the {place}." if lantern else
-            f"Nobody touches the thermostat in this {place} again, okay, not you and not me.")
+            f"Nobody touches the balloons in this {place} again, okay, not you and not me.")  # Ep. 2's balloons
     chapters = []
     for c in range(1, 6):
         day = 11 + c
@@ -394,12 +394,21 @@ def test_continuity_counts_only_whats_new():
         old_news = lantern_season(episodes=[{"n": 1, "job": "j1", "day_range": "Day 1-4", "summary": first},
                                             {"n": 2, "job": "j2", "day_range": "Day 5-11", "summary": last}])
         names = episode._names(old_news["episodes"][1], old_news)  # Point Pleasant, Mothman: known already
-        assert [w for w, _ in names] == ["point", "pleasant", "quiet", "mothman", "returns"]  # so its content words
+        assert [w for w, _ in names] == ["quiet", "returns"]  # so its content words, less the season-wide ones
         check = episode.episode_checks(ep, old_news, 3)[2]
         assert not check[0] and "nothing from Ep. 2 comes back" in check[1], check
         news = "Point Pleasant goes quiet. You get a call from Mary Hyre."
         new = lantern_season(episodes=[old_news["episodes"][0], {**old_news["episodes"][1], "summary": news}])
         assert [w for w, _ in episode._names(new["episodes"][1], new)] == ["Mary", "Hyre"]
+        # every content word known already: all of them count, rather than none
+        known = lantern_season(episodes=[old_news["episodes"][0], {**old_news["episodes"][1],
+                                                                  "summary": "Point Pleasant and the bunkers."}])
+        assert [w for w, _ in episode._names(known["episodes"][1], known)] == ["point", "pleasant", "bunkers"]
+        # a summary naming nothing at all fails: never a pass on nothing
+        bare = lantern_season(episodes=[old_news["episodes"][0], {**old_news["episodes"][1], "summary": "It ends."}])
+        check = episode.episode_checks(ep, bare, 3)[2]
+        assert check == (False, "Continuity: Ep. 2's summary names nothing this one can pick up; write the next "
+                                "episode from one that names who and where"), check
     finally:
         pipeline.gemini = orig
         episode._problems.cache_clear()
