@@ -1882,7 +1882,7 @@ class Handler(BaseHTTPRequestHandler):
             self.redirect("/")
         elif job:
             act(job, parts[2], self.form)
-            self.redirect(f"/job/{job.name}")
+            self.redirect("/" if parts[2] == "youtube" else f"/job/{job.name}")  # an upload runs on its own: back home
         else:
             self.send_error(404)
 

@@ -823,8 +823,9 @@ def test_youtube_button():
             token.write_text("{}", encoding="utf-8")
             page = call("GET", f"/job/{job.name}")[1].decode()
             assert f'action="/job/{job.name}/youtube"' in page and "Upload to YouTube" in page
-            call("POST", f"/job/{job.name}/youtube", {})
+            resp, _ = call("POST", f"/job/{job.name}/youtube", {})
             assert started == [(runner.upload_youtube, job)]  # in the background: an upload takes a while
+            assert resp.getheader("Location") == "/"  # back home: the upload runs on its own
             (job / "youtube.txt").write_text("https://youtube.com/shorts/abc", encoding="utf-8")
             set_status(job, "done")
             page = call("GET", f"/job/{job.name}")[1].decode()
