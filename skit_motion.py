@@ -1,7 +1,8 @@
 """Roommate Wars' motion graphics, a page motion.py records over the skit's caption-free picture: a comic speech card
 per line in the speaker's color with his name tag, its words popping in time with the voice; line 1 slamming in with a
 shake, impact lines and a punch-in; a GOTCHA starburst on the reveal's sting; a SUBSCRIBE button a cursor presses on
-the last line. The cards sit on skit_video's caption line, where faces and hands stay clear."""
+the last line; for a Short cut from an episode, a closing card naming the full episode. The cards sit on skit_video's
+caption line, where faces and hands stay clear."""
 import html
 import json
 import math
@@ -56,25 +57,29 @@ def outline(r: float, drop: float) -> str:
     return ",".join(ring + [f"0 {drop}px 0 {INK}"])
 
 
-def page(skit: dict, cast: dict, wavs: list[Path], times: list[tuple[float, float]], sting_at: float | None) -> str:
-    """The composition's index.html: times are skit_video.spans, sting_at the reveal's sting (None: no reveal)."""
+def page(skit: dict, cast: dict, wavs: list[Path], times: list[tuple[float, float]], sting_at: float | None,
+         end_label: str = "") -> str:
+    """The composition's index.html: times are skit_video.spans, sting_at the reveal's sting (None: no reveal);
+    end_label, when set, the card over the last skit_video.END_S s (an episode Short's "Full episode: <season> Ep. N"),
+    with its subscribe ask. A narrated line's card has no name tag: the narrator says it, not the stickman."""
     lines, caps = [], []
     for n, (ln, wav, (a, b)) in enumerate(zip(skit["lines"], wavs, times)):
         text = sv.printable(sv.capitalized(ln["say"], cast))
         words = text.split()
         color = "#%02X%02X%02X" % tuple(round(c * 255) for c in cast[ln["who"]][0].color)
         lines.append({"a": round(a, 3), "b": round(b, 3), "reveal": bool(ln.get("reveal")),
-                      "shout": ln.get("tone") == "shout", "tilt": (-1.5, 1.2)[n % 2],
+                      "shout": ln.get("tone") == "shout", "tilt": (-1.5, 1.2)[n % 2], "tag": not ln.get("narrated"),
                       "words": [round(max(a, a + t - LEAD), 3) for t in word_starts(words, *voiced(wav))]})
         spans = " ".join(f'<span class="w" id="c{n}w{k}">{html.escape(w)}</span>' for k, w in enumerate(words))
         rays = "".join(f'<div class="ray" style="left:{x};transform:rotate({d}deg)"><div class="bar" id="c{n}r{i}">'
                        f'</div></div>' for i, (x, d) in enumerate([("-16px", d) for d in (-148, -168, 168, 148)]
                                                                    + [("calc(100% + 16px)", d) for d in (-32, -12, 12, 32)])
                        ) if n == 0 else ""
+        tag = "" if ln.get("narrated") else f'<div class="tag">{html.escape(ln["who"].upper())}</div>'
         caps.append(f'''
       <div id="cap{n}" class="clip cap" data-start="{a:.3f}" data-duration="{b - a:.3f}" data-track-index="2">
         <div class="band"><div class="card{' hook' if n == 0 else ''}" id="c{n}" style="--c:{color};--fs:{font_px(text, ln.get('reveal'))}px">{rays}
-          <div class="tag">{html.escape(ln['who'].upper())}</div>
+          {tag}
           <p class="words">{spans}</p>
         </div></div>
       </div>''')
@@ -112,10 +117,17 @@ def page(skit: dict, cast: dict, wavs: list[Path], times: list[tuple[float, floa
           <svg id="cursor" viewBox="-4 -4 64 86" width="78" height="104"><path d="M0 0v64l17-16 11 26 12-5-11-25h23z" fill="#fff" stroke="{INK}" stroke-width="6" stroke-linejoin="round"/></svg>
         </div></div>
       </div>'''
-    data = json.dumps({"lines": lines, "sting": sting_at, "after": after, "sub": last["a"], "total": total})
+    end_at = round(max(0.0, total - sv.END_S), 3) if end_label else None
+    end = f'''
+      <div id="end" class="clip cap" data-start="{end_at:.3f}" data-duration="{total - end_at:.3f}" data-track-index="5">
+        <div class="end-band"><div id="end-card"><div>{html.escape(end_label)}</div>
+          <div class="end-ask">{sv.END_ASK}</div></div></div>
+      </div>''' if end_label else ""
+    data = json.dumps({"lines": lines, "sting": sting_at, "after": after, "sub": last["a"], "total": total,
+                       "end": end_at})
     out = TEMPLATE
-    for key, value in {"TOTAL": f"{total:.3f}", "CAPS": "".join(caps), "STING": sting, "SUB": sub, "DATA": data,
-                       "INK": INK, "SUN": SUN, "OUTLINE": outline(6, 9), "OUTLINE_BIG": outline(9, 16),
+    for key, value in {"TOTAL": f"{total:.3f}", "CAPS": "".join(caps), "STING": sting, "SUB": sub, "END": end,
+                       "DATA": data, "INK": INK, "SUN": SUN, "OUTLINE": outline(6, 9), "OUTLINE_BIG": outline(9, 16),
                        "CAPTION_Y": str(sv.CAPTION_Y)}.items():
         out = out.replace(f"%%{key}%%", value)
     return out
@@ -181,6 +193,14 @@ TEMPLATE = """<!doctype html>
       .spark { position: absolute; left: 280px; top: 42px; width: 40px; height: 40px; overflow: visible; opacity: 0;
                fill: var(--sun); stroke: var(--ink); stroke-width: 2.5; }
       #cursor { position: absolute; left: 410px; top: 66px; overflow: visible; opacity: 0; }
+
+      /* an episode Short's closing card: up top, over the faces' heads, clear of the line cards and the button */
+      .end-band { position: absolute; left: 0; right: 0; top: 260px; height: 0;
+                  display: flex; align-items: center; justify-content: center; }
+      #end-card { max-width: 900px; padding: 18px 44px 24px; background: var(--sun); color: var(--ink);
+                  border: 7px solid var(--ink); border-radius: 36px; box-shadow: 0 14px 0 var(--ink);
+                  font-size: 64px; line-height: 1.1; text-align: center; text-wrap: balance; }
+      .end-ask { margin-top: 10px; font-size: 46px; }
     </style>
   </head>
   <body>
@@ -188,7 +208,7 @@ TEMPLATE = """<!doctype html>
       <div id="stage">
         <video id="base" class="clip" src="assets/base.mp4" data-start="0" data-track-index="0"
                muted playsinline></video>
-      </div>%%CAPS%%%%STING%%%%SUB%%
+      </div>%%CAPS%%%%STING%%%%SUB%%%%END%%
       <div id="flash"></div>
     </div>
     <script>
@@ -205,7 +225,7 @@ TEMPLATE = """<!doctype html>
 
       // HOOK: line 1 is on screen at frame 0 (the thumbnail), slams down, shakes the shot, flings impact rays
       const H = D.lines[0];
-      tl.set("#c0 .tag", { rotation: -4 }, 0);
+      if (H.tag) tl.set("#c0 .tag", { rotation: -4 }, 0);
       tl.fromTo("#c0", { scale: 1.24, rotation: -7 }, { scale: 0.93, rotation: -1, duration: 0.1, ease: "power3.in" }, 0);
       tl.to("#c0", { scale: 1, rotation: H.tilt, duration: 0.5, ease: "elastic.out(1.1, 0.45)" }, 0.1);
       shake("#c0", 0.1, 14);
@@ -228,7 +248,7 @@ TEMPLATE = """<!doctype html>
         const c = `#c${i}`;
         tl.fromTo(c, { scale: 0.5, rotation: L.tilt * 5, y: 40, opacity: 0 },
                   { scale: 1, rotation: L.tilt, y: 0, opacity: 1, duration: 0.34, ease: "back.out(2.2)" }, L.a);
-        tl.fromTo(`${c} .tag`, { scale: 0, rotation: -30 }, { scale: 1, rotation: -4, duration: 0.3, ease: "back.out(3)" }, L.a + 0.1);
+        if (L.tag) tl.fromTo(`${c} .tag`, { scale: 0, rotation: -30 }, { scale: 1, rotation: -4, duration: 0.3, ease: "back.out(3)" }, L.a + 0.1);
         L.words.forEach((t, k) => tl.fromTo(`#c${i}w${k}`, { opacity: 0, scale: 0.4, y: 28 },
           { opacity: 1, scale: 1, y: 0, duration: 0.24, ease: "back.out(1.8)" }, Math.max(L.a + 0.04, t)));
         if (L.shout) shake(c, L.a + 0.3, 9, 5);
@@ -274,6 +294,10 @@ TEMPLATE = """<!doctype html>
       [14, -11, 8, -5, 2, 0].forEach((r, k) =>
         tl.to("#sub-bell", { rotation: r, transformOrigin: "50% 12%", duration: 0.07, ease: "sine.inOut" }, P + 0.1 + k * 0.07));
       tl.to("#cursor", { x: 220, y: 240, opacity: 0, duration: 0.3, ease: "power2.in" }, P + 0.4);
+
+      // FULL EPISODE: an episode Short's closing card pops in for its last seconds
+      if (D.end !== null)
+        tl.fromTo("#end-card", { scale: 0, rotation: -10 }, { scale: 1, rotation: -2, duration: 0.4, ease: "back.out(2.2)" }, D.end);
 
       window.__timelines = window.__timelines || {};
       window.__timelines["main"] = tl;

@@ -93,6 +93,23 @@ def test_engine_selected_by_env():
             os.environ["SKIT_VOICE_ENGINE"] = old
 
 
+def test_chatterbox_hands_pocket_voices_to_pocket():
+    # Chatterbox clones only from a .wav clip: Lantern's narrator (VOICE_FILE, a Pocket built-in name like
+    # bill_boerst or an exported voice) is always voiced by Pocket, whatever SKIT_VOICE_ENGINE says.
+    old = voices.ENGINE, voices._POCKET
+    try:
+        voices.ENGINE, voices._POCKET = voices.ChatterboxEngine(), Fake()  # no worker starts: none is asked
+        assert voices.engine("channels/skits/voices/jake.wav") is voices.ENGINE and voices.engine() is voices.ENGINE
+        assert voices.engine("bill_boerst") is voices._POCKET and voices.engine("voice/me.safetensors") is voices._POCKET
+        out = Path(tempfile.mkdtemp()) / "01.wav"
+        voices.speak("You lift the lantern.", "bill_boerst", "scared", out)
+        assert voices._POCKET.calls == [("You lift the lantern.", "bill_boerst", "scared", "normal")] and out.exists()
+        voices.ENGINE = fake = Fake()  # any other engine takes every voice, as before
+        assert voices.engine("bill_boerst") is fake
+    finally:
+        voices.ENGINE, voices._POCKET = old
+
+
 def test_settings_follow_face_and_tone():
     assert set(voices.TONE) == set(skit.TONES)
     for face in ("neutral", "angry", "shocked", "laughing", "smug", "scared"):

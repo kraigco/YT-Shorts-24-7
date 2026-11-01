@@ -57,6 +57,27 @@ def test_videos_from_feed():
     assert "UCx" in calls[0]
 
 
+def test_unlabelled_since_formats_have_no_format():
+    # Since the formats (Oct 28 2026), a video with no "Format:" line is an episode, one of its Shorts or a skit: no
+    # format, so it never counts in the Lantern Shorts' format scores or pick. One from before is a facts Short.
+    feed = FEED.replace("</feed>", """ <entry><yt:videoId>ep1</yt:videoId><title>Survive the Mothman Ep. 1</title>
+  <published>2026-10-30T12:00:00+00:00</published>
+  <media:group><media:description>You follow the lights.
+
+Voice: x</media:description><media:community><media:starRating count="1" average="5.00" min="1" max="5"/>
+   <media:statistics views="99999"/></media:community></media:group></entry>
+</feed>""")
+    calls, restore = stub_feed(feed)
+    try:
+        vids = analytics.videos("UCx", now=datetime(2026, 11, 9, tzinfo=timezone.utc))
+    finally:
+        restore()
+    fmt = {v["id"]: v["format"] for v in vids}
+    assert fmt["ep1"] is None and fmt["new1"] == "facts" and fmt["old1"] != "facts", fmt
+    scores = analytics.format_scores(vids, now=datetime(2026, 11, 9, tzinfo=timezone.utc))
+    assert sum(s["count"] for s in scores) == 2  # the episode's 99,999 views count for no format
+
+
 def test_no_feed_means_no_videos():
     # A channel with no public Short answers 500; no channel id means nothing to fetch.
     calls, restore = stub_feed(urllib.error.HTTPError("u", 500, "Server Error", {}, None))

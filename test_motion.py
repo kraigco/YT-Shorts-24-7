@@ -30,6 +30,22 @@ def test_one_render_at_a_time_and_cancel_while_waiting():
         assert calls == ["render"] and motion._lock.acquire(blocking=False)  # freed after the failure
         motion._lock.release()
         assert not (d / "video.mp4").exists()  # never a half-made video
+
+        def slow(args, cancelled=None, **kw):  # a render past its deadline is stopped like a Cancel
+            if cancelled():
+                raise pipeline.Cancelled("cancelled")
+            return subprocess.CompletedProcess(args, 1, "", "never reached")
+        pipeline.run_cmd = slow
+        try:
+            motion.render(d, d / "video.mp4", timeout=-1)  # an episode passes its own, longer deadline
+            assert False, "past the deadline"
+        except RuntimeError as e:
+            assert "took over" in str(e), e
+        try:
+            motion.render(d, d / "video.mp4")  # the Shorts' 15 minutes
+            assert False
+        except RuntimeError as e:
+            assert "never reached" in str(e), e
     finally:
         pipeline.run_cmd = orig
 

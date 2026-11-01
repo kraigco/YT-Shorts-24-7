@@ -11,7 +11,7 @@ import cairo
 FACES = ("neutral", "angry", "shocked", "laughing", "smug", "scared")
 ACTIONS = ("none", "walk_in", "walk_out", "point", "facepalm", "shrug", "hands_up", "jump", "fall", "shake",
            "laugh", "think", "cross_arms", "sneak", "pull", "push", "wave")
-ACCESSORIES = ("cap", "glasses", "ponytail", "mustache")
+ACCESSORIES = ("cap", "glasses", "ponytail", "mustache", "beanie")
 
 
 @dataclass(frozen=True)
@@ -19,6 +19,7 @@ class Character:
     name: str
     accessory: str  # one of ACCESSORIES; anything else draws no accessory
     color: tuple[float, float, float]  # 0-1 RGB: accessory and caption color
+    holds: str = ""  # "lantern" hangs a lit lantern from the back hand; anything else holds nothing
 
 
 @dataclass(frozen=True)
@@ -252,6 +253,14 @@ def _head(ctx, who, face, pose):
         _fill_stroke(ctx, color, 0.08)
     ctx.arc(0, 0, 1, 0, 2 * math.pi)
     _fill_stroke(ctx, SKIN, OUTLINE)
+    if acc == "beanie":  # a knit dome, a folded cuff above the brows and a pom-pom
+        ctx.arc(0, 0, 1.12, math.pi + 0.567, 2 * math.pi - 0.567)
+        ctx.close_path()
+        _fill_stroke(ctx, color, 0.08)
+        ctx.rectangle(-0.9, -0.68, 1.8, 0.2)
+        _fill_stroke(ctx, tuple(c * 0.75 for c in color), 0.08)
+        ctx.arc(0, -1.15, 0.2, 0, 2 * math.pi)
+        _fill_stroke(ctx, color, 0.08)
     if acc in ("cap", "ponytail"):
         top = math.asin(0.55 / 1.05)
         ctx.arc(0, 0, 1.05, math.pi - 0.2 if acc == "ponytail" else math.pi + top, 2 * math.pi - top)
@@ -291,6 +300,20 @@ def _head(ctx, who, face, pose):
     ctx.restore()
 
 
+def _lantern(ctx, x, y):
+    """A small lit lantern hanging from the hand at (x, y): a short handle, a dark frame, a warm glowing body."""
+    ctx.set_line_width(0.012)
+    ctx.new_path()
+    ctx.arc(x, y + 0.012, 0.02, math.pi, 2 * math.pi)  # the handle
+    ctx.stroke()
+    ctx.rectangle(x - 0.03, y + 0.03, 0.06, 0.085)
+    _fill_stroke(ctx, (1.0, 0.72, 0.25), 0.014)
+    _line(ctx, 0.01, (x, y + 0.03), (x, y + 0.115))  # the frame's middle bar
+    ctx.rectangle(x - 0.038, y + 0.115, 0.076, 0.012)  # the base
+    ctx.set_source_rgb(*INK)
+    ctx.fill()
+
+
 def draw_character(ctx: "cairo.Context", who: Character, pose: Pose, x: float, y: float, height: float) -> None:
     """Draws `who` with feet at (x, y) px, `height` px from the top of the head to the feet."""
     face = pose.face if pose.face in FACES else "neutral"
@@ -318,6 +341,7 @@ def draw_character(ctx: "cairo.Context", who: Character, pose: Pose, x: float, y
     ctx.set_source_rgb(*INK)
     ctx.set_line_width(LW)
     arms, legs = _angles(action, t)
+    back = None
     for a in legs:
         _limb(ctx, 0, HIP, *a, LEG)
     _line(ctx, LW, (0, HIP), (0, HEAD_Y + R))
@@ -326,9 +350,12 @@ def draw_character(ctx: "cairo.Context", who: Character, pose: Pose, x: float, y
     ctx.set_line_width(LW)
     for a in arms[::-1]:
         hand = _limb(ctx, 0, SHOULDER, *a, ARM)
+        back = back or hand  # the first arm drawn is the back one
         if action in ("pull", "push"):  # hands gripping or flat against it
             ctx.arc(*hand, 0.04, 0, 2 * math.pi)
             ctx.fill()
+    if who.holds == "lantern":
+        _lantern(ctx, *back)
     if action in ("facepalm", "think", "wave"):  # the palm over the face, under the chin, waving
         ctx.arc(*hand, 0.05, 0, 2 * math.pi)
         ctx.fill()
@@ -360,7 +387,8 @@ def snapshot(who: Character, pose: Pose, w: int = 400, h: int = 800) -> bytes:
 if __name__ == "__main__":
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "out" / "stickman-sheet.png"
     cast = [Character("Jake", "cap", (0.85, 0.28, 0.23)), Character("Ben", "glasses", (0.23, 0.49, 0.85)),
-            Character("Mia", "ponytail", (0.23, 0.7, 0.45)), Character("Mr. Grumble", "mustache", (0.61, 0.35, 0.71))]
+            Character("Mia", "ponytail", (0.23, 0.7, 0.45)), Character("Mr. Grumble", "mustache", (0.61, 0.35, 0.71)),
+            Character("You", "beanie", (0.36, 0.42, 0.5), holds="lantern")]
     cw, ch = 220, 360
     sheet = cairo.ImageSurface(cairo.FORMAT_RGB24, cw * len(ACTIONS), ch * len(FACES))
     ctx = cairo.Context(sheet)
@@ -370,7 +398,7 @@ if __name__ == "__main__":
     ctx.set_font_size(17)
     for r, face in enumerate(FACES):
         for c, action in enumerate(ACTIONS):
-            draw_character(ctx, cast[(r + c) % 4], Pose(face, action, 0.3, mouth=c % 3), c * cw + cw / 2, r * ch + ch - 40, 280)
+            draw_character(ctx, cast[(r + c) % len(cast)], Pose(face, action, 0.3, mouth=c % 3), c * cw + cw / 2, r * ch + ch - 40, 280)
             ctx.set_source_rgb(1, 1, 1)
             ctx.move_to(c * cw + 8, r * ch + ch - 12)
             ctx.show_text(f"{face} / {action} m{c % 3}")

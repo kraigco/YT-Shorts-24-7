@@ -29,6 +29,8 @@ import httpx
 ROOT = Path(__file__).resolve().parent
 JOBS = ROOT / "jobs"
 CREDIT = "Voice: Kyutai Pocket TTS (CC-BY-4.0)"
+# Each voices.py engine's credit, by the name runner records in lines/engine.txt when it voices a job's lines.
+VOICE_CREDITS = {"pocket": CREDIT, "chatterbox": "Voice: Chatterbox by Resemble AI (MIT)"}
 YOUTUBE_TOKEN = ROOT / "youtube_token.json"  # made once by `python uploader.py`; then videos upload at a button press
 # Who every viewer-facing text is written for: tier-1 countries pay the highest ad rates.
 AUDIENCE = "viewers in the United States, Canada, the UK and Australia"
@@ -338,10 +340,11 @@ def job_source(job: Path) -> str:
 GEMINI_WAITS = (0, 20, 60)  # seconds before each round: several videos at once trip the per-minute limit
 
 
-def gemini(prompt: str, json_mode: bool = False, images=()) -> str:
+def gemini(prompt: str, json_mode: bool = False, images=(), timeout: float = 60) -> str:
     """Tries GEMINI_MODEL, then GEMINI_FALLBACK_MODEL when the first is overloaded, slow or out of quota; when both
     fail, waits and tries the round again (GEMINI_WAITS), since a per-minute limit clears in a minute. images: JPEG
-    bytes sent inline after the prompt (both default models see images on the free tier)."""
+    bytes sent inline after the prompt (both default models see images on the free tier). timeout: seconds each reply
+    may take, a hang counting as overloaded (an episode's long reply passes its own)."""
     models = dict.fromkeys([os.environ.get("GEMINI_MODEL") or "gemini-flash-latest",
                             os.environ.get("GEMINI_FALLBACK_MODEL") or "gemini-flash-lite-latest"])
     body = {"contents": [{"parts": [{"text": prompt}] + [
@@ -358,7 +361,7 @@ def gemini(prompt: str, json_mode: bool = False, images=()) -> str:
                 headers={"Content-Type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]},
             )
             try:
-                with urllib.request.urlopen(req, timeout=60) as resp:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
                     return json.load(resp)["candidates"][0]["content"]["parts"][0]["text"]
             except urllib.error.HTTPError as e:
                 if e.code != 429 and e.code < 500:
@@ -912,6 +915,7 @@ def scene_images(job: Path) -> list[Path]:
 
 CF_MODEL = "@cf/black-forest-labs/flux-2-klein-4b"  # Cloudflare Workers AI, free tier
 IMAGE_W, IMAGE_H = 720, 1280
+WIDE = (1344, 768)  # long-form episode backgrounds, 16:9
 
 
 def image_ext(data: bytes) -> str:
@@ -933,10 +937,10 @@ def is_quota(status: int, text: str) -> bool:
     return status == 429 or (status != 200 and any(w in text.lower() for w in ("allocation", "quota")))
 
 
-def cf_image(prompt: str, ref: Path | None) -> bytes:
+def cf_image(prompt: str, ref: Path | None, size: tuple[int, int] = (IMAGE_W, IMAGE_H)) -> bytes:
     url = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CF_ACCOUNT_ID']}/ai/run/{CF_MODEL}"
     # (None, value) parts force multipart encoding, which this model requires even without images.
-    form = {"prompt": (None, prompt), "width": (None, str(IMAGE_W)), "height": (None, str(IMAGE_H))}
+    form = {"prompt": (None, prompt), "width": (None, str(size[0])), "height": (None, str(size[1]))}
     if ref:
         form["input_image_0"] = (ref.name, ref.read_bytes(), "image/png")
     resp = httpx.post(url, headers={"Authorization": f"Bearer {os.environ['CF_API_TOKEN']}"},
@@ -970,13 +974,13 @@ def idle_seconds() -> float:
     return ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000  # the tick count wraps
 
 
-def local_image(prompt: str) -> bytes:
+def local_image(prompt: str, size: tuple[int, int] = (IMAGE_W, IMAGE_H)) -> bytes:
     """One image drawn on this PC's graphics card with the same FLUX.2 klein 4B model as Cloudflare (quantized to fit
     4 GB, text encoder on the CPU), through stable-diffusion.cpp; about 90 s each, no quota."""
     out, models = LOCAL_DIR / f"out-{uuid.uuid4().hex}.png", LOCAL_DIR / "models"
     args = [LOCAL_DIR / "bin" / "sd-cli.exe", "--diffusion-model", models / "flux-2-klein-4b-Q4_0.gguf",
             "--vae", models / "flux2-klein-vae.safetensors", "--llm", models / "Qwen3-4B-Q4_K_M.gguf",
-            "-p", prompt, "-W", IMAGE_W, "-H", IMAGE_H, "--steps", 4, "--cfg-scale", 1.0, "--offload-to-cpu",
+            "-p", prompt, "-W", size[0], "-H", size[1], "--steps", 4, "--cfg-scale", 1.0, "--offload-to-cpu",
             "--flash-attn", "on", "--vae-tiling", "--vae-tile-size", "416x704", "--vae-tile-overlap", 0.15,
             "-s", -1, "-o", out]  # VAE tiles: a full-size decode runs out of VRAM; seed -1: random, like Cloudflare
     try:
@@ -997,19 +1001,19 @@ def image_mode() -> str:
     return "auto" if mode == "on" else mode if mode in ("auto", "pc", "both") else "cloud"
 
 
-def draw(prompt: str, ref: Path | None) -> bytes:
+def draw(prompt: str, ref: Path | None, size: tuple[int, int] = (IMAGE_W, IMAGE_H)) -> bytes:
     """pc: the graphics card always draws. auto: the graphics card while the user is at the PC; away, Cloudflare,
     and the graphics card once Cloudflare's daily quota is used up. cloud: Cloudflare only. Read on every image,
     so a switch on the dashboard applies to the next one."""
     mode = image_mode()
     if mode == "pc" or (mode == "auto" and idle_seconds() < AWAY_AFTER):
-        return local_image(prompt)
+        return local_image(prompt, size)
     try:
-        return cf_image(prompt, ref)
+        return cf_image(prompt, ref, size)
     except QuotaError:
         if mode == "cloud":
             raise
-        return local_image(prompt)
+        return local_image(prompt, size)
 
 
 _cloud_out_until = 0.0  # when Cloudflare's used-up free quota resets (00:00 UTC); until then it isn't asked
@@ -1539,11 +1543,12 @@ def bgm_folder() -> Path:
     return ROOT / os.environ.get("MPT_HOME", "mpt_home") / "storage" / "bgm"
 
 
-def music_credit(job: Path) -> str:
+def music_credit(job: Path, track: str | None = None) -> str:
     """The credit line a licensed track needs in the post (bgm/credits.json, e.g. Kevin MacLeod's CC BY tracks);
-    '' for original music."""
+    '' for original music. track: the bgm file's name, the story's (bgm_file) when None."""
     try:
-        return json.loads((bgm_folder() / "credits.json").read_text(encoding="utf-8")).get(bgm_file(job), "")
+        return json.loads((bgm_folder() / "credits.json").read_text(encoding="utf-8")).get(
+            bgm_file(job) if track is None else track, "")
     except (OSError, ValueError, AttributeError):
         return ""
 
@@ -1637,11 +1642,39 @@ def titled(title: str, tags: list[str], brand: str = "") -> str:
     return out
 
 
+def voice_credits(job: Path) -> list[str] | None:
+    """The credit of each engine that voiced the job's lines (lines/engine.txt, runner._voice_lines); None when none
+    is recorded, as for jobs voiced before it was."""
+    used = job / "lines" / "engine.txt"
+    if not used.exists():
+        return None
+    return [VOICE_CREDITS[name] for name in used.read_text(encoding="utf-8").split() if name in VOICE_CREDITS]
+
+
+def _episode(job: Path) -> tuple[dict, dict, int]:
+    """A long-form episode job's script (episode_script.json), season and number (episode.json)."""
+    import episode, series  # not at the top: they import this module
+    _, season = series.season_of(job)
+    n = json.loads((job / "episode.json").read_text(encoding="utf-8"))["n"]
+    return json.loads((job / episode.SCRIPT).read_text(encoding="utf-8")), season, n
+
+
+def uploaded(job: Path) -> bool:
+    """Posted by Upload to YouTube with nothing left to do: its link saved (youtube.txt) and, an episode, in its
+    season's playlist (playlist.txt)."""
+    return (job / "youtube.txt").exists() and ((job / "playlist.txt").exists() or not (job / "episode.json").exists())
+
+
 def posted_title(job: Path) -> str:
-    """The job's title with its hashtags (titled), for either channel: what gets uploaded and copied."""
+    """The job's title with its hashtags (titled), for either channel: what gets uploaded and copied. A Short cut from
+    an episode (from_episode.json) is a skit's on either channel. A long-form episode's is "<season> Ep. N: <days> |
+    <title>", cut to YouTube's 100 characters, with no hashtags: it isn't a Short."""
     from channels import job_channel  # not at the top: channels imports this module
+    if (job / "episode.json").exists():
+        ep, season, n = _episode(job)
+        return f"{season['title']} Ep. {n}: {ep['day_range']} | {ep['title'].strip()}"[:100].rstrip()
     ch = job_channel(job)
-    if ch.kind == "skit":
+    if ch.kind == "skit" or (job / "from_episode.json").exists():
         import skit
         data = skit.load(job)
         return titled(data["title"], data.get("tags", []), ch.name)
@@ -1852,8 +1885,18 @@ def caption(job: Path) -> str:
     """The post's whole description: text, hashtags and credits, in one block to paste. One typed on the video page
     is used exactly as typed. Jobs from before captions existed use the title. The last line is always
     "Format: <label>", so analytics can read each Short's format back from YouTube's public feed. A Roommate Wars skit
-    gets its own caption, with no format line."""
+    and a Short cut from an episode get the skit's caption, with no format line; a Short cut from an episode then
+    credits its voices (voice_credits) and its chapter's music (a CC BY track needs it), as the episode does. A
+    long-form episode gets its own (episode_caption)."""
     from channels import job_channel  # not at the top: channels imports this module
+    if (job / "episode.json").exists():
+        return episode_caption(job)
+    if (job / "from_episode.json").exists():
+        import skit, skit_video
+        song = skit_video.track(job.name, 0, skit.load(job).get("mood", "comedy"))  # as skit_video._mix plays it
+        voice = voice_credits(job)  # its voices' engine; CREDIT when none is recorded, as an episode's caption does
+        credits = [*([CREDIT] if voice is None else voice), music_credit(job, song.name) if song else ""]
+        return "\n\n".join(x for x in (skit.caption(job), "\n".join(c for c in credits if c)) if x)
     if job_channel(job).kind == "skit":
         import skit
         return skit.caption(job)
@@ -1867,6 +1910,29 @@ def caption(job: Path) -> str:
         text = f"{text.rstrip()}\nFormat: {FORMATS[job_format(job)]['label']}"
     (job / "caption.txt").write_text(text, encoding="utf-8")
     return text
+
+
+def episode_caption(job: Path) -> str:
+    """A long-form episode's description: its sentences, the chapters YouTube shows (episode_video.chapter_marks, from
+    its voices: none before they are made), the credits (its voices' engine, CREDIT when none is recorded, and each
+    licensed track its parts play, as render_episode picks them), then its comment question, the description's last
+    sentence."""
+    import episode_video, skit_video  # not at the top: they import this module
+    from channels import job_channel
+    ep, _, _ = _episode(job)
+    text, said = ep["description"].strip(), split_sentences(ep["description"])
+    ask = said[-1] if len(said) > 1 and said[-1].endswith("?") else ""
+    parts = [text[:len(text) - len(ask)].rstrip()]
+    wavs = [job / "lines" / f"{i:02d}.wav" for i in range(1, len(ep["lines"]) + 1)]
+    if marks := all(w.exists() for w in wavs) and episode_video.chapter_marks(ep, episode_video.timings(wavs, ep)):
+        parts.append("Chapters:\n" + "\n".join(f"{int(t) // 60:02d}:{int(t) % 60:02d} {name}" for t, name in marks))
+    opening, closing = episode_video.AROUND[job_channel(job).kind]
+    tracks = [skit_video.track(job.name, k, mood) for k, mood in enumerate(
+        [opening, *(c["mood"] for c in ep["chapters"]), closing])]
+    voice = voice_credits(job)
+    parts.append("\n".join([*([CREDIT] if voice is None else voice),
+                            *dict.fromkeys(c for t in tracks if t and (c := music_credit(job, t.name)))]))
+    return "\n\n".join(x for x in parts + [ask] if x)
 
 
 def next_action(job: Path) -> str:

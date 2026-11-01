@@ -1,6 +1,8 @@
 """Plain-assert tests for stickman.py: run `.venv\\Scripts\\python test_stickman.py`."""
 import numpy as np
 
+import hashlib
+
 from stickman import ACCESSORIES, ACTIONS, FACES, Character, Pose, snapshot
 
 C = Character("Jake", "cap", (0.85, 0.28, 0.23))
@@ -66,6 +68,40 @@ def test_wave_hand_clear_of_the_head():
 def test_accessories_differ():
     shots = [snapshot(Character("X", a, (0.2, 0.5, 0.85)), Pose()) for a in (*ACCESSORIES, "none")]
     assert len(set(shots)) == len(shots)
+
+
+def warm(b: bytes):
+    """(row, col) of every lantern-glow pixel: R>200, G>140, B<120."""
+    a = np.frombuffer(b, np.uint8).reshape(800, 400, 4)  # BGRA
+    return np.argwhere((a[..., 2] > 200) & (a[..., 1] > 140) & (a[..., 0] < 120) & (a[..., 3] == 255))
+
+
+def test_lantern_hero():
+    from stickman import HIP, SHOULDER, _angles, _tilt
+    hero = Character("You", "beanie", (0.36, 0.42, 0.5), holds="lantern")
+    bare = Character("You", "beanie", (0.36, 0.42, 0.5))
+    H = 720
+    for face in ("neutral", "scared"):
+        # the beanie rises above the plain head's top
+        top = lambda b: np.argwhere(np.frombuffer(b, np.uint8).reshape(800, 400, 4)[..., 3] > 0)[:, 0].min()
+        assert top(snapshot(hero, Pose(face))) < top(snapshot(Character("P", "none", (0, 0, 0)), Pose(face)))
+        for action in ("none", "walk_in", "sneak", "point", "hands_up"):
+            b = snapshot(hero, Pose(face, action, 0.3))
+            assert not len(warm(snapshot(bare, Pose(face, action, 0.3)))), (face, action)
+            (up, lo) = _angles(action, 0.3)[0][1]
+            x = 0.16 * (np.sin(np.radians(up)) + np.sin(np.radians(lo)))
+            y = SHOULDER + 0.16 * (np.cos(np.radians(up)) + np.cos(np.radians(lo)))
+            lean, drop = _tilt(action, 0.3)
+            r = np.radians(lean)  # the body tips around the feet, then sinks
+            hx, hy = x * np.cos(r) - y * np.sin(r), x * np.sin(r) + y * np.cos(r) + drop
+            px, py = 200 + H * hx, 760 + H * hy
+            w = warm(b)
+            assert len(w) > 20, (face, action)
+            assert np.hypot(w[:, 1] - px, w[:, 0] - py).max() < 0.2 * H, (face, action)
+    # the cast does not change: pinned pixels of Jake mid-walk
+    jake = Character("Jake", "cap", (0.85, 0.28, 0.23))
+    assert snapshot(jake, Pose("angry", "walk_in", 0.3)) == snapshot(Character("Jake", "cap", (0.85, 0.28, 0.23), holds=""), Pose("angry", "walk_in", 0.3))
+    assert hashlib.md5(snapshot(jake, Pose("angry", "walk_in", 0.3))).hexdigest() == "31ab64e19b070010e9e79a2d45872192"
 
 
 if __name__ == "__main__":

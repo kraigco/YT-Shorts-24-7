@@ -5,10 +5,13 @@ levels it to -14 LUFS like the Lantern Shorts. A camera of our own cuts between 
 snapping, pushing, tilting and shaking on the action (shot_plan, cuts, camera).
 
 `python skit_video.py --scene channels/skits/test_scene.json --voices out/voice-trial/pocket --out out/test-scene-pocket`
-renders the test scene from ready-made line wavs (01.wav, 02.wav, ...); without --voices the lines are spoken first."""
+renders the test scene from ready-made line wavs (01.wav, 02.wav, ...); without --voices the lines are spoken first.
+`python skit_video.py --plain <job>` draws a long-form episode's job/plain.json into job/plain.mp4, at 16:9 when run
+with SKIT_PROFILE=landscape (episode_video.py)."""
 import argparse
 import bisect
 import functools
+import json
 import math
 import os
 import random
@@ -46,13 +49,25 @@ TWO_TALL, FALL_TALL, TWO_X = 0.42 * H, 0.36 * H, 0.2 * W  # TWO_X: feet from the
 # The two-shot/insert snap zoom (was 1.25: x BG_WIDE = 1.27, under the raster's 1.3); an insert's cut-in; px kept from
 # the edges and between figures.
 ZOOM, INSERT_Z, MARGIN, CLEAR = 1.2, 1.3, 20, 40
-ZOOM_Y = TWO_FEET + SHOULDER * TWO_TALL  # the shoulder line, which every two-shot/insert zoom holds still
 HEAD = -stickman.HEAD_Y             # 0.845: head centre above the feet, in heights
 # A single's size: (zoom on TWO_TALL, head y, look room x W); a snap ends at "snap".
 SIZES = {"med": (1.45, 560, 0.10), "close": (2.0, 700, 0.08), "snap": (2.6, 620, 0.02)}
 SHAKE_LOOK = 0.03                   # a shaking close's look room: its tremble marks need both sides
 FLOOR_X = 0.2                       # floor take: the lying head off centre behind him, x W
 FLOOR_TOP, FLOOR_FADE = 920, 60     # floor take: the floor's colour fades in under the head (its bottom at 950)
+# Episodes are 16:9. episode_video.py renders them in a child process with SKIT_PROFILE=landscape, so the dashboard,
+# drawing vertical Shorts meanwhile, never sees these. Subtitles sit in the band under the two-shot's feet; whole
+# bodies stand above it. A single sits a third across, its face high enough that Lantern's beanie pom-pom (1.39 head
+# radii above the centre) stays inside the frame through a snap's tilt and shake.
+PROFILE = os.environ.get("SKIT_PROFILE", "portrait")
+if PROFILE == "landscape":
+    W, H = 1920, 1080
+    CAPTION_Y, CAPTION_SIZE, REVEAL_SIZE = 990, 64, 84
+    TWO_FEET = 900
+    TWO_TALL, FALL_TALL, TWO_X = 0.62 * H, 0.5 * H, 0.16 * W
+    SIZES = {"med": (1.45, 400, 0.15), "close": (2.0, 400, 0.12), "snap": (2.6, 440, 0.05)}
+    FLOOR_TOP = 578                 # the close's lying head's bottom at 608
+ZOOM_Y = TWO_FEET + SHOULDER * TWO_TALL  # the shoulder line, which every two-shot/insert zoom holds still
 BG_WIDE, BG_SINGLE = 1.06, {"med": 1.25, "close": 1.3, "floor": 1.5}  # background zooms: sharp wides, soft singles
 BG_SIDE, PARALLAX = 0.3 * W, 0.3    # a single's background centred on his side of the room; its share of his zoom
 SNAP_S, SNAP_AFTER = 4 / FPS, {"walk_in": 0.8, "jump": 0.6, "fall": 0.5}  # a snap's length; it waits for the move
@@ -74,6 +89,13 @@ BGM_VOLUME = 0.3  # as the Lantern Shorts: the music sits well under the voices
 # Shouted lines and stings peak far above the talk; squeezing them first lets add_whooshes' limiter reach -14 LUFS
 # instead of stopping near -16, and evens the voices on phone speakers.
 COMPRESS = "acompressor=threshold=0.08:ratio=4:attack=5:release=150:makeup=2"
+# A Short cut from an episode (episode_shorts.py, its skit's "episode_label") closes on a card over its last END_S s:
+# the label, then this ask. skit_motion draws it; with plain captions it is the caption.
+END_S, END_ASK = 2.0, "Subscribe for every episode"
+# An episode's end screen (episode_motion, its last 15 s) holds the frame's left third: from its start (plain.json's
+# "end_at") the cast is drawn END_FIT the size toward the frame's right edge, about the feet line, so whatever stood
+# in frame stands in its right two-thirds; the background stays as it was.
+END_FIT = 2 / 3
 
 
 def spans(seconds: list[float], freeze_after: int | None = None) -> list[tuple[float, float]]:
@@ -290,16 +312,18 @@ def place(shot: dict, e: float, z: float) -> tuple[float, float, float, int]:
 
 
 @functools.cache
-def reach(who: stickman.Character, action: str) -> tuple[float, float]:
-    """How far `who` reaches in front of and behind his feet doing `action`, in heights, the most over two seconds of
-    it: measured by drawing him, so whatever stickman.py draws (a push's arms, a pull's lean) is framed right."""
+def reach(who: stickman.Character, action: str) -> tuple[float, float, float, float]:
+    """How far `who` reaches in front of and behind his feet doing `action`, then above and below them, in heights, the
+    most over two seconds of it: measured by drawing him, so whatever stickman.py draws (a push's arms, a pull's lean,
+    a jump, a beanie's pom-pom) is framed right."""
     s = cairo.ImageSurface(cairo.FORMAT_A8, 400, 240)
     ctx = cairo.Context(s)
     for k in range(24):
         stickman.draw_character(ctx, who, Pose("shocked", action, k / 12, 2), 200, 220, 100)
     s.flush()
-    ink = np.flatnonzero(np.frombuffer(s.get_data(), np.uint8).reshape(240, s.get_stride())[:, :400].any(axis=0))
-    return (ink[-1] + 1 - 200) / 100, (200 - ink[0]) / 100
+    a = np.frombuffer(s.get_data(), np.uint8).reshape(240, s.get_stride())[:, :400]
+    ink, rows = np.flatnonzero(a.any(axis=0)), np.flatnonzero(a.any(axis=1))
+    return (ink[-1] + 1 - 200) / 100, (200 - ink[0]) / 100, (220 - rows[0]) / 100, (rows[-1] + 1 - 220) / 100
 
 
 def _blocking(shot: dict, do: str, side: int, lt: float, seconds: float, me, you=None):
@@ -307,14 +331,18 @@ def _blocking(shot: dict, do: str, side: int, lt: float, seconds: float, me, you
     Each stands on his side facing the centre, where the partner or the prop is; by what each reaches, both stay in
     frame through the shot's most zoom (zmax: an insert's cut-in, a snap, a push) and apart; whoever doesn't fit is drawn
     smaller, further back: his shoulders stay on the ZOOM_Y line, so his arms and face stay clear of the caption."""
-    half = (W / 2 - MARGIN) / shot.get("zmax", 1.0)
-    (f, b), (pf, pb) = reach(me, "none" if do == "fall" else do), reach(you, "none") if you else (0.0, 0.0)
+    z = shot.get("zmax", 1.0)
+    half = (W / 2 - MARGIN) / z
+    (f, b, up, down), (pf, pb, pu, pd) = (reach(me, "none" if do == "fall" else do),
+                                          reach(you, "none") if you else (0.0,) * 4)
     if do == "fall":  # from the middle, his raised hands on whatever stopped him, he falls backward, a whole height
         # long lying down: his feet slide to end centred on the floor, the partner clear of them
         tall = min(FALL_TALL, 2 * half / 1.1)
         x = W / 2 - side * tall / 2 * min(lt / 0.5, 1) ** 2
         return x, -side, W / 2 - side * min(0.38 * W, half - pb * tall), TWO_FEET, tall
-    tall = min(TWO_TALL, (2 * half - CLEAR) / (f + b + pf + pb))
+    # top to bottom too, zoomed about the shoulder line: only 16:9's short frame ever needs it
+    tall = min(TWO_TALL, (2 * half - CLEAR) / (f + b + pf + pb), (ZOOM_Y - MARGIN) / (z * (max(up, pu) + SHOULDER)),
+               (H - MARGIN - ZOOM_Y) / (z * (max(down, pd) - SHOULDER)))
     d_me, d_you = min(TWO_X, half - b * tall), min(TWO_X, half - pb * tall)
     short = (f + pf) * tall + CLEAR - d_me - d_you
     if short > 0:  # too close: the partner steps back as far as the frame lets him, then the speaker
@@ -371,15 +399,16 @@ def background_for(where: str, images: dict[str, Path]) -> Path | None:
     return images.get(where) or next(iter(images.values()), None)
 
 
-def _drawn(folder: Path, style: str, prompts: dict[str, str]) -> dict[str, Path]:
-    """One AI image per name, folder/<name>.png, drawn once (pipeline.draw: this PC or Cloudflare, as the Settings
-    switch says)."""
+def _drawn(folder: Path, style: str, prompts: dict[str, str],
+           size: tuple[int, int] = (pipeline.IMAGE_W, pipeline.IMAGE_H)) -> dict[str, Path]:
+    """One AI image per name, folder/<name>.png, drawn once at size (pipeline.draw: this PC or Cloudflare, as the
+    Settings switch says); episodes draw theirs at pipeline.WIDE."""
     out = {}
     for name, prompt in prompts.items():
         path = folder / f"{pipeline.slugify(name)}.png"
         if not path.exists():
             folder.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(pipeline.draw(f"{style} {prompt}", None))
+            path.write_bytes(pipeline.draw(f"{style} {prompt}", None, size))
         out[name] = path
     return out
 
@@ -404,9 +433,20 @@ def _cover(path: Path | None, soft: bool = False) -> cairo.ImageSurface:
     if path:
         png = path.with_suffix(".soft.png" if soft else ".cover.png")
         if not png.exists():  # pipeline.draw may give a jpeg or webp; cairo reads png only
-            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(path), "-vf",
-                            f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
-                            + (",gblur=sigma=8" if soft else ""), str(png)], check=True)
+            # made under a name of its own, then moved into place whole: another render reading the season's copy
+            # (an episode's, its Shorts') never meets half of one
+            tmp = png.with_name(f"{png.stem}.{os.getpid()}-{random.getrandbits(32):08x}.png")
+            try:
+                subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(path), "-vf",
+                                f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
+                                + (",gblur=sigma=8" if soft else ""), str(tmp)], check=True)
+                try:
+                    os.replace(tmp, png)
+                except PermissionError:  # another render has its copy open (Windows): the same bytes, kept
+                    if not png.exists():
+                        raise
+            finally:
+                tmp.unlink(missing_ok=True)
         ctx.set_source_surface(cairo.ImageSurface.create_from_png(str(png)), 0, 0)
         ctx.paint()
     return s
@@ -452,9 +492,12 @@ def _caption(ctx, text: str, size: float, color) -> None:
 
 
 def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[str, Path],
-            times: list[tuple[float, float]], mouths: list[list[int]], captions: bool = True):
-    """Yields each frame's BGRx bytes: the edit's shot through its camera, under the caption of the line heard."""
-    lines = skit["lines"]
+            times: list[tuple[float, float]], mouths: list[list[int]], captions: bool = True,
+            end_at: float | None = None):
+    """Yields each frame's BGRx bytes: the edit's shot through its camera, under the caption of the line heard (an
+    episode Short's closing card over its last END_S s). end_at: an episode's end-screen start (s), from which the
+    cast stands in the frame's right two-thirds (END_FIT); None, as for every Short, changes nothing."""
+    lines, label = skit["lines"], skit.get("episode_label", "")
     edit = cuts(skit, shot_plan(skit, frozenset(prop_images)), times)
     starts = [s0 for s0, _ in edit]
     total = times[-1][1]
@@ -475,7 +518,8 @@ def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[s
             last_face[ln2["who"]] = ln2["face"]
         e, z, deg, dx, dy = camera(shot, st)
         k = int(lt * FPS)
-        mouth = mouths[m][k] if m == n and t <= b and k < len(mouths[m]) and not shot.get("react") else 0
+        mouth = (mouths[m][k] if m == n and t <= b and k < len(mouths[m]) and not shot.get("react")
+                 and not ln.get("narrated") else 0)  # narrated: the narrator speaks it, the hero only acts
         stage, bgm = view(shot, e, z, deg, dx, dy)
         single = shot["kind"] in ("med", "close")
         path = prop_images[shot["prop"]] if shot["kind"] == "insert" else background_for(ln.get("where", ""), images)
@@ -496,6 +540,9 @@ def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[s
             g.add_color_stop_rgba(1, *floors[path], 1)
             ctx.set_source(g)
             ctx.fill()
+        if end_at is not None and t >= end_at:  # the end screen's left third kept clear of every face
+            ctx.set_matrix(stage.multiply(cairo.Matrix(END_FIT, 0, 0, END_FIT, W * (1 - END_FIT),
+                                                       TWO_FEET * (1 - END_FIT))))
         if single:  # looking across the room, from his side of the frame
             x, feet, tall, facing = place(shot, e, z)
             pose = (Pose(shot["face"], "none", st, 0, blink(who), facing) if shot.get("react") else
@@ -513,31 +560,67 @@ def _frames(skit: dict, cast: dict, images: dict[str, Path], prop_images: dict[s
             draw_character(ctx, cast[who][0], Pose(ln["face"], do, lt / arrive if do == "walk_in" else lt, mouth,
                                                     blink(who), face), x_me, feet, tall)
         ctx.identity_matrix()
-        if captions:
+        if captions and label and t >= total - END_S:
+            _caption(ctx, f"{label} — {END_ASK}", CAPTION_SIZE, (1.0, 1.0, 1.0))
+        elif captions:
             _caption(ctx, says[n], REVEAL_SIZE if lines[n].get("reveal") else CAPTION_SIZE,
                      cast[lines[n]["who"]][0].color)
         s.flush()
         yield bytes(s.get_data())
 
 
-def _music(seconds: float, seed: str) -> np.ndarray:
-    """A comedy track from the bgm folder, looped to the length; silence when there is none."""
-    tracks = sorted(pipeline.bgm_folder().glob("comedy_*.mp3"))
+def track(seed: str, k: int = 0, mood: str = "comedy") -> Path | None:
+    """The mood's track in the bgm folder (comedy's when it has none, as for a mood it doesn't know), the seed's (k: the
+    k-th after it); None when there is none. An episode's mood is Gemini's: only a plain word picks."""
+    folder = pipeline.bgm_folder()
+    tracks = (sorted(folder.glob(f"{mood}_*.mp3")) if mood.isalpha() else []) or sorted(folder.glob("comedy_*.mp3"))
+    return tracks[(zlib.crc32(seed.encode()) + k) % len(tracks)] if tracks else None
+
+
+def _music(seconds: float, seed: str, k: int = 0, mood: str = "comedy") -> np.ndarray:
+    """track's music, looped to the length; silence when there is none."""
     n = int(seconds * RATE)
-    if not tracks:
+    if not (path := track(seed, k, mood)):
         return np.zeros(n, np.float32)
-    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(tracks[zlib.crc32(seed.encode()) % len(tracks)]),
-                          "-f", "f32le", "-ac", "1", "-ar", str(RATE), "-"], capture_output=True, check=True).stdout
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(path), "-f", "f32le", "-ac", "1", "-ar", str(RATE),
+                          "-"], capture_output=True, check=True).stdout
     x = np.frombuffer(raw, np.float32)
     return np.tile(x, n // max(len(x), 1) + 1)[:n] if len(x) else np.zeros(n, np.float32)
 
 
-def _mix(skit: dict, wavs: list[Path], times: list[tuple[float, float]], seed: str) -> np.ndarray:
+CROSSFADE = 1.0  # s: at an episode's chapter the next track fades in as the last one fades out
+
+
+def _bed(total: float, seed: str, chapters: list[float], moods: list[str]) -> np.ndarray:
+    """The music, total s long: one comedy track; given chapter start times, a different track at each, of that
+    chapter's mood (moods, in step with them; comedy where there is none), crossfaded into the next."""
+    marks = {max(c, 0.0): m for c, m in sorted(zip(chapters, moods + ["comedy"] * len(chapters))) if c < total}
+    if not marks:
+        return _music(total, seed)
+    starts = [0.0, *list(marks)[1:]]  # the first chapter's music from the start
+    out = np.zeros(int(total * RATE), np.float32)
+    for k, (a, b, mood) in enumerate(zip(starts, starts[1:] + [total], marks.values())):
+        i = int(a * RATE)
+        x = _music(min(b + CROSSFADE, total) - a, seed, k, mood)[:len(out) - i]
+        ramp = np.linspace(0, 1, min(int(CROSSFADE * RATE), len(x)), dtype=np.float32)
+        if k:
+            x[:len(ramp)] *= ramp
+        if b < total:  # into the next chapter's
+            x[len(x) - len(ramp):] *= ramp[::-1]
+        out[i:i + len(x)] += x
+    return out
+
+
+def _mix(skit: dict, wavs: list[Path], times: list[tuple[float, float]], seed: str,
+         chapters: list[float] | None = None, moods: list[str] | None = None) -> np.ndarray:
     """Voices at their lines' starts, each line's sound effect (line 1 always has one; a fall's bonk or crash as he
     lands), a sting on the reveal's freeze, and the music under it all, hard-cut at the end so the Short loops back to
-    the opening."""
+    the opening. An episode's music changes track at each of its chapters' start times, to that chapter's mood (moods,
+    in step with chapters; comedy without); a Short cut from one plays its chapter's mood (the skit's "mood")."""
     total = times[-1][1]
-    out = BGM_VOLUME * _music(total, seed)
+    if not chapters and skit.get("mood"):  # one chapter; any other skit has no mood: one comedy track, as always
+        chapters, moods = [0.0], [skit["mood"]]
+    out = BGM_VOLUME * _bed(total, seed, chapters or [], moods or [])
 
     def put(x: np.ndarray, at: float) -> None:
         i = int(at * RATE)
@@ -576,7 +659,7 @@ def render_skit(job: Path, skit: dict, cast: dict, wavs: list[Path], say=None,
             _encode(job, skit, cast, wavs, times, images, prop_images, say, plain, captions=False)
             say("Adding the motion graphics…")
             sting = times[reveal][1] if reveal is not None else None  # _mix's sting, at the reveal line's end
-            motion.project(folder, skit_motion.page(skit, cast, wavs, times, sting), plain)
+            motion.project(folder, skit_motion.page(skit, cast, wavs, times, sting, skit.get("episode_label", "")), plain)
             motion.render(folder, video, FPS, cancelled)
             return video
         except pipeline.Cancelled:
@@ -590,10 +673,12 @@ def render_skit(job: Path, skit: dict, cast: dict, wavs: list[Path], say=None,
 
 
 def _encode(job: Path, skit: dict, cast: dict, wavs: list[Path], times: list[tuple[float, float]],
-            images: dict[str, Path], prop_images: dict[str, Path], say, video: Path, captions: bool = True) -> Path:
-    """video: the skit's frames (with or without captions) over its mix, leveled."""
+            images: dict[str, Path], prop_images: dict[str, Path], say, video: Path, captions: bool = True,
+            chapters: list[float] | None = None, moods: list[str] | None = None, end_at: float | None = None) -> Path:
+    """video: the skit's frames (with or without captions) over its mix (chapters and their moods: an episode's),
+    leveled. end_at: an episode's end-screen start (_frames)."""
     mix, raw = job / "mix.wav", job / "raw.mp4"
-    scipy.io.wavfile.write(mix, RATE, (_mix(skit, wavs, times, job.name) * 32767).astype(np.int16))
+    scipy.io.wavfile.write(mix, RATE, (_mix(skit, wavs, times, job.name, chapters, moods) * 32767).astype(np.int16))
     say("Drawing the frames…")
     ff = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr0", "-s", f"{W}x{H}",
                            "-r", str(FPS), "-i", "-", "-i", str(mix), "-c:v", "libx264", "-preset", "veryfast",
@@ -601,7 +686,8 @@ def _encode(job: Path, skit: dict, cast: dict, wavs: list[Path], times: list[tup
                            "-shortest", str(raw)],
                           stdin=subprocess.PIPE)
     try:
-        for frame in _frames(skit, cast, images, prop_images, times, [mouth_track(w) for w in wavs], captions):
+        for frame in _frames(skit, cast, images, prop_images, times, [mouth_track(w) for w in wavs], captions,
+                             end_at):
             ff.stdin.write(frame)
     finally:
         ff.stdin.close()
@@ -648,10 +734,23 @@ def main(argv: list[str] | None = None) -> int:
     import voices
     pipeline.load_env()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--scene", type=Path, required=True, help="a skit JSON file")
+    ap.add_argument("--scene", type=Path, help="a skit JSON file")
     ap.add_argument("--voices", type=Path, help="a folder of ready-made line wavs, 01.wav, 02.wav, ...")
-    ap.add_argument("--out", type=Path, required=True, help="the folder for video.mp4 and thumbnail.jpg")
+    ap.add_argument("--out", type=Path, help="the folder for video.mp4 and thumbnail.jpg")
+    ap.add_argument("--plain", type=Path, help="an episode job: its plain.json drawn into plain.mp4 with no captions")
     args = ap.parse_args(argv)
+    if args.plain:  # episode_video.py's, in a landscape child: {cast, skit, wavs, times, images, props, chapters,
+        # moods, end_at}, moods one per chapter (comedy without), end_at the end screen's start
+        import series
+        job = args.plain
+        ep = json.loads((job / "plain.json").read_text(encoding="utf-8"))
+        files = lambda names: {k: job / v for k, v in names.items()}  # paths absolute or in the job
+        print(_encode(job, ep["skit"], series.cast(ep["cast"]), [job / w for w in ep["wavs"]], ep["times"],
+                      files(ep["images"]), files(ep["props"]), print, job / "plain.mp4", False, ep["chapters"],
+                      ep.get("moods"), ep.get("end_at")))
+        return 0
+    if not (args.scene and args.out):
+        ap.error("--scene and --out are required, or --plain")
     cast = sk.load_cast(pipeline.ROOT / "channels" / "skits" / "cast.json")
     skit = sk.parse_skit(args.scene.read_text(encoding="utf-8"), cast)
     args.out.mkdir(parents=True, exist_ok=True)
