@@ -422,7 +422,7 @@ def _advance_episode(job: Path, say) -> None:
         if not _promote(job, "images_ok", "rendered"):  # rejected while rendering
             return
         log(job, "Video ready")
-    if p.get_status(job) == "rendered" and unrecorded(job):  # its place in the story so far; on Retry if that failed
+    if p.get_status(job) == "rendered" and unrecorded(job):  # its place in the story so far, as its script now is
         series.record(folder, n, job, ep["day_range"], ep["summary"], ep["locations"])
         if p.get_status(job) == "rejected":  # rejected as it was recorded: out of the story again (web.act), no Shorts
             return series.unrecord(folder, job)
@@ -438,12 +438,16 @@ def _advance_episode(job: Path, say) -> None:
 
 
 def unrecorded(job: Path) -> bool:
-    """A rendered episode whose season's story so far doesn't hold it (its record failed after the render): advance
-    records it again. False when its season can't be read."""
+    """A rendered episode whose season's story so far doesn't hold it as its script now stands: not there (its record
+    failed after the render), or there with another summary or day range (Fix all remade it). advance records it
+    again, its places with it. False when its season or script can't be read."""
+    import episode
     import series
     try:
         _, season = series.season_of(job)
-        return job.name not in {e["job"] for e in season["episodes"]}
+        ep = json.loads((job / episode.SCRIPT).read_text(encoding="utf-8"))
+        entry = next((e for e in season["episodes"] if e["job"] == job.name), None)
+        return entry is None or (entry["summary"], entry["day_range"]) != (ep["summary"], ep["day_range"])
     except (OSError, ValueError, KeyError, TypeError):
         return False
 

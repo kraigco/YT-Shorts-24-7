@@ -1292,10 +1292,14 @@ def test_episode_fix_all():
     # posted are rejected. A rewrite that does no better leaves the finished episode as it was.
     import series
     from test_episode import reply
-    bad, worse = reply(False), reply(False)
+    bad, worse, better = reply(False), reply(False), reply(False)
     bad["closing"][0]["say"] = "See you next time."  # no subscribe ask
     worse["cold_open"][0]["face"], worse["closing"][0]["say"] = "neutral", "Bye."
-    with episode_stubs(lantern=False, episode=bad, rework=[worse, reply(False), worse], wavs=True) as (
+    better["summary"] = "Mia hides the balloons on the rooftop. Ben never finds them."  # a new story, days and place
+    better["locations"] = {**better["locations"], "rooftop": "a flat city rooftop at dusk"}
+    for c in better["chapters"]:
+        c["day"] = f"Day {int(c['day'].split()[1]) + 1}"
+    with episode_stubs(lantern=False, episode=bad, rework=[worse, better, worse], wavs=True) as (
             key, folder, calls):
         job = runner.new_episode(key)
         runner.advance(job)  # its one rework did worse: made with the ending still failing
@@ -1316,7 +1320,9 @@ def test_episode_fix_all():
         assert [c[0] for c in calls[made:]].count("speak") == 108  # voiced again, then made again
         assert ("render", key, 108) in calls[made:] and ("shorts", job.name) in calls[made:]
         assert [get_status(s) for s in shorts] == ["rejected", "done"]  # the posted one stays posted
-        assert series.load(folder)["episodes"][-1]["job"] == job.name
+        entry = series.load(folder)["episodes"][-1]  # the remade version's, never the old one's
+        assert entry["job"] == job.name and entry["summary"] == better["summary"] and entry["day_range"] == "Day 13-17"
+        assert series.load(folder)["locations"]["rooftop"] == "a flat city rooftop at dusk" and not runner.stalled(job)
         ep["lines"][-1]["say"] = "See you next time."  # failing again; the next rewrite does worse
         (job / "episode_script.json").write_text(json.dumps(ep), encoding="utf-8")
         made = len(calls)
